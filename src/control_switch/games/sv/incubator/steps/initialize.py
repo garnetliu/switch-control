@@ -31,7 +31,7 @@ def initialize(sw: IncubatorSession) -> str:
     return sw.team_type
 
 
-def _box_read_team(sw: IncubatorSession) -> tuple[TeamType, Boxes, int]:
+def _box_read_team(sw: IncubatorSession) -> tuple[TeamType, Boxes, tuple[int, int]]:
     """看队伍是什么队伍，找到锚点盒子（放亲代和带队宝可梦的盒子），返回（队伍，三个盒子的编号，亲代和 iv_target 一样的项数）。
 
     三个盒子是锚点、后面一个放蛋、再后面一个放留下来的。
@@ -48,6 +48,7 @@ def _box_read_team(sw: IncubatorSession) -> tuple[TeamType, Boxes, int]:
         if not verify.slot_has_pokemon(sw):
             break
         mons.append(read_mon(sw))
+        logging.info(f"队伍第 {row} 行：{mons[-1]}")
         # 看种类名，不看名字：外国来的百变怪名字是外文（Ditto）
         has_ditto = has_ditto or read_species(sw) == config.ditto_name
 
@@ -65,9 +66,13 @@ def _box_read_team(sw: IncubatorSession) -> tuple[TeamType, Boxes, int]:
             logging.info(f"队伍是 {team}，盒子是 {boxes}")
 
             if team == TeamType.HATCH:
+                # 第一格是百变怪，亲代在第 0 行第 1 列
+                box_move_cursor(sw, "slots", 0, 1)
                 mon = read_mon(sw)
+                logging.info(f"亲代（锚点盒子第 0 行第 1 列）：{mon}")
                 return team, boxes, mon.matched
             else:
+                logging.info(f"亲代（队伍第 1 行）：{mons[1]}")
                 return team, boxes, mons[1].matched
     raise RuntimeError(f"队伍是 {team}，往前看了 3 个盒子，第一格都不对，找不到锚点盒子")
 

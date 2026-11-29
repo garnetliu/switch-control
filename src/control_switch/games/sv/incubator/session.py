@@ -15,9 +15,9 @@ class IncubatorSession(SvSession):
 
     def __init__(self, settings: Settings, devices: Devices):
         super().__init__(IncubatorConfig(), settings, devices)
-        # 当前队伍是孵蛋还是拿蛋、亲代和 iv_target 一样的项数，initialize 读出来
+        # 当前队伍是孵蛋还是拿蛋、亲代和 iv_target 一样的项数（同 Mon.matched），initialize 读出来
         self.team_type = TeamType.FETCH
-        self.parent_matched = 0
+        self.parent_matched: tuple[int, int] = (0, 0)
         # 用到的三个盒子：锚点、放蛋的、放留下来的，initialize 找出来
         self.boxes = Boxes(-1, -1, -1)
         # 现在有几个蛋，initialize 数出来：拿蛋时是放蛋的盒子里的蛋（还差 max_eggs 减它），

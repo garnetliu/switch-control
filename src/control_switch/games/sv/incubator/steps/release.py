@@ -5,6 +5,7 @@ import logging
 from control_switch.flow import capture, press_until, restart, wait_until
 from control_switch.games.sv import actions
 from control_switch.games.sv import verify as sv_verify
+from control_switch.vision import ImageChecker
 
 from .. import verify
 from ..actions import (
@@ -12,10 +13,12 @@ from ..actions import (
     box_hold,
     box_move_cursor,
     box_turn,
+    option_move,
     read_mon,
     read_name,
     swap_team,
 )
+from ..config import IncubatorConfig
 from ..session import IncubatorSession
 from ..types import Cursor, Mon, TeamType
 
@@ -25,7 +28,8 @@ def release(sw: IncubatorSession) -> str:
 
     1. 队伍里除了带队的还有宝可梦，先放进放蛋的盒子。
     2. 放蛋的盒子里一只都没有：换回野餐队伍，存档，去拿蛋。
-    3. 有：亲代六项没有全和 iv_target 一样，就找和 iv_target 一样的项数比亲代多的；
+    3. 有：亲代六项没有全和 iv_target 一样，就找比亲代好的：先比目标不是「最棒」的几项对上的数，
+       一样再比「最棒」的几项；
        再看有没有要留的：闪光，或者六项全和 iv_target 一样的。
        - 没有要留的，也不用换亲代：重启游戏回档，回到 initialize 重新判断。
        - 否则：要换亲代就换，要留的放到留东西的盒子，其余的都放生，换回野餐队伍，存档，去拿蛋。
@@ -40,7 +44,7 @@ def release(sw: IncubatorSession) -> str:
     mons = _read_box(sw, slots)
 
     better = None
-    if sw.parent_matched < 6:
+    if sum(sw.parent_matched) < 6:
         candidates = [
             (slot, mon) for slot, mon in mons if mon.matched > sw.parent_matched and not mon.shiny
         ]
@@ -51,7 +55,7 @@ def release(sw: IncubatorSession) -> str:
     keeps = [
         (slot, mon)
         for slot, mon in mons
-        if (mon.shiny or mon.matched == 6) and (better is None or slot != better[0])
+        if (mon.shiny or sum(mon.matched) == 6) and (better is None or slot != better[0])
     ]
 
     if better is None and not keeps:
@@ -64,15 +68,19 @@ def release(sw: IncubatorSession) -> str:
         return TeamType.FETCH
 
     if better is not None:
-        logging.info(f"换亲代：{better[1].name}，和目标一样的有 {better[1].matched} 项")
+        logging.info(
+            f"换亲代：{better[1].name}，和目标一样的（不是最棒的，最棒的）{better[1].matched}"
+        )
         _move_between_boxes(sw, sw.boxes.egg, better[0], sw.boxes.anchor, ("slots", 0, 1))
         sw.parent_matched = better[1].matched
-    keep_slots = _empty_slots(sw, sw.boxes.keep)
-    for slot, mon in keeps:
-        logging.info(
-            f"{mon.name}（闪光 {mon.shiny}，和目标一样的有 {mon.matched} 项）放到盒子 {sw.boxes.keep}"
-        )
-        _move_between_boxes(sw, sw.boxes.egg, slot, sw.boxes.keep, keep_slots.pop(0))
+    # 有要留的才去留东西的盒子找空格
+    if keeps:
+        keep_slots = _empty_slots(sw, sw.boxes.keep)
+        for slot, mon in keeps:
+            logging.info(
+                f"{mon.name}（闪光 {mon.shiny}，和目标一样的 {mon.matched}）放到盒子 {sw.boxes.keep}"
+            )
+            _move_between_boxes(sw, sw.boxes.egg, slot, sw.boxes.keep, keep_slots.pop(0))
     # 剩下的都放生：换亲代时换下来的旧亲代就在原来那一格
     box_turn(sw, sw.boxes.egg)
     kept = {slot for slot, _ in keeps}
@@ -152,18 +160,9 @@ def _choose_operation(sw: IncubatorSession, target: int) -> None:
         lambda: sw.click("A", 0),
         lambda s: sv_verify.has_dialog_box(s, config),
         "盒子的操作菜单",
+        1,
     )
-    image = wait_until(sw, lambda s: verify.operation_row(s) != -1, "操作菜单选中的一项")
-    current = verify.operation_row(image)
-    while current != target:
-        button = "DDOWN" if current < target else "DUP"
-        image = press_until(
-            sw,
-            lambda key=button: sw.click(key, 0),
-            lambda s, last=current: verify.operation_row(s) not in (last, -1),
-            "操作菜单的光标移一格",
-        )
-        current = verify.operation_row(image)
+    option_move(sw, _operation_row, 6, target, "操作菜单选中的一项")
 
 
 def _release_one(sw: IncubatorSession) -> None:
@@ -176,26 +175,43 @@ def _release_one(sw: IncubatorSession) -> None:
         lambda: sw.click("A", 0),
         lambda s: sv_verify.is_prompt(s, config),
         "放生确认",
-        interval=0.5,
+        interval=1,
     )
-    # 确认框的光标默认在「否」，往上一格选「是」
-    press_until(
-        sw,
-        lambda: sw.click("DUP", 0),
-        lambda s: sv_verify.gradient_arrow(s, ((0.7161, 0.5713), (0.7625, 0.6639)), config),
-        "放生确认选中「是」",
-    )
+    # 确认框的光标默认在「否」（第 1 项），移到「是」（第 0 项）
+    option_move(sw, lambda s: _prompt_row(s, config), 2, 0, "放生确认选中的一项")
+    # 对话框第一行「已将……放生了。」，第二行「再见，……！」
+    first_line = ((0.28, 0.75), (0.72, 0.81))
+    second_line = ((0.28, 0.81), (0.72, 0.88))
+    # 按 A 选「是」，直到第一行出现「放生了」
     press_until(
         sw,
         lambda: sw.click("A", 0),
-        lambda s: not sv_verify.is_prompt(s, config),
-        "放生后的对话",
+        lambda s: "放生了" in s.read_text(first_line),
+        f"已将{name}放生了",
+        interval=1,
     )
-    wait_until(sw, lambda s: sv_verify.is_dialog(s, config), f"放生{name}的对话")
+    wait_until(sw, lambda s: "再见" in s.read_text(second_line), f"再见，{name}")
     press_until(
         sw,
         lambda: sw.click("A", 0),
         lambda s: not sv_verify.has_dialog_box(s, config),
-        "放生后的盒子",
+        "放生后对话框消失",
+        interval=1,
     )
     logging.info(f"放生了{name}")
+
+
+def _operation_row(image: ImageChecker) -> int | None:
+    """操作菜单选中的是第几行，认不出返回 None。"""
+    row = verify.operation_row(image)
+    return None if row == -1 else row
+
+
+def _prompt_row(image: ImageChecker, config: IncubatorConfig) -> int | None:
+    """放生确认框选中的是「是」（0）还是「否」（1），两个都不像或都像返回 None。"""
+    # 「是」「否」左边箭头的位置，上下差一行
+    yes = sv_verify.gradient_arrow(image, ((0.7161, 0.5713), (0.7625, 0.6639)), config)
+    no = sv_verify.gradient_arrow(image, ((0.7161, 0.6269), (0.7625, 0.7195)), config)
+    if yes == no:
+        return None
+    return 0 if yes else 1
