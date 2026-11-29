@@ -20,10 +20,20 @@ def capture(sw: Session, what: str) -> ImageChecker:
 
     出错时入口用 save_frames 把这一局记下的图都写进日志目录；
     没出错就在新的一局开始时用 sw.frames.clear() 丢掉。
+
+    采集卡的帧是 1080p 的 BGR 数组，一张 6 MB，一秒能读几十张，原样记着一分钟就是十几 GB
+    （真机上系统报过内存不足），所以压成 JPEG 再记；还只留最近 5000 张，等得再久内存也不会一直涨。
     """
+    max_frames = 5000
     data = sw.pixel_peek()
     image = ImageChecker(data)
+    if not isinstance(data, bytes):
+        ok, encoded = cv2.imencode(".jpg", data, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        if not ok:
+            raise ValueError("截图压成 JPEG 失败")
+        data = encoded.tobytes()
     sw.frames.append(Frame(time.time(), sw.step, what, data, image.rects))
+    del sw.frames[:-max_frames]
     return image
 
 
@@ -31,7 +41,7 @@ def save_frames(sw: Session) -> list[Path]:
     """把内存里这一局的截图按顺序写进 failed_dir/这一次的时间/，返回写下的文件。
 
     文件名是「序号-时分秒-步骤-在看什么」。这张图上检查过的区域用红框画出来；
-    没检查过区域的 JPEG 字节原样写，采集卡的帧到这里才编码。
+    没检查过区域的 JPEG 字节原样写。
     """
     directory = sw.config.failed_dir / time.strftime("%Y%m%d-%H%M%S")
     directory.mkdir(parents=True, exist_ok=True)
@@ -131,18 +141,27 @@ def read_stable(
     what: str,
     timeout: float = 60.0,
 ) -> T:
-    """一直截图读，直到连着 3 帧读到一样的、不是 None 的结果，返回它。
+    """一直截图读，直到同一个不是 None 的结果连着读到至少 3 次、并且保持了 0.4 秒，返回它。
 
     画面刚变的时候（比如盒子光标刚移到一格，右边的面板还没换）只看一帧会读到上一个画面的内容。
+    只数次数不够：采集卡一秒能读几十次，同一帧还会读到两次，3 次连 0.1 秒都不到
+    （真机上开盒子淡入的那几帧就读出了盒子编号）；botbase 一秒 7 帧左右，3 次大约 0.4 秒。
     等了 timeout 秒还没稳定抛 TimeoutError。
     """
-    frames = 3
-    values: list[T | None] = []
+    times = 3
+    hold = 0.4
     deadline = time.monotonic() + timeout
+    value: T | None = None
+    count = 0
+    since = 0.0
     while True:
-        values.append(read(capture(sw, what)))
-        last = values[-frames:]
-        if len(last) == frames and last[0] is not None and all(v == last[0] for v in last):
-            return last[0]
-        if time.monotonic() >= deadline:
+        current = read(capture(sw, what))
+        now = time.monotonic()
+        if current is None or current != value:
+            value, count, since = current, 1, now
+        else:
+            count += 1
+        if value is not None and count >= times and now - since >= hold:
+            return value
+        if now >= deadline:
             raise TimeoutError(f"等了 {timeout} 秒，读到的一直不稳定：{what}")
