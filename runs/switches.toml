@@ -49,7 +49,7 @@
 screen = "capture"
 capture_device = 0
 controller = "serial"
-serial_port = "/dev/cu.usbserial-2021230"
+serial_port = "/dev/cu.usbserial-2021240"
 memory = "none"
 
 [switch.living]
