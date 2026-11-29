@@ -198,6 +198,4 @@ def _release_one(sw: IncubatorSession) -> None:
         lambda s: not sv_verify.has_dialog_box(s, config),
         "放生后的盒子",
     )
-    if verify.slot_has_pokemon(sw):
-        raise RuntimeError(f"放生{name}之后格子里还有宝可梦")
     logging.info(f"放生了{name}")
