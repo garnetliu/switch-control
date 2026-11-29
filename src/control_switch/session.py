@@ -19,7 +19,7 @@ class Frame(NamedTuple):
     # 截图时在哪一步、在看什么
     step: str
     what: str
-    # 截图：JPEG 字节，或者采集卡的 BGR 数组（存文件时才编码）
+    # 截图：JPEG 字节（采集卡的 BGR 数组在 capture 里压成 JPEG 再记）
     data: Picture
     # 在这张图上检查过的区域（和 ImageChecker.rects 是同一个列表，检查时往里加），存图时画出来
     rects: Sequence[Rect] = ()

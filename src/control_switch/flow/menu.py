@@ -29,6 +29,16 @@ def menu_last_item(
     return options[index][0] if -len(options) <= index < len(options) else ""
 
 
+def menu_options(screen: ImageChecker, area: Rect) -> list[tuple[str, Rect]]:
+    """area 里的菜单的选项（文字，位置），从上到下；没有菜单返回空列表。"""
+    found = screen.find_menu(area)
+    if found is None:
+        return []
+    _, options = found
+    # 光标的箭头有时会被单独认成一行字「>」（真机上三项的传说菜单出现过），不是选项，去掉
+    return [(text, rect) for text, rect in options if text.strip(" >＞›》〉")]
+
+
 def move_menu_option(
     sw: Session,
     image: ImageChecker,
@@ -43,12 +53,9 @@ def move_menu_option(
     move 是移一格的操作，比如按 DDOWN 或 DUP。
     area 是找菜单的搜索范围。
     """
-    found = image.find_menu(area)
-    if found is None:
+    options = menu_options(image, area)
+    if not options:
         raise RuntimeError(f"{what}里找不到菜单")
-    _, options = found
-    # 光标的箭头有时会被单独认成一行字「>」（真机上三项的传说菜单出现过），不是选项，去掉
-    options = [(text, rect) for text, rect in options if text.strip(" >＞›》〉")]
     texts = [text for text, _ in options]
     rects = [rect for _, rect in options]
 
@@ -75,5 +82,8 @@ def move_menu_option(
             move,
             lambda screen, before=current: screen.selected(rects) not in (before, -1),
             f"{what}的光标移一格",
+            # 选中的底色是慢慢换过去的，换的过程中认不出选中了哪一项；隔 0.5 秒就补按会多移一格
+            # （真机上大厅菜单从第 1 项直接到了第 3 项），所以隔 1 秒
+            interval=1.0,
         )
     raise RuntimeError(f"{what}的光标移了 {len(rects)} 次，还是没到第 {index + 1} 项")
