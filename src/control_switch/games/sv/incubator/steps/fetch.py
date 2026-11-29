@@ -39,7 +39,7 @@ def fetch(sw: IncubatorSession) -> str:
     if need <= 0:
         return TeamType.HATCH
     actions.exit_to_overworld(sw)
-    actions.open_picnic(sw)
+    _open_picnic(sw)
     if not _eat_egg_sandwich(sw):
         raise RuntimeError(
             f"做不了三明治：没有食谱 {sw.config.recipe_number}（超级花生酱三明治）或者材料不够"
@@ -49,6 +49,17 @@ def fetch(sw: IncubatorSession) -> str:
     logging.info(f"拿到 {collected} 个蛋，现在一共 {sw.eggs} 个")
     actions.exit_to_overworld(sw)
     return TeamType.HATCH
+
+
+def _open_picnic(sw: IncubatorSession) -> None:
+    """在野外把镜头转到人身后，再开野餐。
+
+    桌子摆在人面前，镜头不在身后时往前推走不到桌子（真机上走到了桌子外面）。孵蛋时每孵出一个都转过镜头，
+    从放生过来镜头不一定在身后。刚回到野外时按键会被吞掉（真机上 L 没生效，镜头还在人前面），先等 1 秒。
+    """
+    time.sleep(1.0)
+    sw.click("L", 0.72)
+    actions.open_picnic(sw)
 
 
 def _watch(
@@ -606,12 +617,8 @@ def _wait_for_basket(sw: IncubatorSession, seconds: int) -> None:
         time.sleep(min(30.0, remaining))
 
 
-def _collect_eggs(sw: IncubatorSession, need: int) -> int:
-    """从桌子前走到篮子前，隔一会儿查一次篮子，收够 need 个或者过了 fetch_limit 秒为止，返回收到的蛋数。
-
-    每 180 秒查一次（不能超过 180，不然 Switch 会休眠）；剩下的蛋比平均每次收到的还少时按比例缩短，最少 30 秒。
-    """
-    config = sw.config
+def _walk_to_basket(sw: IncubatorSession) -> None:
+    """从桌子正前方走到篮子前。"""
     # 先收起坐骑，绕过桌子，转向篮子，靠近，中间按 L 转镜头（上游 collect_eggs_after_sandwich）
     sw.follow(
         (
@@ -634,6 +641,15 @@ def _collect_eggs(sw: IncubatorSession, need: int) -> int:
             Press("L", 0.48),
         )
     )
+
+
+def _collect_eggs(sw: IncubatorSession, need: int) -> int:
+    """从桌子前走到篮子前，隔一会儿查一次篮子，收够 need 个或者过了 fetch_limit 秒为止，返回收到的蛋数。
+
+    每 180 秒查一次（不能超过 180，不然 Switch 会休眠）；剩下的蛋比平均每次收到的还少时按比例缩短，最少 30 秒。
+    """
+    config = sw.config
+    _walk_to_basket(sw)
     start = time.monotonic()
     collected = 0
     checks = 0

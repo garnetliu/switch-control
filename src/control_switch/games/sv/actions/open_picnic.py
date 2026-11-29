@@ -42,5 +42,4 @@ def open_picnic(sw: SvSession) -> None:
             time.sleep(config.wait.interval)
         if time.monotonic() >= deadline:
             raise TimeoutError(f"等了 {timeout} 秒，还是没开成野餐")
-    time.sleep(8.0)
     capture(sw, "野餐")

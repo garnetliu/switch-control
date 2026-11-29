@@ -1,9 +1,4 @@
 import logging
-from functools import cache
-from importlib.resources import files
-
-import cv2
-import numpy as np
 
 from control_switch.flow import capture, press_until
 from control_switch.games.sv import actions
@@ -12,7 +7,7 @@ from control_switch.log import new_log
 from control_switch.vision import ImageChecker
 
 from .. import verify
-from ..actions import box_move_cursor, box_turn, read_mon, read_name
+from ..actions import box_move_cursor, box_turn, read_mon, read_name, read_species
 from ..config import IncubatorConfig
 from ..session import IncubatorSession
 from ..types import Boxes, Mon, TeamType
@@ -47,13 +42,16 @@ def _box_read_team(sw: IncubatorSession) -> tuple[TeamType, Boxes, int]:
     """
     config = sw.config
     mons: list[Mon] = []
+    has_ditto = False
     for row in range(2):
         box_move_cursor(sw, "party", row, 0)
         if not verify.slot_has_pokemon(sw):
             break
         mons.append(read_mon(sw))
+        # 看种类名，不看名字：外国来的百变怪名字是外文（Ditto）
+        has_ditto = has_ditto or read_species(sw) == config.ditto_name
 
-    team = TeamType.FETCH if any(mon.name == config.ditto_name for mon in mons) else TeamType.HATCH
+    team = TeamType.FETCH if has_ditto else TeamType.HATCH
     box_move_cursor(sw, "slots", 0, 0)
     count = config.box_count
     current = sv_verify.box_title(sw)
@@ -76,9 +74,12 @@ def _box_read_team(sw: IncubatorSession) -> tuple[TeamType, Boxes, int]:
 
 def _is_anchor(sw: IncubatorSession, team: TeamType) -> bool:
     """光标在盒子第一格时，这个盒子是不是锚点：拿蛋队伍看是不是火焰之躯，孵蛋队伍看是不是百变怪。"""
+    # 蛋没有能力页和种类名，去读会一直等到超时（真机上放蛋的盒子第一格是蛋时出过），蛋不会是锚点
+    if read_name(sw).startswith("蛋"):
+        return False
     if team == TeamType.FETCH:
         return "火焰之躯" in _read_ability(sw)
-    return read_name(sw) == sw.config.ditto_name
+    return read_species(sw) == sw.config.ditto_name
 
 
 def _read_ability(sw: IncubatorSession) -> str:
@@ -97,34 +98,7 @@ def _box_count_eggs(sw: IncubatorSession) -> tuple[int, int]:
     config = sw.config
     box_move_cursor(sw, "other", 0, 0)
     image = capture(sw, "盒子和队伍里的蛋")
-    return len(_box_eggs(image, config)), _party_eggs(image, config)
-
-
-@cache
-def _egg_template() -> np.ndarray:
-    """盒子格子里蛋的模板：格子缩成 120×120 时蛋身中间的一块。"""
-    path = files("control_switch.games.sv") / "data" / "box_egg.png"
-    template = cv2.imread(str(path))
-    if template is None:
-        raise RuntimeError(f"读不到蛋的模板 {path}")
-    return template
-
-
-def _box_eggs(image: ImageChecker, config: IncubatorConfig) -> list[tuple[int, int]]:
-    """盒子里哪些格子是蛋，返回 (行, 列)：每一格缩成 120×120 和蛋的模板比，匹配度超过 0.9 的是蛋。
-
-    光标停着的那一格里的蛋会被压扁，比不出来，调用前先把光标移到格子外面。
-    """
-    template = _egg_template()
-    eggs = []
-    for row in range(config.box_rows):
-        for col in range(config.box_columns):
-            # 第 0 行第 0 列的格子，相邻两格横向隔 0.0656、纵向隔 0.1167
-            left, top = 0.234 + 0.0656 * col, 0.183 + 0.1167 * row
-            cell = cv2.resize(image.crop(((left, top), (left + 0.0625, top + 0.111))), (120, 120))
-            if float(cv2.matchTemplate(cell, template, cv2.TM_CCOEFF_NORMED).max()) > 0.9:
-                eggs.append((row, col))
-    return eggs
+    return len(verify.box_eggs(image, config)), _party_eggs(image, config)
 
 
 def _party_eggs(image: ImageChecker, config: IncubatorConfig) -> int:

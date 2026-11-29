@@ -1,3 +1,7 @@
+"""朱紫的孵蛋刷闪：只用取图和按键，不读内存。"""
+
+from control_switch.games.sv import TITLE_IDS as TITLE_IDS
+
 from .session import IncubatorSession
 from .steps import fetch, hatch, initialize, release
 
@@ -17,3 +21,5 @@ SESSION = IncubatorSession
 
 # 这个脚本需要的设备：取图和按键，不读写内存
 REQUIRES = frozenset({"screen", "controller"})
+
+# TITLE_IDS：能跑这个脚本的游戏的 Title ID，从所属游戏引用（见文件开头的 import）

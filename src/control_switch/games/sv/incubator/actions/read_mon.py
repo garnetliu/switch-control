@@ -12,6 +12,8 @@ def read_mon(sw: IncubatorSession, read_best: bool = True) -> Mon:
     read_best 是 False 时不切评定页读「最棒」的项数（不用换亲代时用不到）。蛋、不读、读不到都是 -1。
     """
     name = read_name(sw)
+    if name == "蛋":
+        return Mon(name, -1, False)
     shiny = _read_shiny(sw)
     best = _read_best(sw) if read_best and not name.startswith("蛋") else -1
     return Mon(name, best, shiny)

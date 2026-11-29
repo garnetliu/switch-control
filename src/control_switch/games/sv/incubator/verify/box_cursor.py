@@ -16,8 +16,8 @@ def box_cursor(image: ImageChecker, config: IncubatorConfig) -> Cursor:
 
     光标是一个黄绿色渐变到青色的向下箭头，所有能停的位置都是固定的。每个位置框住箭头上下晃动的整个范围，
     看哪个框里箭头黄绿色那一段的像素最多。格子本身选中时的黄色色相比箭头低，不算进去。
-    箭头下半截是青色，框里也要有青色才算，野外画面上的黄绿色没有青色；
-    而且青色要在黄绿色下面，盒子操作菜单里向右的箭头（黄绿在左、青在右）落在格子上时不算。
+    箭头下半截是青色，框里箭头顶以下也要有青色才算，野外画面上的黄绿色没有青色；
+    而且青色要明显在黄绿色下面，盒子操作菜单里向右的箭头（黄绿在左、青在右）落在格子上时不算。
     """
     # 坐标都是占画面宽高的比例。每个框包住箭头上下晃动的整个范围；
     # 盒子相邻两格横向隔 0.0656、纵向隔 0.1167，队伍每一行和盒子每一行一样高
@@ -62,10 +62,15 @@ def box_cursor(image: ImageChecker, config: IncubatorConfig) -> Cursor:
         yellow_ys = np.nonzero(yellow[rows, cols])[0]
         cyan_ys = np.nonzero(cyan[rows, cols])[0]
         size = yellow[rows, cols].size
-        # 箭头黄绿色那一段占框的比例超过 0.1、青色超过 0.03，并且青色的平均高度在黄绿色下面才算
-        if len(yellow_ys) / size < 0.1 or len(cyan_ys) / size < 0.03:
+        # 箭头黄绿色那一段占框的比例超过 0.1 才算
+        if len(yellow_ys) / size < 0.1:
             continue
-        if cyan_ys.mean() <= yellow_ys.mean():
+        # 箭头顶上面的青色不算：有的盒子壁纸很亮，颜色和箭头的青色一样（真机上光标在盒子名上时因此没认出来）
+        cyan_ys = cyan_ys[cyan_ys >= yellow_ys.min()]
+        if len(cyan_ys) / size < 0.03:
+            continue
+        # 青色的平均高度要比黄绿色低框高的 0.12 以上：向下的箭头实测 0.21 到 0.47，操作菜单里向右的箭头 0.06
+        if cyan_ys.mean() - yellow_ys.mean() <= 0.12 * (rows.stop - rows.start):
             continue
         if best is None or len(yellow_ys) / size > best[0]:
             best = (len(yellow_ys) / size, cursor)
