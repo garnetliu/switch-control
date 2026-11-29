@@ -10,11 +10,11 @@ from .. import verify
 from ..actions import (
     box_drop,
     box_hold,
-    box_move_column,
     box_move_cursor,
     box_turn,
     read_mon,
     read_name,
+    swap_team,
 )
 from ..session import IncubatorSession
 from ..types import Cursor, Mon, TeamType
@@ -78,8 +78,7 @@ def release(sw: IncubatorSession) -> str:
 
 def _finish(sw: IncubatorSession) -> str:
     """换回野餐队伍，退回野外存档，返回去拿蛋。"""
-    _to_picnic_team(sw)
-    sw.team_type = TeamType.FETCH
+    swap_team(sw)
     actions.exit_to_overworld(sw)
     actions.save_game(sw)
     return TeamType.FETCH
@@ -94,9 +93,7 @@ def _occupied(sw: IncubatorSession) -> list[Cursor]:
     return verify.box_occupied(capture(sw, "盒子里有宝可梦的格子"), sw.config)
 
 
-def _read_box(
-    sw: IncubatorSession, slots: list[Cursor]
-) -> list[tuple[Cursor, Mon]]:
+def _read_box(sw: IncubatorSession, slots: list[Cursor]) -> list[tuple[Cursor, Mon]]:
     """读当前盒子里 slots 这些格子的宝可梦，返回（格子，宝可梦）；read_best 是 False 时不读「最棒」的项数。"""
     mons: list[tuple[Cursor, Mon]] = []
     for slot in slots:
@@ -134,16 +131,6 @@ def _move_between_boxes(
     box_turn(sw, target_box)
     box_move_cursor(sw, *target)
     box_drop(sw)
-
-
-def _to_picnic_team(sw: IncubatorSession) -> None:
-    """换回野餐队伍：带队的和锚点盒子第 0 行第 0 列（百变怪）交换，锚点盒子第 1 列（亲代）装进队伍。"""
-    box_turn(sw, sw.boxes.anchor)
-    box_move_cursor(sw, "party", 0, 0)
-    box_hold(sw, "Y")
-    box_move_cursor(sw, "slots", 0, 0)
-    box_drop(sw)
-    box_move_column(sw, ("slots", 0, 1), ("party", 1, 0))
 
 
 # ---- 放生 ----
