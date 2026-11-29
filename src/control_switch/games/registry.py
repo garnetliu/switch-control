@@ -9,6 +9,7 @@ SCRIPTS = {
     "swsh/lair": "control_switch.games.swsh.lair",
     "sv/outbreak": "control_switch.games.sv.outbreak",
     "sv/egg": "control_switch.games.sv.egg",
+    "sv/incubator": "control_switch.games.sv.incubator",
 }
 
 

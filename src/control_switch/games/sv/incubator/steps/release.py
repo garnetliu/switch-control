@@ -7,7 +7,15 @@ from control_switch.games.sv import actions
 from control_switch.games.sv import verify as sv_verify
 
 from .. import verify
-from ..actions import box_move_cursor, box_turn, read_mon, read_name
+from ..actions import (
+    box_drop,
+    box_hold,
+    box_move_column,
+    box_move_cursor,
+    box_turn,
+    read_mon,
+    read_name,
+)
 from ..session import IncubatorSession
 from ..types import Cursor, Mon, TeamType
 
@@ -116,56 +124,26 @@ def _empty_slots(sw: IncubatorSession, box: int) -> list[Cursor]:
 # ---- 拿起、放下 ----
 
 
-def _hold(sw: IncubatorSession, button: str) -> None:
-    """按 button（MINUS 或 Y）直到进了选择模式。"""
-    press_until(sw, lambda: sw.click(button, 0), verify.is_box_selecting, "盒子的选择模式")
-
-
-def _drop(sw: IncubatorSession) -> None:
-    """拿着宝可梦时按 A 放下，直到退出选择模式。"""
-    press_until(
-        sw, lambda: sw.click("A", 0), lambda s: not verify.is_box_selecting(s), "放下宝可梦"
-    )
-
-
 def _move_between_boxes(
     sw: IncubatorSession, source_box: int, source: Cursor, target_box: int, target: Cursor
 ) -> None:
     """把 source_box 盒子 source 那一格的宝可梦按 Y 拿起来，换到 target_box 盒子放到 target；target 有宝可梦就交换。"""
     box_turn(sw, source_box)
     box_move_cursor(sw, *source)
-    _hold(sw, "Y")
+    box_hold(sw, "Y")
     box_turn(sw, target_box)
     box_move_cursor(sw, *target)
-    _drop(sw)
-
-
-def _move_column(sw: IncubatorSession, source: Cursor, target: Cursor) -> None:
-    """光标移到一列最上面的 source，按减号、按 DDOWN 选到这一列最下面、按 A 拿起，放到 target。"""
-    config = sw.config
-    place, _, col = source
-    bottom = config.party_rows - 1 if place == "party" else config.box_rows - 1
-    box_move_cursor(sw, *source)
-    _hold(sw, "MINUS")
-    press_until(
-        sw,
-        lambda: sw.click("DDOWN", 0),
-        lambda s: verify.box_cursor(s, config) == (place, bottom, col),
-        "选到一列的最下面",
-    )
-    sw.click("A", 0)
-    box_move_cursor(sw, *target)
-    _drop(sw)
+    box_drop(sw)
 
 
 def _to_picnic_team(sw: IncubatorSession) -> None:
     """换回野餐队伍：带队的和锚点盒子第 0 行第 0 列（百变怪）交换，锚点盒子第 1 列（亲代）装进队伍。"""
     box_turn(sw, sw.boxes.anchor)
     box_move_cursor(sw, "party", 0, 0)
-    _hold(sw, "Y")
+    box_hold(sw, "Y")
     box_move_cursor(sw, "slots", 0, 0)
-    _drop(sw)
-    _move_column(sw, ("slots", 0, 1), ("party", 1, 0))
+    box_drop(sw)
+    box_move_column(sw, ("slots", 0, 1), ("party", 1, 0))
 
 
 # ---- 放生 ----

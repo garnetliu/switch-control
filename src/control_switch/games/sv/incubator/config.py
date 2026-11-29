@@ -14,7 +14,7 @@ class IncubatorConfig(SvConfig):
     log_dir = SvConfig.root / "runs" / "logs" / "incubator"
 
     # ---- 玩法 ----
-    # 野餐队伍里的百变怪（不是亲代），日志和盒子面板上读到的名字
+    # 野餐队伍里的百变怪（不是亲代），盒子面板上读到的种类名
     ditto_name = "百变怪"
     # 做的三明治：超级花生酱三明治的食谱编号
     recipe_number = 17
