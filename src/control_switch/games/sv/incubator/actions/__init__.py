@@ -7,6 +7,7 @@ from .fly_to_gate import fly_to_gate
 from .read_mon import read_mon
 from .read_name import read_name
 from .read_species import read_species
+from .swap_team import swap_team
 
 __all__ = [
     "box_drop",
@@ -18,4 +19,5 @@ __all__ = [
     "read_mon",
     "read_name",
     "read_species",
+    "swap_team",
 ]

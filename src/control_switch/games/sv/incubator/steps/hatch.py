@@ -13,12 +13,11 @@ from control_switch.types import Press, Push
 
 from .. import verify
 from ..actions import (
-    box_drop,
-    box_hold,
     box_move_column,
     box_move_cursor,
     box_turn,
     fly_to_gate,
+    swap_team,
 )
 from ..session import IncubatorSession
 from ..types import TeamType
@@ -35,19 +34,20 @@ def hatch(sw: IncubatorSession) -> str:
     config = sw.config
     actions.exit_to_overworld(sw)
     fly_to_gate(sw)
-    # 骑上坐骑，往左后方走让人背对观测站，转镜头，往前走下坡到空地
+    # 骑上坐骑，往左后方走让人正对平台出去的路，转镜头，往前走 1 秒下平台。
+    # 停在平台下面的空地上：从这里打开地图直接按 A 就能飞回闸口，转圈也不会卡住（真机上转了 45 秒）。
+    # 以前走 2 秒到更远的空地，从那里飞不了
     sw.follow(
         (
             Press("PLUS", 0.8),
             Push(-1.0, -1.0, 0.4, 0.4),
             Press("L", 0.72),
-            Push(0.0, 1.0, 2, 0.0),
+            Push(0.0, 1.0, 1.0, 0.0),
         )
     )
     actions.open_box(sw)
     if sw.team_type == TeamType.FETCH:
-        _to_hatch_team(sw)
-        sw.team_type = TeamType.HATCH
+        swap_team(sw)
 
     box_turn(sw, sw.boxes.egg)
     # 光标移到盒子名上，不挡住格子，一张图看出哪些格子是蛋、哪些格子有东西
@@ -91,18 +91,6 @@ def hatch(sw: IncubatorSession) -> str:
         _hatch_party(sw, 0, dismount=True)
     logging.info("都孵完了，去放生")
     return "release"
-
-
-def _to_hatch_team(sw: IncubatorSession) -> None:
-    """野餐队伍换成孵蛋队伍：队伍第一只（百变怪）和锚点盒子第 0 行第 0 列（带队的火焰之躯）交换，
-    队伍里其余的（亲代）卸到锚点盒子第 1 列。"""
-    logging.info("换成孵蛋队伍")
-    box_turn(sw, sw.boxes.anchor)
-    box_move_cursor(sw, "party", 0, 0)
-    box_hold(sw, "Y")
-    box_move_cursor(sw, "slots", 0, 0)
-    box_drop(sw)
-    box_move_column(sw, ("party", 1, 0), ("slots", 0, 1))
 
 
 def _hatch_party(sw: IncubatorSession, eggs: int, dismount: bool) -> None:
