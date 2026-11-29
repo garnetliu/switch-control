@@ -7,10 +7,10 @@ from .read_name import read_name
 
 
 def read_mon(sw: IncubatorSession) -> Mon:
-    """读光标所在格子里的宝可梦：名字、评定页六项里和 iv_target 一样的项数、是不是闪光。蛋的项数是 -1。"""
+    """读光标所在格子里的宝可梦：名字、评定页和 iv_target 一样的项数、是不是闪光。蛋的项数是 (-1, -1)。"""
     name = read_name(sw)
     if name.startswith("蛋"):
-        return Mon(name, -1, False)
+        return Mon(name, (-1, -1), False)
     shiny = _read_shiny(sw)
     return Mon(name, _read_matched(sw), shiny)
 
@@ -20,10 +20,11 @@ def _read_shiny(sw: IncubatorSession) -> bool:
     return read_stable(sw, verify.panel_shiny, "闪光的星星")
 
 
-def _read_matched(sw: IncubatorSession) -> int:
+def _read_matched(sw: IncubatorSession) -> tuple[int, int]:
     """切到评定页，数六项判定词里和 iv_target 一样的有几项：不在评定页就按 PLUS 切过去。
 
-    按了 3 秒还切不到评定页，说明游戏里评定功能没解锁，返回 -1。
+    返回（目标不是「最棒」的对上几项，目标是「最棒」的对上几项）。
+    按了 3 秒还切不到评定页，说明游戏里评定功能没解锁，返回 (-1, -1)。
     """
     image = capture(sw, "评定页")
     if not verify.is_judge_page(image):
@@ -36,8 +37,11 @@ def _read_matched(sw: IncubatorSession) -> int:
                 timeout=3.0,
             )
         except TimeoutError:
-            return -1
+            return -1, -1
     hp, attack, defense, speed, sp_defense, sp_attack = verify.panel_stats(image)
     # panel_stats 按面板上的位置排，换成 iv_target 的顺序
     stats = (hp, attack, defense, sp_attack, sp_defense, speed)
-    return sum(word in text for word, text in zip(sw.config.iv_target, stats, strict=True))
+    pairs = list(zip(sw.config.iv_target, stats, strict=True))
+    other = sum(word in text for word, text in pairs if word != "最棒")
+    best = sum(word in text for word, text in pairs if word == "最棒")
+    return other, best
