@@ -3,13 +3,21 @@ import time
 import unicodedata
 from typing import cast
 
-from control_switch.flow import capture, menu_last_item, move_menu_option, press_until, wait_until
+from control_switch.flow import (
+    capture,
+    menu_last_item,
+    menu_options,
+    move_menu_option,
+    press_until,
+    wait_until,
+)
 from control_switch.games.swsh.lair import upstream
 from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.map import MapNode, Maps, MapType
 from control_switch.games.swsh.lair.map_type_reader import MapTypeReader
 from control_switch.games.swsh.lair.plan import Plan, positions
 from control_switch.games.swsh.lair.session import LairSession
+from control_switch.vision import ImageChecker
 
 
 def join(sw: LairSession) -> str:
@@ -105,7 +113,7 @@ def _select_target(sw: LairSession):
     solo = "发起单人挑战！"
     image = wait_until(
         sw,
-        lambda screen: menu_last_item(screen, rects.lobby_menu, 1) == solo,
+        lambda screen: _lobby_menu_drawn(sw, screen, solo),
         "极巨大冒险的大厅",
     )
     move_menu_option(
@@ -118,6 +126,18 @@ def _select_target(sw: LairSession):
     )
     sw.click("A", 0)
     return boss
+
+
+def _lobby_menu_drawn(sw: LairSession, screen: ImageChecker, solo: str) -> bool:
+    """大厅的菜单画完了：正好三项，第 2 项是「发起单人挑战！」，光标在第 1 项上。
+
+    菜单是从旁边滑进来、慢慢变清楚的，半透明时就读得出字，但选项的位置还没到位
+    （真机上按那时的位置去认光标，认错了）。等第 1 项的底色变黑才算画完。
+    """
+    options = menu_options(screen, sw.config.rects.lobby_menu)
+    if len(options) != 3 or options[1][0] != solo:
+        return False
+    return screen.selected([rect for _, rect in options]) == 0
 
 
 def _select_starter(sw: LairSession, boss: str | None) -> bool:

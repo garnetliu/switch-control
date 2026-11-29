@@ -145,6 +145,7 @@ def _choose_move(sw: LairSession, war: War) -> None:
         lambda: sw.click("A", 0),
         lambda screen: _move_cursor(sw, screen) >= 0,
         "招式列表",
+        interval=0.5,
     )
     _log_turn(sw, war)
     # 这回合试过、被封住用不了的招式
