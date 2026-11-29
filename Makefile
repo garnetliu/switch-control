@@ -15,9 +15,9 @@ start:
 restart:
 	uv run control-switch restart $(switch)
 
-# 开一个窗口实时显示采集卡的画面，在窗口里按 q 关掉
+# 开一个窗口实时显示这台机器的采集卡的画面，在窗口里按 q 关掉。例如 make view switch=lite
 view:
-	uv run python scripts/view_capture.py
+	uv run python scripts/view_capture.py $(switch)
 
 format:
 	uv run ruff format .
