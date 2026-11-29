@@ -15,8 +15,8 @@ class Mon(NamedTuple):
     """盒子里读到的一只宝可梦。"""
 
     name: str
-    # 「最棒」的项数；游戏里评定功能没解锁读不到是-1
-    best: int
+    # 评定页六项里和 iv_target 一样的项数；蛋、游戏里评定功能没解锁读不到是 -1
+    matched: int
     shiny: bool
 
 
