@@ -75,3 +75,49 @@
 - 清空：在地址 0 烧 `FF FF`（上位机 `HexWriter.EmptyAsm`），结束地址变成 0，上电不跑任何东西。
 - 另外一次测试里，握手轮询（反复发 `A5 A5 81`）之后接着停脚本、发按键报文，单片机回了 `00`。
   重新清空输入缓冲、握手、停脚本以后正常，原因没查。
+
+## 连不上的时候（2026-11-29 下午）
+
+现象：串口握手正常（`A5 A5 81` 回 `80`，版本回 `46`），但 HOME 菜单左下角没有手柄图标，Switch 没认到单片机。
+这次是手动进「手柄」设置页面后连上的（页面里 USB 手柄占 1 号位），没查出是哪个原因造成的。
+
+处理：
+
+- 只拔 TTL 不够：单片机是从 Switch 的 USB 取电的，拔掉 TTL 它照样有电，不会重启。
+- 要彻底断电重来：Switch 那头的 USB 和电脑那头的 TTL 都拔掉，接回时先插 Switch 那头，再插电脑那头
+  （伊机控 wiki「Arduino Uno R3 ATmega16U2单片机使用教程」的顺序）。
+- 或者进「手柄 → 更改握法/顺序」，断开所有外接手柄，再让单片机连上，这时一定是 1 号位。
+
+查到的可能原因，都没有验证：
+
+1. TTL 漏电：TTL 的 TX/RX 一直带电，会从 RX 引脚漏进芯片，Switch 断电时 16U2 断不干净，可能卡住不重新连接，
+   这时串口握手照样正常（[PokemonAutomation：Power Glitching](https://pokemonautomation.github.io/PowerGlitching.html)）。
+   换杜邦线没用，线还是带电。
+2. 底座断电：Switch 插进、拔出底座时底座会瞬间断掉所有 USB 口的电，断得不彻底时板子不重启、直接卡住。
+   PokemonAutomation 把 UNO R3 列在受影响的板子里（同上）。
+3. 开机脚本的按键被丢：固件在 Switch 配置好它之前收到的按键直接丢掉（上面「回 FF 不代表 Switch 收到了」），
+   脚本照样往下跑，Switch 识别得慢时「等 2 秒再按 10 次右摇杆按下」可能全被丢掉。
+
+## 让单片机从电脑取电（没有做）
+
+PokemonAutomation 的做法：TTL 的 5V 串一个肖特基二极管（1N5817）接到板子的供电脚，
+Switch 断电时板子还有电脑供电，不会跟着掉电。接法：TTL 红线（5V）→ 1N5817 正极 → 负极（有环那头）→ 单片机「5V」排针。
+
+没做的原因：
+
+- PokemonAutomation 说 Uno 没分析、没测试过，这个接法是给 Pro Micro、Pico 这些板子的。
+- UNO R3 的 USB 5V 经过一个 P 沟道 MOSFET（FDN340P）才到 5V，有人分析从 5V 排针灌进去的电会顺着它的体二极管
+  倒流回 USB，往 Switch 的 USB 口送电；也有人说 5V 排针本来就是给外部供电用的，没找到官方说法
+  （[Arduino 论坛：Uno R3, 5v in and USB](https://forum.arduino.cc/t/uno-r3-5v-in-and-usb/1430419)、
+  [FDN340P drawn incorrectly on schematic](https://forum.arduino.cc/t/fdn340p-drawn-incorrectly-on-schematic/145037)）。
+  要接的话先量：Switch 那头拔掉，量单片机 USB 线的 5V 和 GND 之间有没有 4 伏多。
+
+## 换硬件
+
+PokemonAutomation 说下面几种不受断电问题影响（[Controller List](https://pokemonautomation.github.io/ControllerList.html)）：
+
+- ESP32-S3：有线，「目前最好的有线方案」。板上两个 USB 口，「COM/UART」接电脑（自带串口，不用 TTL），
+  「USB/OTG」接 Switch；要买两个 USB 口的版本（[ESP32-S3 说明](https://pokemonautomation.github.io/SetupGuide/Controllers/Controller-ESP32-S3.html)）。
+- Pico W / Pico 2 W：无线（蓝牙模拟无线 Pro 手柄），电从电脑来，刷固件拖一个 .uf2 进去；
+  无线会偶尔断，要放在离 Switch 1 米以内（[Pico W 说明](https://pokemonautomation.github.io/SetupGuide/Controllers/Controller-PicoW-USB.html)）。
+- 16U2 上能换的只有 PokemonAutomation 停止支持的 PABotBase1，模拟的也是有线手柄，连接规则跟伊机控一样，换了解决不了。
