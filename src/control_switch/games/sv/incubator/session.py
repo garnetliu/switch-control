@@ -25,5 +25,7 @@ class IncubatorSession(SvSession):
         self.eggs = 0
         # 队伍里还剩几个蛋：换蛋时数出来，每孵出一个减 1
         self.eggs_in_party = 0
+        # 队伍里这一批是从放蛋的盒子哪一列装出来的，孵完放回这一列；队伍里没有装着一列时是 -1
+        self.hatch_column = -1
         # 开了几次野餐，写日志用
         self.picnics = 0
