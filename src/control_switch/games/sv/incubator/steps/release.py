@@ -25,9 +25,10 @@ def release(sw: IncubatorSession) -> str:
 
     1. 队伍里除了带队的还有宝可梦，先放进放蛋的盒子。
     2. 放蛋的盒子里一只都没有：换回野餐队伍，存档，去拿蛋。
-    3. 有：读亲代，亲代不是 6V 就找同种、「最棒」比亲代多的；再看有没有闪光。
-       - 没有闪光，也不用换亲代：重启游戏回档，回到 initialize 重新判断。
-       - 否则：要换亲代就换，有闪光就放到留东西的盒子，其余的都放生，换回野餐队伍，存档，去拿蛋。
+    3. 有：亲代六项没有全和 iv_target 一样，就找和 iv_target 一样的项数比亲代多的；
+       再看有没有要留的：闪光，或者六项全和 iv_target 一样的。
+       - 没有要留的，也不用换亲代：重启游戏回档，回到 initialize 重新判断。
+       - 否则：要换亲代就换，要留的放到留东西的盒子，其余的都放生，换回野餐队伍，存档，去拿蛋。
     """
     config = sw.config
 
@@ -39,17 +40,22 @@ def release(sw: IncubatorSession) -> str:
     mons = _read_box(sw, slots)
 
     better = None
-    if sw.parent_best < 6:
+    if sw.parent_matched < 6:
         candidates = [
-            (slot, mon) for slot, mon in mons if mon.best > sw.parent_best and not mon.shiny
+            (slot, mon) for slot, mon in mons if mon.matched > sw.parent_matched and not mon.shiny
         ]
         if candidates:
-            better = max(candidates, key=lambda item: item[1].best)
+            better = max(candidates, key=lambda item: item[1].matched)
 
-    shinies = [(slot, mon) for slot, mon in mons if mon.shiny]
+    # 要留的：闪光，或者六项全和 iv_target 一样的；换成亲代的那只不算
+    keeps = [
+        (slot, mon)
+        for slot, mon in mons
+        if (mon.shiny or mon.matched == 6) and (better is None or slot != better[0])
+    ]
 
-    if better is None and not shinies:
-        logging.info("没有闪光，也没有比亲代好的，重启游戏回档")
+    if better is None and not keeps:
+        logging.info("没有要留的，也没有比亲代好的，重启游戏回档")
         restart(sw)
         # restart 在黑屏时就返回了，看画面等游戏加载完回到野外，再等一会儿让人能动
         wait_until(
@@ -58,18 +64,20 @@ def release(sw: IncubatorSession) -> str:
         return TeamType.FETCH
 
     if better is not None:
-        logging.info(f"换亲代：{better[1].name}，「最棒」{better[1].best} 项")
+        logging.info(f"换亲代：{better[1].name}，和目标一样的有 {better[1].matched} 项")
         _move_between_boxes(sw, sw.boxes.egg, better[0], sw.boxes.anchor, ("slots", 0, 1))
-        sw.parent_best = better[1].best
+        sw.parent_matched = better[1].matched
     keep_slots = _empty_slots(sw, sw.boxes.keep)
-    for slot, mon in shinies:
-        logging.info(f"闪光{mon.name}放到盒子 {sw.boxes.keep}")
+    for slot, mon in keeps:
+        logging.info(
+            f"{mon.name}（闪光 {mon.shiny}，和目标一样的有 {mon.matched} 项）放到盒子 {sw.boxes.keep}"
+        )
         _move_between_boxes(sw, sw.boxes.egg, slot, sw.boxes.keep, keep_slots.pop(0))
     # 剩下的都放生：换亲代时换下来的旧亲代就在原来那一格
     box_turn(sw, sw.boxes.egg)
-    shiny_slots = {slot for slot, _ in shinies}
+    kept = {slot for slot, _ in keeps}
     for slot, _ in mons:
-        if slot in shiny_slots and (better is None or slot != better[0]):
+        if slot in kept:
             continue
         box_move_cursor(sw, *slot)
         _release_one(sw)
@@ -94,11 +102,11 @@ def _occupied(sw: IncubatorSession) -> list[Cursor]:
 
 
 def _read_box(sw: IncubatorSession, slots: list[Cursor]) -> list[tuple[Cursor, Mon]]:
-    """读当前盒子里 slots 这些格子的宝可梦，返回（格子，宝可梦）；read_best 是 False 时不读「最棒」的项数。"""
+    """读当前盒子里 slots 这些格子的宝可梦，返回（格子，宝可梦）。"""
     mons: list[tuple[Cursor, Mon]] = []
     for slot in slots:
         box_move_cursor(sw, *slot)
-        mon = read_mon(sw, sw.parent_best < 6)
+        mon = read_mon(sw)
         logging.info(f"第 {slot[1]} 行第 {slot[2]} 列：{mon}")
         mons.append((slot, mon))
     return mons

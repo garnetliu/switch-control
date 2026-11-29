@@ -17,7 +17,7 @@ def initialize(sw: IncubatorSession) -> str:
     new_log(sw, "start")
     actions.exit_to_overworld(sw)
     actions.open_box(sw)
-    sw.team_type, sw.boxes, sw.parent_best = _box_read_team(sw)
+    sw.team_type, sw.boxes, sw.parent_matched = _box_read_team(sw)
 
     box_turn(sw, sw.boxes.egg)
     box_eggs, sw.eggs_in_party = _box_count_eggs(sw)
@@ -32,7 +32,7 @@ def initialize(sw: IncubatorSession) -> str:
 
 
 def _box_read_team(sw: IncubatorSession) -> tuple[TeamType, Boxes, int]:
-    """看队伍是什么队伍，找到锚点盒子（放亲代和带队宝可梦的盒子），返回（队伍，三个盒子的编号，亲代「最棒」的项数）。
+    """看队伍是什么队伍，找到锚点盒子（放亲代和带队宝可梦的盒子），返回（队伍，三个盒子的编号，亲代和 iv_target 一样的项数）。
 
     三个盒子是锚点、后面一个放蛋、再后面一个放留下来的。
 
@@ -66,9 +66,9 @@ def _box_read_team(sw: IncubatorSession) -> tuple[TeamType, Boxes, int]:
 
             if team == TeamType.HATCH:
                 mon = read_mon(sw)
-                return team, boxes, mon.best
+                return team, boxes, mon.matched
             else:
-                return team, boxes, mons[1].best
+                return team, boxes, mons[1].matched
     raise RuntimeError(f"队伍是 {team}，往前看了 3 个盒子，第一格都不对，找不到锚点盒子")
 
 

@@ -6,17 +6,13 @@ from ..types import Mon
 from .read_name import read_name
 
 
-def read_mon(sw: IncubatorSession, read_best: bool = True) -> Mon:
-    """读光标所在格子里的宝可梦：名字、「最棒」的项数、是不是闪光。
-
-    read_best 是 False 时不切评定页读「最棒」的项数（不用换亲代时用不到）。蛋、不读、读不到都是 -1。
-    """
+def read_mon(sw: IncubatorSession) -> Mon:
+    """读光标所在格子里的宝可梦：名字、评定页六项里和 iv_target 一样的项数、是不是闪光。蛋的项数是 -1。"""
     name = read_name(sw)
-    if name == "蛋":
+    if name.startswith("蛋"):
         return Mon(name, -1, False)
     shiny = _read_shiny(sw)
-    best = _read_best(sw) if read_best and not name.startswith("蛋") else -1
-    return Mon(name, best, shiny)
+    return Mon(name, _read_matched(sw), shiny)
 
 
 def _read_shiny(sw: IncubatorSession) -> bool:
@@ -24,8 +20,8 @@ def _read_shiny(sw: IncubatorSession) -> bool:
     return read_stable(sw, verify.panel_shiny, "闪光的星星")
 
 
-def _read_best(sw: IncubatorSession) -> int:
-    """切到评定页读「最棒」的项数：不在评定页就按 PLUS 切过去。
+def _read_matched(sw: IncubatorSession) -> int:
+    """切到评定页，数六项判定词里和 iv_target 一样的有几项：不在评定页就按 PLUS 切过去。
 
     按了 3 秒还切不到评定页，说明游戏里评定功能没解锁，返回 -1。
     """
@@ -41,4 +37,7 @@ def _read_best(sw: IncubatorSession) -> int:
             )
         except TimeoutError:
             return -1
-    return sum("最棒" in text for text in verify.panel_stats(image))
+    hp, attack, defense, speed, sp_defense, sp_attack = verify.panel_stats(image)
+    # panel_stats 按面板上的位置排，换成 iv_target 的顺序
+    stats = (hp, attack, defense, sp_attack, sp_defense, speed)
+    return sum(word in text for word, text in zip(sw.config.iv_target, stats, strict=True))
