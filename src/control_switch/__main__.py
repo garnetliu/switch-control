@@ -80,7 +80,7 @@ def run(name: str, switch: str) -> None:
         logging.exception(f"程序出错，步骤 {step}")
         # 截图平时只在内存里，出错了才把这一局的都写进日志目录，最后一张跟着通知一起发
         paths = save_frames(sw)
-        sw.notifier.send(
+        sw.notifier.send_everyone(
             f"程序出错：{type(error).__name__}: {error}\n步骤：{step}", files=paths[-1:]
         )
         raise
