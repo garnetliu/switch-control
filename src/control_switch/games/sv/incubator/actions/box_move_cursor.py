@@ -3,7 +3,7 @@ from collections import deque
 from functools import cache
 from importlib.resources import files
 
-from control_switch.flow import capture, press_until
+from control_switch.flow import press_until, read_stable
 
 from .. import verify
 from ..session import IncubatorSession
@@ -49,7 +49,8 @@ def box_move_cursor(sw: IncubatorSession, place: str, row: int, col: int) -> Non
     """
     config = sw.config
     target: Cursor = (place, row, col)
-    current = verify.box_cursor(capture(sw, "盒子的光标"), config)
+    # 上一步刚按完键光标可能还在动，读稳定了再算路线（拿起一整列后光标会从最下面跳回最上面）
+    current = read_stable(sw, lambda s: verify.box_cursor(s, config), "盒子的光标")
     # 光标能停的位置：队伍、盒子格子、盒子名和「一览」「搜寻」
     max_presses = config.party_rows + config.box_rows * config.box_columns + 3
     presses = 0
@@ -62,10 +63,12 @@ def box_move_cursor(sw: IncubatorSession, place: str, row: int, col: int) -> Non
             image = press_until(
                 sw,
                 lambda key=button: sw.click(key, 0),
-                lambda s, last=current: verify.box_cursor(s, config) != last,
+                lambda s, last=current: verify.box_cursor(s, config) not in (None, last),
                 "盒子的光标移一格",
             )
             presses += 1
-            current = verify.box_cursor(image, config)
+            moved = verify.box_cursor(image, config)
+            assert moved is not None
+            current = moved
             if _key(current) != expected:
                 break

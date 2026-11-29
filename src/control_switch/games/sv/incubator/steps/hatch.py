@@ -27,9 +27,10 @@ def hatch(sw: IncubatorSession) -> str:
     """退回野外，飞到零区闸口走到空地，开盒子换成孵蛋队伍，再一列一列地孵：
 
     把放蛋的盒子里一列蛋装进队伍，退回野外绕圈孵完，开盒子把孵出来的放回那一列，再装下一列。
-    最后一列孵完之后、开盒子之前下坐骑。每一列都孵完、队伍里的都放回盒子之后返回 "release"，这时停在放蛋的盒子里。
+    最后一批孵完之后、开盒子之前下坐骑。每一列都孵完、队伍里的都放回盒子之后返回 "release"，这时停在放蛋的盒子里。
 
-    进来时队伍里已经有蛋或孵出来的（上次孵到一半停的）：先把队伍里的蛋孵完，放到盒子第一个空的列。
+    进来时队伍里已经有蛋或孵出来的（上次孵到一半停的）：各列是从左往右孵的，它们是第一个有蛋的列的前一列，
+    没有剩下有蛋的列就是最后一列；记进 sw.hatch_column，先孵完放回那一列。
     """
     config = sw.config
     actions.exit_to_overworld(sw)
@@ -50,56 +51,59 @@ def hatch(sw: IncubatorSession) -> str:
         swap_team(sw)
 
     box_turn(sw, sw.boxes.egg)
-    # 光标移到盒子名上，不挡住格子，一张图看出哪些格子是蛋、哪些格子有东西
+    # 光标移到盒子名上，不挡住格子，一张图看出哪些格子是蛋
     box_move_cursor(sw, "other", 0, 0)
     image = capture(sw, "放蛋的盒子里的蛋")
     eggs = verify.box_eggs(image, config)
-    occupied = verify.box_occupied(image, config)
     # 有蛋的列和这一列的蛋数，从左到右
     counts = [sum(1 for _, egg_col in eggs if egg_col == col) for col in range(config.box_columns)]
     columns = [(col, count) for col, count in enumerate(counts) if count > 0]
-    dismounted = False
 
-    box_move_cursor(sw, "party", 1, 0)
-    if verify.slot_has_pokemon(sw):
-        empty = next(
-            (
-                col
-                for col in range(config.box_columns)
-                if all(slot_col != col for _, _, slot_col in occupied)
-            ),
-            None,
-        )
-        if empty is None:
-            raise RuntimeError("队伍里除了带队的还有宝可梦，放蛋的盒子里没有空的一列放它们")
-        logging.info(f"队伍里已经有 {sw.eggs_in_party} 个蛋，先孵完，放到盒子第 {empty} 列")
-        _hatch_party(sw, sw.eggs_in_party, dismount=not columns)
-        box_move_column(sw, ("party", 1, 0), ("slots", 0, empty))
-        dismounted = not columns
+    # 上次孵到一半停的，队伍里装着的那一列是第一个有蛋的列的前一列，没有剩下有蛋的列就是最后一列
+    sw.hatch_column = columns[0][0] - 1 if columns else config.box_columns - 1
+    print(sw.hatch_column)
+    if sw.eggs_in_party > 0:
+        # 队伍里还有蛋：孵完放回去；盒子里没有剩下有蛋的列时这就是最后一批
+        _hatch_column(sw, not columns)
+    else:
+        # 队伍里没有蛋，但第 2 个有宝可梦：孵完了还没放回去，直接放回去
+        box_move_cursor(sw, "party", 1, 0)
+        if verify.slot_has_pokemon(sw):
+            logging.info(f"队伍里是孵出来还没放回去的，放回盒子第 {sw.hatch_column} 列")
+            box_move_column(sw, ("party", 1, 0), ("slots", 0, sw.hatch_column))
+            sw.hatch_column = sw.hatch_column - 1
+        if not columns:
+            # 一个蛋都不用孵：只退回野外下坐骑
+            _hatch_party(sw, 0, True)
 
     for col, count in columns:
         logging.info(f"把盒子第 {col} 列的 {count} 个蛋装进队伍")
         box_move_column(sw, ("slots", 0, col), ("party", 1, 0))
-        # 最后一列孵完就下坐骑
-        last = col == columns[-1][0]
-        _hatch_party(sw, count, dismount=last)
-        dismounted = last
-        logging.info(f"孵出来的放回盒子第 {col} 列")
-        box_move_column(sw, ("party", 1, 0), ("slots", 0, col))
-    if not dismounted:
-        # 一个蛋都没孵：开头骑上的坐骑也要下来
-        _hatch_party(sw, 0, dismount=True)
+        sw.hatch_column = col
+        sw.eggs_in_party = count
+        _hatch_column(sw, col == columns[-1][0])
     logging.info("都孵完了，去放生")
     return "release"
 
 
-def _hatch_party(sw: IncubatorSession, eggs: int, dismount: bool) -> None:
+def _hatch_column(sw: IncubatorSession, last: bool = False) -> None:
+    """把队伍里的蛋孵完，放回放蛋的盒子第 sw.hatch_column 列，再把 sw.hatch_column 改回 -1。
+
+    last 是 True 时这是最后一批，孵完下坐骑。
+    """
+    logging.info(f"队伍里还有 {sw.eggs_in_party} 个蛋，孵完放回盒子第 {sw.hatch_column} 列")
+    _hatch_party(sw, sw.eggs_in_party, last)
+    box_move_column(sw, ("party", 1, 0), ("slots", 0, sw.hatch_column))
+    sw.hatch_column -= 1
+
+
+def _hatch_party(sw: IncubatorSession, eggs: int, last: bool) -> None:
     """从盒子退回野外，把队伍里的 eggs 个蛋一个一个孵出来，再打开放蛋的盒子。
 
-    dismount 是 True 时，孵完之后、开盒子之前按 PLUS 下坐骑（最后一批蛋孵完时用，后面放生、开野餐都是走路的）。
-    eggs 是 0 而且不用下坐骑就什么都不做。
+    last 是 True 时，孵完之后、开盒子之前按 PLUS 下坐骑（后面放生、开野餐都是走路的），eggs 是 0 也要下。
+    eggs 是 0 而且 last 是 False 就什么都不做。
     """
-    if eggs == 0 and not dismount:
+    if eggs == 0 and not last:
         return
     actions.exit_to_overworld(sw)
     for left in range(eggs, 0, -1):
@@ -110,10 +114,10 @@ def _hatch_party(sw: IncubatorSession, eggs: int, dismount: bool) -> None:
         _do_egg_cycle_motion(sw)
         _handle_egg_hatching(sw)
         sw.eggs -= 1
-    sw.eggs_in_party = 0
-    if dismount:
-        logging.info("孵完了，下坐骑")
+    if last:
+        logging.info("都孵完了，下坐骑")
         sw.click("PLUS", 0.8)
+    sw.eggs_in_party = 0
     actions.open_box(sw)
     box_turn(sw, sw.boxes.egg)
 
