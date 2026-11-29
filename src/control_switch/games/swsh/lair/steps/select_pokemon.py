@@ -5,9 +5,17 @@ import time
 import unicodedata
 from pathlib import Path
 
-from control_switch.flow import capture, move_menu_option, press_until, restart, wait_until
+from control_switch.flow import (
+    capture,
+    menu_options,
+    move_menu_option,
+    press_until,
+    restart,
+    wait_until,
+)
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.vision import ImageChecker
+from control_switch.vision.text import levenshtein
 
 
 def select_pokemon(sw: LairSession) -> str:
@@ -275,11 +283,16 @@ def _find_shiny(sw: LairSession) -> list[float]:
     """从第一只开始，按顺序打开资料页查闪光，返回每只闪光框的占比，用 _is_shiny 判断是不是闪光。"""
     rects = sw.config.rects
     # 光标在列表第一只上，按 A 弹出菜单，菜单的位置是固定的
-    image = press_until(
+    press_until(
         sw,
         lambda: sw.click("A", 0),
         lambda screen: screen.has_text(rects.result_view_ability, "查看能力"),
         "「选择 / 查看能力 / 取消」",
+    )
+    # 菜单是淡入的，半透明时就读得出「查看能力」，但后面列表透出来的字（「Lv.65」）也会被当成选项，
+    # 选项的位置是错的（真机上因此把「选择」当成了「查看能力」）。不再按键，等它画完再找选项的位置
+    image = wait_until(
+        sw, lambda screen: _option_menu_drawn(sw, screen), "「选择 / 查看能力 / 取消」画完"
     )
     move_menu_option(
         sw,
@@ -331,6 +344,17 @@ def _find_shiny(sw: LairSession) -> list[float]:
             "资料页换到下一只",
         )
     return results
+
+
+def _option_menu_drawn(sw: LairSession, screen: ImageChecker) -> bool:
+    """「选择 / 查看能力 / 取消」画完了：正好三项，中间一项是「查看能力」，光标在第一项「选择」上。
+
+    只比中间一项的文字，允许错一个字：OCR 会认错字（「取消」读成过「消」）。
+    """
+    options = menu_options(screen, sw.config.rects.result_option_menu)
+    if len(options) != 3 or levenshtein(options[1][0], "查看能力") > 1:
+        return False
+    return screen.selected([rect for _, rect in options]) == 0
 
 
 def _summary_name(sw: LairSession, image: ImageChecker) -> str:
