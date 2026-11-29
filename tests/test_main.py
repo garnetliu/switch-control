@@ -38,7 +38,7 @@ MemoryFactory = Callable[..., Any]
 
 
 class RecordingNotifier:
-    """记下每次 send 的文字和附件。"""
+    """记下每次 send、send_everyone 的文字和附件，send_everyone 的文字前面加 @everyone。"""
 
     def __init__(self) -> None:
         self.sent: list[tuple[str, list[Path]]] = []
@@ -46,6 +46,10 @@ class RecordingNotifier:
     def send(self, text: str, files: list[Path] | None = None) -> None:
         """记下调用，不发消息。"""
         self.sent.append((text, list(files or [])))
+
+    def send_everyone(self, text: str, files: list[Path] | None = None) -> None:
+        """和真的 send_everyone 一样在正文前面加 @everyone，记下调用，不发消息。"""
+        self.send(f"@everyone {text}", files)
 
 
 class Calls:
@@ -323,7 +327,7 @@ def test_run_error_reraises_saves_screenshot_and_notifies(
     install: Callable[..., SimpleNamespace], connection: Any
 ) -> None:
     """某一步先 capture 两张图再抛 RuntimeError：main 抛出同一个异常；failed_dir 下写出两张截图；
-    notifier.send 被调一次，文字里有出错的步骤名和错误，files 只有最后一张截图。
+    发了一条 @everyone 的通知，文字里有出错的步骤名和错误，files 只有最后一张截图。
     """
     error = RuntimeError("出错了")
 
@@ -343,6 +347,7 @@ def test_run_error_reraises_saves_screenshot_and_notifies(
     sent = connection.notifier.sent
     assert len(sent) == 1
     text, attached = sent[0]
+    assert text.startswith("@everyone ")
     assert "first" in text
     assert "RuntimeError" in text
     assert "出错了" in text
