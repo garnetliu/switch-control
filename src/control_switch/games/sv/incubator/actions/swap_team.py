@@ -23,7 +23,7 @@ def swap_team(sw: IncubatorSession) -> None:
         _move_pokemon(sw, ("party", 1, 0), ("slots", 0, 1))
         sw.team_type = TeamType.HATCH
     else:
-        _move_pokemon(sw, ("party", 0, 1), ("slots", 1, 0))
+        _move_pokemon(sw, ("slots", 0, 1), ("party", 1, 0))
         sw.team_type = TeamType.FETCH
 
 
