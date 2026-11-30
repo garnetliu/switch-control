@@ -3,13 +3,13 @@ from control_switch.flow import capture, press_until, read_stable
 from .. import verify
 from ..session import IncubatorSession
 from ..types import Mon
-from .read_name import read_name
+from .read_species import read_species
 
 
 def read_mon(sw: IncubatorSession) -> Mon:
-    """读光标所在格子里的宝可梦：名字、评定页和 iv_target 一样的项数、是不是闪光。蛋的项数是 (-1, -1)。"""
-    name = read_name(sw)
-    if name.startswith("蛋"):
+    """读光标所在格子里的宝可梦：种类、评定页和 iv_target 一样的项数、是不是闪光。蛋的项数是 (-1, -1)。"""
+    name = read_species(sw)
+    if name == "蛋":
         return Mon(name, (-1, -1), False)
     shiny = _read_shiny(sw)
     return Mon(name, _read_matched(sw), shiny)
