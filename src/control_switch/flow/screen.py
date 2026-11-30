@@ -127,7 +127,8 @@ def press_until(
             return image
         if time.monotonic() >= deadline:
             raise TimeoutError(f"等了 {timeout} 秒，画面一直没有出现：{what}")
-        retry_at = time.monotonic() + interval
+        # 到了总超时就不再看了，不然会比 timeout 多等一整个 interval
+        retry_at = min(time.monotonic() + interval, deadline)
         while time.monotonic() < retry_at:
             image = capture(sw, what)
             if condition(image):
