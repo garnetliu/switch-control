@@ -127,7 +127,7 @@ def main(argv: list[str] | None = None) -> None:
     if not args or args[0] not in commands or len(args) != counts[args[0]]:
         print(
             "用法：control-switch run 游戏/脚本 机器 | restart 机器 | find 机器\n"
-            "例如 control-switch run sv/egg lite、control-switch restart living，"
+            "例如 control-switch run sv/incubator lite、control-switch restart living，"
             "机器是 runs/switches.toml 里 [switch.名字] 的名字"
         )
         raise SystemExit(2)
