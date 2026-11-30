@@ -269,6 +269,9 @@ def _move_list_cursor(sw: LairSession, index: int) -> None:
     """把带走列表的光标移到第 index 只（按抓到的顺序，从 0 开始）。"""
     rows = list(sw.config.rects.result_rows[: sw.game.num_caught])
     current = capture(sw, "带走列表的光标").selected(rows)
+    # press_until 先推一下再看画面，光标已经在这一只上就不能推
+    if current == index:
+        return
     # 往上推是 +STICK_MAX，往下推是 -STICK_MAX
     direction = 1 if index < current else -1
     press_until(
