@@ -663,7 +663,7 @@ def _walk_to_basket(sw: IncubatorSession) -> None:
 def _collect_eggs(sw: IncubatorSession, need: int, collected: int = 0) -> int:
     """从桌子前走到篮子前，隔一会儿查一次篮子，收够 need 个或者过了 fetch_limit 秒为止，返回收到的蛋数。
 
-    每 60 秒查一次（不能超过 180，不然 Switch 会休眠）；剩下的蛋比平均每次收到的还少时按比例缩短，最少 30 秒。
+    每 180 秒查一次（不能超过 180，不然 Switch 会休眠）；剩下的蛋比平均每次收到的还少时按比例缩短，最少 30 秒。
     """
     config = sw.config
     _walk_to_basket(sw)
@@ -681,6 +681,6 @@ def _collect_eggs(sw: IncubatorSession, need: int, collected: int = 0) -> int:
             return collected
         average = collected / checks
         remaining = need - collected
-        seconds = 60 if remaining >= average else max(int(remaining * 60 / average), 30)
+        seconds = 180 if remaining >= average else max(int(remaining * 180 / average), 30)
         logging.info(f"收到 {collected} 个蛋，平均每次 {average:.1f} 个，等 {seconds} 秒再查")
         _wait_for_basket(sw, seconds)
