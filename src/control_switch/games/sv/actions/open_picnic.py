@@ -9,8 +9,8 @@ from control_switch.games.sv.config import SvConfig
 from control_switch.games.sv.session import SvSession
 from control_switch.vision import ImageChecker
 
-from .main_menu_to_row import main_menu_to_row
 from .main_menu_open import main_menu_open
+from .main_menu_to_row import main_menu_to_row
 
 
 def open_picnic(sw: SvSession) -> None:
