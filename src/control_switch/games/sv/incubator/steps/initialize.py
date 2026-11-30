@@ -7,7 +7,7 @@ from control_switch.log import new_log
 from control_switch.vision import ImageChecker
 
 from .. import verify
-from ..actions import box_move_cursor, box_turn, read_mon, read_name, read_species
+from ..actions import box_goto, box_move_cursor, read_mon, read_name, read_species
 from ..config import IncubatorConfig
 from ..session import IncubatorSession
 from ..types import Boxes, Mon, TeamType
@@ -19,7 +19,7 @@ def initialize(sw: IncubatorSession) -> str:
     actions.open_box(sw)
     sw.team_type, sw.boxes, sw.parent_matched = _box_read_team(sw)
 
-    box_turn(sw, sw.boxes.egg)
+    box_goto(sw, sw.boxes.egg)
     box_eggs, sw.eggs_in_party = _box_count_eggs(sw)
     sw.eggs = box_eggs + sw.eggs_in_party
     logging.info(
@@ -60,7 +60,9 @@ def _box_read_team(sw: IncubatorSession) -> tuple[TeamType, Boxes, tuple[int, in
         if index > 0:
             # 前一个盒子；第一个盒子往前是最后一个
             current = (current - 2) % count + 1
-            box_turn(sw, current)
+            box_goto(sw, current)
+            # box_goto 会把光标移到盒子名上，移回第一格
+            box_move_cursor(sw, "slots", 0, 0)
         if verify.slot_has_pokemon(sw) and _is_anchor(sw, team):
             boxes = Boxes(current, current % count + 1, (current + 1) % count + 1)
             logging.info(f"队伍是 {team}，盒子是 {boxes}")

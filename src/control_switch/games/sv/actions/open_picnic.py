@@ -3,9 +3,11 @@
 import logging
 import time
 
-from control_switch.flow import capture, wait_until
+from control_switch.flow import capture, press_until, wait_until
 from control_switch.games.sv import verify
+from control_switch.games.sv.config import SvConfig
 from control_switch.games.sv.session import SvSession
+from control_switch.vision import ImageChecker
 
 from .main_menu_to_row import main_menu_to_row
 from .main_menu_open import main_menu_open
@@ -30,16 +32,35 @@ def open_picnic(sw: SvSession) -> None:
         elif verify.is_main_menu(image, config):
             # 主菜单里「野餐」是第 2 行（从 0 数）
             main_menu_to_row(sw, 2)
-            # 进野餐的动画里画面还像野外，不能再按 X，等野餐的画面出来
-            wait_until(
+            # 进野餐的动画里画面还像野外，不能再按 X，等野餐的画面出来；
+            # 骑着坐骑时会弹「骑着坐骑宝可梦时无法野餐！」
+            image = wait_until(
                 sw,
-                lambda s: verify.is_picnic(s, config),
+                lambda s: verify.is_picnic(s, config) or _riding_dialog(s, config),
                 "野餐的画面",
                 timeout=timeout,
             )
-            break
+            if verify.is_picnic(image, config):
+                break
+            logging.info("骑着坐骑开不了野餐，关掉对话、下坐骑再开")
+            press_until(
+                sw,
+                lambda: sw.click("A", 0),
+                lambda s: not verify.has_dialog_box(s, config),
+                "关掉无法野餐的对话",
+                interval=1,
+            )
+            # 下坐骑的动画大约 0.8 秒
+            sw.click("PLUS", 0.8)
         else:
             time.sleep(config.wait.interval)
         if time.monotonic() >= deadline:
             raise TimeoutError(f"等了 {timeout} 秒，还是没开成野餐")
     capture(sw, "野餐")
+
+
+def _riding_dialog(image: ImageChecker, config: SvConfig) -> bool:
+    """对话框里是「骑着坐骑宝可梦时无法野餐！」。"""
+    return verify.has_dialog_box(image, config) and "无法野餐" in image.read_text(
+        ((0.28, 0.75), (0.72, 0.81))
+    )

@@ -32,19 +32,38 @@ BasketState = Literal["prompt", "dialog", "none", "unknown"]
 SandwichState = Literal["picnic", "menu", "recipes", "dialog", "unknown"]
 
 
+class BasketNotFoundError(RuntimeError):
+    """和篮子说话时连着 10 次都没有对话框；collected 是到这时一共收到的蛋数。"""
+
+    def __init__(self, collected: int):
+        super().__init__("连着 10 次都没有对话框，找不到篮子，请确认游戏设置里「镜头辅助」是开的")
+        self.collected = collected
+
+
 def fetch(sw: IncubatorSession) -> str:
     """还要拿 max_eggs 减 eggs 个蛋：0 个直接去孵蛋；不是 0 就退回野外、开野餐、做三明治、收蛋，收够了退回野外去孵蛋。"""
     need = sw.config.max_eggs - sw.eggs
     logging.info(f"已经有 {sw.eggs} 个蛋，还要拿 {need} 个")
     if need <= 0:
         return TeamType.HATCH
-    actions.exit_to_overworld(sw)
-    _open_picnic(sw)
-    if not _eat_egg_sandwich(sw):
-        raise RuntimeError(
-            f"做不了三明治：没有食谱 {sw.config.recipe_number}（超级花生酱三明治）或者材料不够"
-        )
-    collected = _collect_eggs(sw, need)
+    # 走到篮子前偶尔会走偏（真机上停在对着山壁的地方），找不到篮子就收起野餐从头再来，最多来 3 次
+    attempts = 3
+    collected = 0
+    for attempt in range(attempts):
+        actions.exit_to_overworld(sw)
+        _open_picnic(sw)
+        if not _eat_egg_sandwich(sw):
+            raise RuntimeError(
+                f"做不了三明治：没有食谱 {sw.config.recipe_number}（超级花生酱三明治）或者材料不够"
+            )
+        try:
+            collected = _collect_eggs(sw, need, collected)
+            break
+        except BasketNotFoundError as error:
+            collected = error.collected
+            if attempt == attempts - 1:
+                raise
+            logging.warning(f"找不到篮子（已经收到 {collected} 个），收起野餐重新开")
     sw.eggs += collected
     logging.info(f"拿到 {collected} 个蛋，现在一共 {sw.eggs} 个")
     actions.exit_to_overworld(sw)
@@ -571,9 +590,7 @@ def _check_basket(sw: IncubatorSession, need: int, collected: int) -> int:
             nothing += 1
             last_prompt = None
             if nothing >= 10:
-                raise RuntimeError(
-                    "连着 10 次都没有对话框，找不到篮子，请确认游戏设置里「镜头辅助」是开的"
-                )
+                raise BasketNotFoundError(collected)
             if checked:
                 logging.info("和篮子说完话了")
                 return collected
@@ -643,15 +660,14 @@ def _walk_to_basket(sw: IncubatorSession) -> None:
     )
 
 
-def _collect_eggs(sw: IncubatorSession, need: int) -> int:
+def _collect_eggs(sw: IncubatorSession, need: int, collected: int = 0) -> int:
     """从桌子前走到篮子前，隔一会儿查一次篮子，收够 need 个或者过了 fetch_limit 秒为止，返回收到的蛋数。
 
-    每 180 秒查一次（不能超过 180，不然 Switch 会休眠）；剩下的蛋比平均每次收到的还少时按比例缩短，最少 30 秒。
+    每 60 秒查一次（不能超过 180，不然 Switch 会休眠）；剩下的蛋比平均每次收到的还少时按比例缩短，最少 30 秒。
     """
     config = sw.config
     _walk_to_basket(sw)
     start = time.monotonic()
-    collected = 0
     checks = 0
     while True:
         _clear_mons_in_front(sw)
@@ -665,6 +681,6 @@ def _collect_eggs(sw: IncubatorSession, need: int) -> int:
             return collected
         average = collected / checks
         remaining = need - collected
-        seconds = 180 if remaining >= average else max(int(remaining * 180 / average), 30)
+        seconds = 60 if remaining >= average else max(int(remaining * 60 / average), 30)
         logging.info(f"收到 {collected} 个蛋，平均每次 {average:.1f} 个，等 {seconds} 秒再查")
         _wait_for_basket(sw, seconds)

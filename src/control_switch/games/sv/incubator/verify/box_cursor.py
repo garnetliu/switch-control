@@ -13,13 +13,22 @@ from ..types import Cursor
 
 
 @cache
-def _arrow_template() -> tuple[np.ndarray, np.ndarray]:
-    """光标箭头的模板和掩码：1080p 截图上截下来的空心倒三角，掩码只留三角形那一圈，中间露出的背景不比。"""
+def _arrow_template(height: int) -> tuple[np.ndarray, np.ndarray]:
+    """光标箭头的模板和掩码：1080p 截图上截下来的空心倒三角，掩码只留三角形那一圈，中间露出的背景不比。
+
+    height 是截图的高度，不是 1080 行时模板和掩码按比例缩放（botbase 的截图是 720 行）。
+    """
     path = files("control_switch.games.sv") / "data" / "box_cursor.png"
     image = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
     if image is None:
         raise RuntimeError(f"读不到光标箭头的模板 {path}")
-    return image[..., :3], cv2.merge([image[..., 3]] * 3)
+    if height != 1080:
+        scale = height / 1080
+        size = (round(image.shape[1] * scale), round(image.shape[0] * scale))
+        image = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
+    # 缩放后掩码边上会出现半透明的值，过半的才算
+    mask = np.where(image[..., 3] >= 128, 255, 0).astype(np.uint8)
+    return image[..., :3], cv2.merge([mask] * 3)
 
 
 def box_cursor(image: ImageChecker, config: IncubatorConfig) -> Cursor | None:
@@ -61,7 +70,7 @@ def box_cursor(image: ImageChecker, config: IncubatorConfig) -> Cursor | None:
         ),
         *((("other", index, 0), rect) for index, rect in enumerate(others)),
     ]
-    template, mask = _arrow_template()
+    template, mask = _arrow_template(image.bgr.shape[0])
     best: tuple[float, Cursor] | None = None
     for cursor, rect in candidates:
         area = image.crop(rect)
