@@ -64,12 +64,10 @@ def black(images: ImageFactory) -> bytes:
 
 
 def throw_ball(images: ImageFactory, **ball: str) -> list[bytes]:
-    """从「捕捉 / 不捕捉」到球扔出去的画面：按 A 选捕捉、选球界面、按 A 扔球、选球界面消失。"""
+    """从「捕捉 / 不捕捉」到球扔出去的画面：「捕捉」的菜单、按 A 之后菜单消失、选球界面、按 A 扔球之后选球界面消失。"""
     return [
         catch_option(images),
-        catch_option(images),
         plain(images),
-        ball_menu(images, **ball),
         ball_menu(images, **ball),
         plain(images),
     ]
@@ -103,9 +101,7 @@ def test_catch_normal_stage_keeps_pokemon_when_decision_is_not_to_swap(
     """普通关，按 seed 推出来不换：按过的键是 A（捕捉）、A（扔球）、B（不换），返回 "path"。
     记下的有：抓到 1 只、抓到的是 fraxure、这一关上场的是首发、决定是不换、剩下 25 个究极球。
     """
-    sw = make_lair_session(
-        [*throw_ball(fake_images), swap_menu(fake_images), plain(fake_images), black(fake_images)]
-    )
+    sw = make_lair_session([*throw_ball(fake_images), swap_menu(fake_images), black(fake_images)])
     setup_first_stage(sw, prepare_run)
     assert catch(sw) == "path"
     assert controller.pressed == ["A", "A", "B"]
@@ -128,9 +124,7 @@ def test_catch_normal_stage_takes_new_pokemon_when_decision_is_to_swap(
     决定记成换。
     """
     force_decision(monkeypatch, True)
-    sw = make_lair_session(
-        [*throw_ball(fake_images), swap_menu(fake_images), plain(fake_images), black(fake_images)]
-    )
+    sw = make_lair_session([*throw_ball(fake_images), swap_menu(fake_images), black(fake_images)])
     setup_first_stage(sw, prepare_run)
     assert catch(sw) == "path"
     assert controller.pressed == ["A", "A", "A"]
@@ -144,9 +138,7 @@ def test_catch_updates_team_hp_from_swap_screen(
     fake_images: ImageFactory,
 ) -> None:
     """换不换的界面上队伍血量四行（画面上顺序是乱的，按位置自上而下排）：team 里每只的血量比例按这个顺序更新。"""
-    sw = make_lair_session(
-        [*throw_ball(fake_images), swap_menu(fake_images), plain(fake_images), black(fake_images)]
-    )
+    sw = make_lair_session([*throw_ball(fake_images), swap_menu(fake_images), black(fake_images)])
     setup_first_stage(sw, prepare_run)
     catch(sw)
     assert sw.game.team == [
@@ -239,9 +231,7 @@ def test_catch_raises_timeout_error_when_ball_menu_never_appears(
     fake_images: ImageFactory,
 ) -> None:
     """「捕捉」消失之后选球界面一直不出现：抛 TimeoutError，报错里有「选球界面」。"""
-    sw = make_lair_session(
-        [catch_option(fake_images), catch_option(fake_images), plain(fake_images)]
-    )
+    sw = make_lair_session([catch_option(fake_images), plain(fake_images)])
     setup_first_stage(sw, prepare_run)
     with pytest.raises(TimeoutError, match="选球界面"):
         catch(sw)
@@ -253,14 +243,7 @@ def test_catch_raises_timeout_error_when_ball_menu_never_disappears(
     fake_images: ImageFactory,
 ) -> None:
     """按 A 扔球之后球名一直读得到：抛 TimeoutError，报错里有「扔出球，选球界面消失」。"""
-    sw = make_lair_session(
-        [
-            catch_option(fake_images),
-            catch_option(fake_images),
-            plain(fake_images),
-            ball_menu(fake_images),
-        ]
-    )
+    sw = make_lair_session([catch_option(fake_images), plain(fake_images), ball_menu(fake_images)])
     setup_first_stage(sw, prepare_run)
     with pytest.raises(TimeoutError, match="扔出球，选球界面消失"):
         catch(sw)
@@ -305,15 +288,11 @@ def test_catch_moves_ball_cursor_left_until_wanted_ball_is_shown(
     sw = make_lair_session(
         [
             catch_option(fake_images),
-            catch_option(fake_images),
             plain(fake_images),
             ball_menu(fake_images, "超级球", "×5"),
-            ball_menu(fake_images, "超级球", "×5"),
-            ball_menu(fake_images, "究极球", "×26"),
             ball_menu(fake_images, "究极球", "×26"),
             plain(fake_images),
             swap_menu(fake_images),
-            plain(fake_images),
             black(fake_images),
         ]
     )
@@ -330,19 +309,17 @@ def test_catch_throws_selected_ball_when_wanted_ball_is_not_found_after_30_turns
     controller: Any,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """翻了 30 下也没有究极球：日志里有警告，扔的是现在选中的球（第 30 下之后是高级球），数量记在那种球的名下，
+    """翻了 30 下也没有究极球：日志里有警告，扔的是现在选中的球（第 30 下之后又回到超级球），数量记在那种球的名下，
     按了 30 次 DLEFT，最后按 A 扔球。
     """
     caplog.set_level(logging.DEBUG)
     names = ["超级球", "高级球"]
-    frames = [catch_option(fake_images), catch_option(fake_images), plain(fake_images)]
-    # 球名一开始是超级球；每按一次 DLEFT 之前的那一帧球名不变，按了之后换成另一种
+    frames = [catch_option(fake_images), plain(fake_images)]
+    # 球名一开始是超级球；每按一次 DLEFT 换成另一种，按满 30 次又回到超级球
     frames.append(ball_menu(fake_images, names[0], "×7"))
     for index in range(30):
-        frames.append(ball_menu(fake_images, names[index % 2], "×7"))
         frames.append(ball_menu(fake_images, names[(index + 1) % 2], "×7"))
-    frames += [ball_menu(fake_images, names[0], "×7"), plain(fake_images)]
-    frames += [swap_menu(fake_images), plain(fake_images), black(fake_images)]
+    frames += [plain(fake_images), swap_menu(fake_images), black(fake_images)]
     sw = make_lair_session(frames)
     setup_first_stage(sw, prepare_run)
     catch(sw)

@@ -111,11 +111,13 @@ def test_path_handles_backpacker_and_records_it_as_event_before_fork(
 def test_path_handles_berry_and_records_it_as_event_before_fork(
     make_lair_session: SessionFactory, prepare_run: PrepareRun, controller: Any
 ) -> None:
-    """遇到树果：一直按 A 到文字框里没有「树果」，然后进入战斗；按过的键是 A，事件表里 0-0 记的是 ["berry"]。"""
+    """遇到树果：一直按 A 到文字框里没有「树果」（按一次还有就再按），然后进入战斗；按过的键是 A、A，
+    事件表里 0-0 记的是 ["berry"]。
+    """
     sw = make_lair_session([BERRY, BERRY, BERRY_DONE, BATTLE])
     prepared(sw, prepare_run)
     assert path(sw) == "battle"
-    assert controller.pressed == ["A"]
+    assert controller.pressed == ["A", "A"]
     assert events(sw)["0-0"] == ["berry"]
 
 
@@ -141,8 +143,8 @@ def test_path_handles_scientist_without_known_event_by_not_swapping(
 def test_path_forks_then_records_events_before_and_after_fork_separately(
     make_lair_session: SessionFactory, prepare_run: PrepareRun, controller: Any
 ) -> None:
-    """先遇到背包客，再到岔路口（光标本来就在要去的第 0 列，按 A 确认），再遇到树果，最后进入战斗：
-    按过的键是 A、A、A；current_index 走到 1；事件表里 0-0 记 ["backpacker"]（选岔路之前），
+    """先遇到背包客，再到岔路口（光标本来就在要去的第 0 列，按 A 确认），再遇到树果（按两次 A 对话才结束），
+    最后进入战斗：按过的键是 A、A、A、A；current_index 走到 1；事件表里 0-0 记 ["backpacker"]（选岔路之前），
     0-0>1-0 记 ["berry"]（选岔路之后）；岔路口的路线图存了一张。
     """
     sw = make_lair_session(
@@ -160,7 +162,7 @@ def test_path_forks_then_records_events_before_and_after_fork_separately(
     )
     maps = prepared(sw, prepare_run, [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]])
     assert path(sw) == "battle"
-    assert controller.pressed == ["A", "A", "A"]
+    assert controller.pressed == ["A", "A", "A", "A"]
     assert maps["current_index"] == 1
     assert events(sw)["0-0"] == ["backpacker"]
     assert events(sw)["0-0>1-0"] == ["berry"]
@@ -344,13 +346,7 @@ def test_handle_fork_moves_cursor_right_by_pushing_stick_then_confirms(
     controller: Any,
 ) -> None:
     """光标在第 0 列、路线要去第 1 列：往右推左摇杆一次（+stick_max），光标到了就按 A，current_index 加 1。"""
-    sw = make_lair_session(
-        [
-            fork_screen(fake_images, 0),
-            fork_screen(fake_images, 0),
-            fork_screen(fake_images, 1),
-        ]
-    )
+    sw = make_lair_session([fork_screen(fake_images, 0), fork_screen(fake_images, 1)])
     maps = prepared(sw, prepare_run)
     module._handle_fork(sw)
     assert controller.sticks == [("LEFT", Controller.STICK_MAX, 0, WaitConfig.stick_tick)]
@@ -365,13 +361,7 @@ def test_handle_fork_moves_cursor_left_by_pushing_stick_the_other_way(
     controller: Any,
 ) -> None:
     """光标在第 1 列、路线要去第 0 列：往左推（-stick_max）。"""
-    sw = make_lair_session(
-        [
-            fork_screen(fake_images, 1),
-            fork_screen(fake_images, 1),
-            fork_screen(fake_images, 0),
-        ]
-    )
+    sw = make_lair_session([fork_screen(fake_images, 1), fork_screen(fake_images, 0)])
     prepared(sw, prepare_run, [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]])
     module._handle_fork(sw)
     assert controller.sticks == [("LEFT", -Controller.STICK_MAX, 0, WaitConfig.stick_tick)]
@@ -438,10 +428,8 @@ def test_handle_fork_raises_runtime_error_when_cursor_keeps_missing_the_target(
     来回跳，推满 3 次还没到：抛 RuntimeError，报错里有「岔路口光标移了 3 次，还是没到第 4 列」。
     """
     node = (2, 1)
-    frames: list[bytes] = [fork_screen(fake_images, 1, node)]
-    # 每次推之前的那一帧光标位置和上一次推完的一样，推完之后换到另一列
-    for column, after in [(1, 2), (2, 1), (1, 2)]:
-        frames += [fork_screen(fake_images, column, node), fork_screen(fake_images, after, node)]
+    # 第一帧光标在第 1 列，之后每推一次看一帧：换到第 2 列、回到第 1 列、又换到第 2 列
+    frames = [fork_screen(fake_images, column, node) for column in (1, 2, 1, 2)]
     sw = make_lair_session(frames)
     maps = prepared(sw, prepare_run, [[0, 0], [1, 0], [2, 1], [3, 3], [4, 0]])
     maps["current_index"] = 2

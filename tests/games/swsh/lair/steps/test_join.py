@@ -68,11 +68,11 @@ def legend_menu(images: ImageFactory, selected: int = 1) -> bytes:
     )
 
 
-def lobby_menu(images: ImageFactory) -> bytes:
-    """极巨大冒险的大厅菜单，第 2 项是「发起单人挑战！」，光标在它上面。"""
+def lobby_menu(images: ImageFactory, selected: int = 0) -> bytes:
+    """极巨大冒险的大厅菜单，第 2 项是「发起单人挑战！」，光标在第 selected 项上（刚画完时在第 1 项）。"""
     return images.add(
         menu=(RECTS.lobby_menu, menu_options("加入", "发起单人挑战！", "返回")),
-        selected=1,
+        selected=selected,
     )
 
 
@@ -123,6 +123,11 @@ class NoRecords:
         raise AssertionError(f"不该去读内存记录：{addresses}")
 
 
+def long_map_timeout(sw: LairSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    """等路线图的时间（config.wait.timeout）调到 10 秒：假时钟每问一次走 1 秒，1 秒只够看一张图。"""
+    monkeypatch.setattr(sw.config.wait, "timeout", 10.0)
+
+
 def logged(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [record.getMessage() for record in caplog.records]
 
@@ -137,8 +142,8 @@ def test_join_selects_boss_starter_and_route_and_returns_path(
     monkeypatch: pytest.MonkeyPatch,
     controller: Any,
 ) -> None:
-    """配置里的首领是 tapu-lele（在传说菜单的第 2 项）：按过的键是 A（保存时到黑屏）、A（大厅里确认）、
-    A（确认首发），返回 "path"；记下的有：这一局的 seed、首发（第 1 位）、路线、地图类型 2x2、
+    """配置里的首领是 tapu-lele（在传说菜单的第 2 项）：按过的键是 A（按出传说菜单）、A、A（保存时到黑屏）、
+    DDOWN（大厅里移到单人挑战）、A（大厅里确认）、A（确认首发），返回 "path"；记下的有：这一局的 seed、首发（第 1 位）、路线、地图类型 2x2、
     路线图存了一张。读内存读的是四个 Lair note 和 seed（都是 sw.memory）。
     """
     monkeypatch.setattr(module, "MapTypeReader", FakeReader)
@@ -148,6 +153,7 @@ def test_join_selects_boss_starter_and_route_and_returns_path(
             plain(fake_images),
             black(fake_images),
             lobby_menu(fake_images),
+            lobby_menu(fake_images, selected=1),
             starter_screen(fake_images),
             cursor(fake_images, 0),
             plain(fake_images),
@@ -158,8 +164,9 @@ def test_join_selects_boss_starter_and_route_and_returns_path(
     )
     starters(sw)
     legends_from_config(sw, monkeypatch)
+    long_map_timeout(sw, monkeypatch)
     assert join(sw) == "path"
-    assert controller.pressed == ["A", "A", "A"]
+    assert controller.pressed == ["A", "A", "A", "DDOWN", "A", "A"]
     assert sw.game.seed == SEED
     assert sw.game.boss == "tapu-lele"
     assert sw.game.lock_pokemon_index == 0
@@ -185,7 +192,8 @@ def test_join_with_unspecified_boss_uses_boss_computed_from_seed(
 ) -> None:
     """配置里的首领是 None（选「不指定」，菜单最后一项）：读到 seed 之后用 Lair.boss() 算这一局的首领
     （基准 seed 算出来是 moltres），记进 game.boss，日志里写明按 seed 算的首领。首领不一样，
-    选的首发也不一样（第 2 位电蜘蛛），光标从第 1 只往下按 DDOWN 一次；按过的键是 A、A、DDOWN、A。
+    选的首发也不一样（第 2 位电蜘蛛），光标从第 1 只往下按 DDOWN 一次；按过的键是 A（按出传说菜单）、
+    A、A（保存时到黑屏）、DDOWN、A（大厅）、DDOWN、A（首发）。
     """
     caplog.set_level(logging.DEBUG)
     monkeypatch.setattr(GameConfig, "boss", None)
@@ -196,8 +204,8 @@ def test_join_with_unspecified_boss_uses_boss_computed_from_seed(
             plain(fake_images),
             black(fake_images),
             lobby_menu(fake_images),
+            lobby_menu(fake_images, selected=1),
             starter_screen(fake_images),
-            cursor(fake_images, 0),
             cursor(fake_images, 0),
             cursor(fake_images, 1),
             plain(fake_images),
@@ -208,8 +216,9 @@ def test_join_with_unspecified_boss_uses_boss_computed_from_seed(
     )
     starters(sw)
     legends_from_config(sw, monkeypatch)
+    long_map_timeout(sw, monkeypatch)
     assert join(sw) == "path"
-    assert controller.pressed == ["A", "A", "DDOWN", "A"]
+    assert controller.pressed == ["A", "A", "A", "DDOWN", "A", "DDOWN", "A"]
     assert sw.game.boss == "moltres"
     assert sw.game.lock_pokemon_index == 1
     assert any("选的是不指定，按 seed 算这一局的首领是" in message for message in logged(caplog))
@@ -225,7 +234,8 @@ def test_join_without_lair_notes_skips_legend_menu_and_uses_boss_computed_from_s
 ) -> None:
     """四个 Lair note 都是 0（没有记下神兽的位置）：研究员不问找哪只，没有传说菜单。
     配置里的首领是 tapu-lele 也改成不指定，日志里有警告；一直按 A 到保存时黑屏，进大厅选单人挑战，
-    首领按 seed 算（moltres），选的首发是第 2 位，按过的键是 A（对话）、A（大厅里确认）、DDOWN、A。
+    首领按 seed 算（moltres），选的首发是第 2 位，按过的键是 A、A（对话，到保存时黑屏）、
+    DDOWN、A（大厅）、DDOWN、A（首发）。
     """
     caplog.set_level(logging.DEBUG)
     monkeypatch.setattr(module, "MapTypeReader", FakeReader)
@@ -234,8 +244,8 @@ def test_join_without_lair_notes_skips_legend_menu_and_uses_boss_computed_from_s
             plain(fake_images),
             black(fake_images),
             lobby_menu(fake_images),
+            lobby_menu(fake_images, selected=1),
             starter_screen(fake_images),
-            cursor(fake_images, 0),
             cursor(fake_images, 0),
             cursor(fake_images, 1),
             plain(fake_images),
@@ -246,8 +256,9 @@ def test_join_without_lair_notes_skips_legend_menu_and_uses_boss_computed_from_s
     )
     starters(sw)
     legends_from_config(sw, monkeypatch)
+    long_map_timeout(sw, monkeypatch)
     assert join(sw) == "path"
-    assert controller.pressed == ["A", "A", "DDOWN", "A"]
+    assert controller.pressed == ["A", "A", "DDOWN", "A", "DDOWN", "A"]
     assert sw.game.boss == "moltres"
     messages = logged(caplog)
     assert any(
@@ -273,6 +284,7 @@ def test_select_target_picks_first_menu_item_and_warns_when_configured_boss_is_n
             plain(fake_images),
             black(fake_images),
             lobby_menu(fake_images),
+            lobby_menu(fake_images, selected=1),
         ],
         data=notes_memory(),
     )
@@ -531,15 +543,7 @@ def test_move_starter_cursor_pushes_down_until_cursor_reaches_locked_starter(
     controller: Any,
 ) -> None:
     """选好的首发是第 3 只、光标在第 1 只：按 DDOWN 两次，光标每次往下一只，到了就停；按过的键是 DDOWN、DDOWN。"""
-    sw = make_lair_session(
-        [
-            cursor(fake_images, 0),
-            cursor(fake_images, 0),
-            cursor(fake_images, 1),
-            cursor(fake_images, 1),
-            cursor(fake_images, 2),
-        ]
-    )
+    sw = make_lair_session([cursor(fake_images, 0), cursor(fake_images, 1), cursor(fake_images, 2)])
     prepare_run(sw)
     sw.game.lock_pokemon_index = 2
     module._move_starter_cursor(sw)
@@ -592,10 +596,7 @@ def test_move_starter_cursor_raises_runtime_error_when_cursor_keeps_missing_star
     """每次按完光标都落在第 1、2 只之间来回跳，按满 3 次还没到第 3 只：抛 RuntimeError，
     报错里有「选宝可梦的光标移了 3 次，还是没到第 3 只」。
     """
-    frames = [cursor(fake_images, 0)]
-    for before, after in [(0, 1), (1, 0), (0, 1)]:
-        frames += [cursor(fake_images, before), cursor(fake_images, after)]
-    sw = make_lair_session(frames)
+    sw = make_lair_session([cursor(fake_images, index) for index in (0, 1, 0, 1)])
     prepare_run(sw)
     sw.game.lock_pokemon_index = 2
     with pytest.raises(RuntimeError, match="选宝可梦的光标移了 3 次，还是没到第 3 只"):
@@ -641,6 +642,7 @@ def test_check_map_type_keeps_route_and_saves_picture_when_type_matches(
     prepare_run: PrepareRun,
     fake_images: ImageFactory,
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """画面上的地图类型（2x2）和 seed 算的一样：路线不变，不记警告；这种类型、这个布局的路线图存了一张
     （log_dir/maps/2x2-4.jpg）。
@@ -648,6 +650,7 @@ def test_check_map_type_keeps_route_and_saves_picture_when_type_matches(
     caplog.set_level(logging.DEBUG)
     sw = make_lair_session([MAP_2X2, MAP_2X2, FORK])
     prepare_run(sw)
+    long_map_timeout(sw, monkeypatch)
     maps = second_row_maps(sw)
     module._check_map_type(sw)
     assert maps["type"] == "2x2"
@@ -660,6 +663,7 @@ def test_check_map_type_reselects_route_when_screen_type_differs_from_seed(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """seed 算的是 2x3、画面上是 2x2：日志里有警告，类型改成画面上的 2x2，按 2x2 重新选路线
     （首发不变，路线是 (1,1) → (2,2) → (3,1)），状态存盘。
@@ -667,6 +671,7 @@ def test_check_map_type_reselects_route_when_screen_type_differs_from_seed(
     caplog.set_level(logging.DEBUG)
     sw = make_lair_session([MAP_2X2, MAP_2X2, FORK])
     prepare_run(sw)
+    long_map_timeout(sw, monkeypatch)
     maps = second_row_maps(sw)
     maps["type"] = cast(MapType, "2x3")
     maps["route"] = [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]
@@ -683,11 +688,12 @@ def test_check_map_type_reselects_route_when_screen_type_differs_from_seed(
 
 
 def test_check_map_type_assigns_route_when_there_is_none_yet(
-    make_lair_session: SessionFactory, prepare_run: PrepareRun
+    make_lair_session: SessionFactory, prepare_run: PrepareRun, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """类型一样但还没有路线（route 是空的）：按画面上的类型选路线，路线是 (1,1) → (2,2) → (3,1)。"""
     sw = make_lair_session([MAP_2X2, MAP_2X2, FORK])
     prepare_run(sw)
+    long_map_timeout(sw, monkeypatch)
     maps = second_row_maps(sw)
     maps["route"] = []
     module._check_map_type(sw)
@@ -695,11 +701,12 @@ def test_check_map_type_assigns_route_when_there_is_none_yet(
 
 
 def test_check_map_type_does_not_overwrite_saved_picture(
-    make_lair_session: SessionFactory, prepare_run: PrepareRun
+    make_lair_session: SessionFactory, prepare_run: PrepareRun, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """这张路线图已经存过了：不再覆盖（文件内容不变）。"""
     sw = make_lair_session([MAP_2X2, MAP_2X2, FORK])
     prepare_run(sw)
+    long_map_timeout(sw, monkeypatch)
     second_row_maps(sw)
     picture = sw.config.log_dir / "maps" / "2x2-4.jpg"
     picture.parent.mkdir(parents=True)

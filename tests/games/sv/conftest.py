@@ -1,16 +1,15 @@
-"""朱紫（sv/egg、sv/actions）测试共用：假时钟、会记按键的假设备、可以替换的识别函数和步骤里的小函数。
+"""朱紫（sv/actions）测试共用：假时钟、会记按键的假设备、可以替换的识别函数。
 
-不用真机截图：步骤里看画面的地方都是调 screens 模块里的函数（screens.is_dialog(image) 这样），
-测试用 stage.set_screens 把它们换成读「游戏画面模型」的函数；步骤里 _ 开头的小函数、box 和 fly
-里的操作用 stage.replace 换成记录调用的假函数。所以步骤和 box 里必须通过模块属性调用它们
-（screens.xxx、box.xxx、fly.xxx、actions.xxx、flow.restart），不能 from ... import xxx。
+不用真机截图：操作里看画面的地方都是调 verify 模块里的函数（verify.is_dialog(image, config) 这样），
+测试用 stage.set_verify 把它们换成读「游戏画面模型」的函数。所以操作里必须通过模块属性调用它们
+（verify.xxx），不能 from ... import xxx。
 
 Stage 记录的 log 里每一项是一个元组：
 - 按键：("click", 键)、("press", 键)、("release", 键)
 - 摇杆：("stick", 边, x, y, 秒)，x、y 除过 STICK_MAX、保留 3 位小数（所以满推是 1.0，y 正数向上）；
   ("press_stick", 边, x, y)、("release_stick", 边)
 - 假函数记的调用：(函数名, 参数...)，不含第一个参数 sw
-时间是假的：time.sleep 和按键的 delay、摇杆的 hold 都让假时钟往前走，不真的等待。
+时间是假的：time.sleep、按键的 delay、摇杆的 hold 和每次截图都让假时钟往前走，不真的等待。
 """
 
 import importlib
@@ -24,12 +23,15 @@ from typing import Any
 import pytest
 
 from control_switch.device import Devices
-from control_switch.games.sv.egg.session import EggSession
+from control_switch.games.sv.config import SvConfig
+from control_switch.games.sv.session import SvSession
 from control_switch.settings import build_settings
 
 # 一个测试里最多允许按多少次键、截多少次图，超过说明实现停不下来，直接报错
 MAX_EVENTS = 3000
 MAX_PEEKS = 20000
+# 截一张图假时钟走几秒（botbase 一秒 7 帧左右）。press_until 补按之前只截图不 sleep，截图不花时间就永远等不到补按
+PEEK_SECONDS = 0.1
 
 
 class Clock:
@@ -48,10 +50,11 @@ class Clock:
 
 
 class Shot:
-    """假截图：代替 ImageChecker。识别函数都被换掉了，只有 save 会被用到。"""
+    """假截图：代替 ImageChecker。识别函数都被换掉了，只有 rects 和 save 会被用到。"""
 
     def __init__(self, data: bytes) -> None:
         self.data = data
+        self.rects: list[Any] = []
 
     def save(self, path: str) -> None:
         """写一个假的图片文件。"""
@@ -59,9 +62,10 @@ class Shot:
 
 
 class StageScreen:
-    """假 Screen：每次截图返回同一串字节，截得太多说明实现停不下来。"""
+    """假 Screen：每次截图返回同一串字节，假时钟走 PEEK_SECONDS 秒；截得太多说明实现停不下来。"""
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Clock) -> None:
+        self.clock = clock
         self.peeks = 0
         self.close_calls = 0
 
@@ -69,6 +73,7 @@ class StageScreen:
         """返回假截图的字节。"""
         self.peeks += 1
         assert self.peeks <= MAX_PEEKS, "截图太多次，实现停不下来"
+        self.clock.sleep(PEEK_SECONDS)
         return b"shot"
 
     def close(self) -> None:
@@ -80,7 +85,7 @@ class StageScreen:
 class Stage:
     """一个测试用的舞台：Session、假时钟、按键记录，以及替换函数的方法。"""
 
-    sw: EggSession
+    sw: SvSession
     clock: Clock
     monkeypatch: pytest.MonkeyPatch
     stick_max: int
@@ -110,17 +115,11 @@ class Stage:
 
         self.replace(module, name, fake)
 
-    def set_screens(self, **functions: Callable[[], Any]) -> None:
-        """把 screens 模块里的识别函数换成不看图片、调 functions 里对应函数的函数。"""
-        screens = importlib.import_module("control_switch.games.sv.egg.screens")
+    def set_verify(self, **functions: Callable[[], Any]) -> None:
+        """把 control_switch.games.sv.verify 里的识别函数换成不看图片、调 functions 里对应函数的函数。"""
+        verify = importlib.import_module("control_switch.games.sv.verify")
         for name, function in functions.items():
-            self.replace(screens, name, _ignore_image(function))
-
-    def set_sv_screens(self, **functions: Callable[[], Any]) -> None:
-        """同 set_screens，换的是 control_switch.games.sv.screens（几个脚本共用的识别函数，actions/ 用的是它）。"""
-        screens = importlib.import_module("control_switch.games.sv.screens")
-        for name, function in functions.items():
-            self.replace(screens, name, _ignore_image(function))
+            self.replace(verify, name, _ignore_image(function))
 
     def advance(self, seconds: float) -> None:
         """假时钟往前走。"""
@@ -141,18 +140,18 @@ def stage(
     controller: Any,
     clean_root_logger: Any,
 ) -> Stage:
-    """用假设备建好的 EggSession，time 和 flow.wait 里的 ImageChecker 都换成假的。
+    """用假设备建好的 SvSession，time 和 flow.screen 里的 ImageChecker 都换成假的。
 
     没有内存设备。config 的 log_dir、shiny_dir 指到临时目录，wait.interval 改成 0.5 秒（少截几次图）。
     """
     clock = Clock()
     monkeypatch.setattr(time, "sleep", clock.sleep)
     monkeypatch.setattr(time, "monotonic", clock.monotonic)
-    wait_module = importlib.import_module("control_switch.flow.wait")
-    monkeypatch.setattr(wait_module, "ImageChecker", Shot)
+    screen_module = importlib.import_module("control_switch.flow.screen")
+    monkeypatch.setattr(screen_module, "ImageChecker", Shot)
 
-    devices = Devices(StageScreen(), controller, None)
-    sw = EggSession(build_settings({}), devices)
+    devices = Devices(StageScreen(clock), controller, None)
+    sw = SvSession(SvConfig(), build_settings({}), devices)
     sw.config.log_dir = tmp_path / "logs"
     sw.config.shiny_dir = tmp_path / "shinys"
     sw.config.wait.interval = 0.5

@@ -76,12 +76,16 @@ def log_text(sw: LairSession) -> str:
 def test_initialize_presses_a_until_menu_then_b_until_dialog_gone_and_returns_join(
     make_lair_session: SessionFactory, controller: Any, screens: dict[str, bytes]
 ) -> None:
-    """正常走完：先按 A 到出现开场白的菜单，再按 B 到对话框消失，按过的键是 ["A", "B"]，返回 "join"。"""
+    """正常走完：先按 A 到出现开场白的菜单，再按 B 到对话框消失，返回 "join"。
+
+    每按一次看一张图：按 A 看到普通对话，再按 A 看到菜单；按 B 菜单还在，再按 B 对话框消失。
+    按过的键是 ["A", "A", "B", "B"]。
+    """
     sw = make_lair_session(
         [screens["dialog"], screens["menu"], screens["menu"], screens["gone"]], data=pouches()
     )
     assert initialize(sw) == "join"
-    assert controller.pressed == ["A", "B"]
+    assert controller.pressed == ["A", "A", "B", "B"]
 
 
 def test_initialize_records_ore_count_into_game_state_and_saves_it(
@@ -131,12 +135,13 @@ def test_initialize_raises_timeout_error_when_menu_never_appears(
 def test_initialize_raises_timeout_error_when_dialog_never_disappears(
     make_lair_session: SessionFactory, controller: Any, screens: dict[str, bytes]
 ) -> None:
-    """对话框一直不消失：抛 TimeoutError，报错里有「对话框消失」，菜单出现后按的都是 B。"""
+    """对话框一直不消失：抛 TimeoutError，报错里有「对话框消失」，按一次 A 菜单就出现了，之后按的都是 B。"""
     sw = make_lair_session([screens["menu"]], data=pouches())
     with pytest.raises(TimeoutError, match="对话框消失"):
         initialize(sw)
-    assert controller.pressed
-    assert set(controller.pressed) == {"B"}
+    assert controller.pressed[0] == "A"
+    assert len(controller.pressed) > 1
+    assert set(controller.pressed[1:]) == {"B"}
 
 
 def test_initialize_clears_frames_of_previous_run(

@@ -1,7 +1,7 @@
-"""control_switch.games.sv.actions：存档、开主菜单、主菜单选行、开野餐、收野餐（sv/egg、sv/outbreak 共用）。
+"""control_switch.games.sv.actions：存档、开主菜单、主菜单选行、开野餐、收野餐（朱紫几个脚本共用）。
 
 每一步按完都看画面：用一个游戏画面模型（按键让它变化，时间也会让它变化），
-control_switch.games.sv.screens 里的识别函数换成读这个模型的函数。
+control_switch.games.sv.verify 里的识别函数换成读这个模型的函数。
 """
 
 import importlib
@@ -34,7 +34,7 @@ class SaveWorld:
         self.swallow_x = swallow_x
         self.since = stage.clock.now
         stage.on_click = self.press
-        stage.set_sv_screens(
+        stage.set_verify(
             is_overworld=lambda: self.now() == "overworld",
             is_main_menu=lambda: self.now() in ("menu", "saving"),
             is_prompt=lambda: self.now() == "prompt",
@@ -111,7 +111,7 @@ def test_save_game_does_not_press_anything_while_dialog_text_is_still_appearing(
         done[0] = True
 
     stage.on_click = press
-    stage.set_sv_screens(
+    stage.set_verify(
         is_overworld=lambda: done[0],
         is_main_menu=lambda: False,
         is_prompt=lambda: False,
@@ -125,7 +125,7 @@ def test_save_game_does_not_press_anything_while_dialog_text_is_still_appearing(
 
 def test_save_game_raises_timeout_error_when_screen_never_changes(stage: Any) -> None:
     """画面一直是野外、按 X 没有任何反应：一直按 X，超时后抛 TimeoutError。"""
-    stage.set_sv_screens(
+    stage.set_verify(
         is_overworld=lambda: True,
         is_main_menu=lambda: False,
         is_prompt=lambda: False,
@@ -139,7 +139,7 @@ def test_save_game_raises_timeout_error_when_screen_never_changes(stage: Any) ->
 
 def test_save_game_raises_timeout_error_when_nothing_is_recognized(stage: Any) -> None:
     """画面什么都认不出来：不按键，超时后抛 TimeoutError。"""
-    stage.set_sv_screens(
+    stage.set_verify(
         is_overworld=lambda: False,
         is_main_menu=lambda: False,
         is_prompt=lambda: False,
@@ -151,12 +151,12 @@ def test_save_game_raises_timeout_error_when_nothing_is_recognized(stage: Any) -
     assert stage.clicks() == []
 
 
-def test_open_menu_presses_x_again_when_first_press_is_swallowed(stage: Any) -> None:
+def test_main_menu_open_presses_x_again_when_first_press_is_swallowed(stage: Any) -> None:
     """开主菜单：第一次 X 被吞了，隔几秒没出菜单就再按一次 X，菜单出来就停。"""
     presses: list[str] = []
     stage.on_click = presses.append
-    stage.set_sv_screens(is_main_menu=lambda: len(presses) >= 2)
-    actions.open_menu(stage.sw)
+    stage.set_verify(is_main_menu=lambda: len(presses) >= 2)
+    actions.main_menu_open(stage.sw)
     assert stage.clicks() == ["X", "X"]
 
 
@@ -170,7 +170,7 @@ class MenuWorld:
         self.open = True
         self.swallow_a = swallow_a
         stage.on_click = self.press
-        stage.set_sv_screens(
+        stage.set_verify(
             menu_row=lambda: self.row if self.open else -1,
             is_main_menu=lambda: self.open,
         )
@@ -189,33 +189,33 @@ class MenuWorld:
                 self.open = False
 
 
-def test_menu_to_row_moves_down_then_presses_a(stage: Any) -> None:
+def test_main_menu_to_row_moves_down_then_presses_a(stage: Any) -> None:
     """主菜单光标在第 0 行、要进第 2 行：按 DDOWN 两下，再按 A。"""
     world = MenuWorld(stage, 0)
-    actions.menu_to_row(stage.sw, 2)
+    actions.main_menu_to_row(stage.sw, 2)
     assert stage.clicks() == ["DDOWN", "DDOWN", "A"]
     assert world.row == 2
     assert not world.open
 
 
-def test_menu_to_row_moves_up_when_cursor_is_below(stage: Any) -> None:
+def test_main_menu_to_row_moves_up_when_cursor_is_below(stage: Any) -> None:
     """光标在第 3 行、要进第 1 行：按 DUP 两下，再按 A。"""
     MenuWorld(stage, 3)
-    actions.menu_to_row(stage.sw, 1)
+    actions.main_menu_to_row(stage.sw, 1)
     assert stage.clicks() == ["DUP", "DUP", "A"]
 
 
-def test_menu_to_row_moves_right_first_when_cursor_is_on_party_column(stage: Any) -> None:
+def test_main_menu_to_row_moves_right_first_when_cursor_is_on_party_column(stage: Any) -> None:
     """光标在左边的队伍栏上：先按 DRIGHT 到右边，再往下到第 1 行，按 A。"""
     MenuWorld(stage, -1)
-    actions.menu_to_row(stage.sw, 1)
+    actions.main_menu_to_row(stage.sw, 1)
     assert stage.clicks() == ["DRIGHT", "DDOWN", "A"]
 
 
-def test_menu_to_row_presses_a_again_when_first_a_is_swallowed(stage: Any) -> None:
+def test_main_menu_to_row_presses_a_again_when_first_a_is_swallowed(stage: Any) -> None:
     """A 被吞了（菜单还在）：隔一会儿再按一次 A，进去为止。"""
     MenuWorld(stage, 1, swallow_a=1)
-    actions.menu_to_row(stage.sw, 1)
+    actions.main_menu_to_row(stage.sw, 1)
     assert stage.clicks() == ["A", "A"]
 
 
@@ -231,7 +231,7 @@ class PicnicWorld:
         self.swallow_y = swallow_y
         self.since = stage.clock.now
         stage.on_click = self.press
-        stage.set_sv_screens(
+        stage.set_verify(
             is_overworld=lambda: self.now() in ("overworld", "animation"),
             is_main_menu=lambda: self.now() == "menu",
             menu_row=lambda: self.row if self.now() == "menu" else -1,

@@ -124,6 +124,8 @@ class FakeImage:
         self._menu = menu
         self._lines = dict(lines or {})
         self._edge = edge
+        # 检查过的区域，capture 会记进 Frame；假截图不记
+        self.rects: list[Rect] = []
         self.saved: list[str] = []
 
     def read_text(self, rect: Rect) -> str:
@@ -161,7 +163,7 @@ class FakeImage:
 
 class FakeImages:
     """假截图的登记处：每张假截图换成一串独一无二的字节，放进假 Screen 里；
-    flow.wait 里创建 ImageChecker 的地方换成按这串字节找回假截图，不认识的字节（真截图）照常用真的 ImageChecker。
+    flow.screen 里创建 ImageChecker 的地方换成按这串字节找回假截图，不认识的字节（真截图）照常用真的 ImageChecker。
     """
 
     def __init__(self) -> None:
@@ -185,10 +187,10 @@ class FakeImages:
 
 @pytest.fixture
 def fake_images(monkeypatch: pytest.MonkeyPatch) -> FakeImages:
-    """假截图的登记处，flow.wait 里的 ImageChecker 已经换成按它找回假截图。"""
+    """假截图的登记处，flow.screen 里的 ImageChecker 已经换成按它找回假截图。"""
     images = FakeImages()
-    wait_module = importlib.import_module("control_switch.flow.wait")
-    monkeypatch.setattr(wait_module, "ImageChecker", images.checker)
+    screen_module = importlib.import_module("control_switch.flow.screen")
+    monkeypatch.setattr(screen_module, "ImageChecker", images.checker)
     return images
 
 

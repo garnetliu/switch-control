@@ -1,4 +1,4 @@
-"""control_switch.flow.wait：截图、等画面、一直按键、存图。"""
+"""control_switch.flow.screen：截图、等画面、一直做动作到画面出现、存图。"""
 
 import re
 import time
@@ -6,10 +6,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import cv2
 import numpy as np
 import pytest
 
-from control_switch.flow.wait import act_until, capture, press_until, save_frames, wait_for
+from control_switch.device import Devices
+from control_switch.flow.screen import capture, press_until, save_frames, wait_until
+from control_switch.session import Session
+from control_switch.settings import build_settings
 from control_switch.vision import ImageChecker
 
 IMAGES = Path(__file__).resolve().parents[1] / "images"
@@ -53,86 +57,87 @@ def test_capture_appends_frame_with_step_and_description(make_session: SessionFa
     assert before <= frame.time <= time.time()
 
 
-def test_wait_for_returns_immediately_when_first_image_matches(
+class ArrayScreen:
+    """假采集卡：每次截图返回同一个 BGR 数组（采集卡给的是数组，不是 JPEG 字节）。"""
+
+    def __init__(self, image: np.ndarray) -> None:
+        self.image = image
+
+    def pixel_peek(self) -> np.ndarray:
+        """返回事先给定的数组。"""
+        return self.image
+
+    def close(self) -> None:
+        """什么都不做。"""
+
+
+def make_array_session(
+    make_session: SessionFactory, controller: Any, width: int, height: int
+) -> Any:
+    """取图换成返回 width x height 的 BGR 数组的 Session，别的和 make_session 建的一样。"""
+    rng = np.random.default_rng(0)
+    image = rng.integers(0, 256, size=(height, width, 3), dtype=np.uint8)
+    config = make_session([ROUTE]).config
+    return Session(config, build_settings({}), Devices(ArrayScreen(image), controller, None))
+
+
+def test_capture_stores_array_as_jpeg_bytes_decodable_to_the_same_size(
+    make_session: SessionFactory, controller: Any
+) -> None:
+    """采集卡给的 1920x1080 数组：frames 里记的是 JPEG 字节，用 cv2.imdecode 解回来仍是 1920x1080；
+    返回的 ImageChecker 里是原来的大小。
+    """
+    sw = make_array_session(make_session, controller, 1920, 1080)
+    image = capture(sw, "采集卡的一帧")
+    assert image.bgr.shape[:2] == (1080, 1920)
+    data = sw.frames[0].data
+    assert isinstance(data, bytes)
+    decoded = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+    assert decoded is not None
+    assert decoded.shape[:2] == (1080, 1920)
+
+
+def test_capture_raises_value_error_when_encoding_fails(
+    make_session: SessionFactory, controller: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """cv2.imencode 编码失败（返回 False）：抛 ValueError。"""
+    monkeypatch.setattr(
+        "control_switch.flow.screen.cv2.imencode", lambda ext, image, params: (False, None)
+    )
+    sw = make_array_session(make_session, controller, 64, 36)
+    with pytest.raises(ValueError, match="JPEG"):
+        capture(sw, "编码失败")
+
+
+def test_wait_until_returns_immediately_when_first_image_matches(
     make_session: SessionFactory,
 ) -> None:
     """条件第一次就满足时立刻返回，只截了一张图。"""
     sw = make_session([RESEARCHER])
-    image = wait_for(sw, always, 1.0, "马上就有")
+    image = wait_until(sw, always, "马上就有", timeout=1.0)
     assert is_researcher(image)
     assert len(sw.frames) == 1
 
 
-def test_wait_for_returns_the_third_image_when_only_third_matches(
+def test_wait_until_returns_the_third_image_when_only_third_matches(
     make_session: SessionFactory,
 ) -> None:
     """第 3 张图才满足时，返回的是第 3 张，一共截了 3 张。"""
     sw = make_session([ROUTE, ROUTE, RESEARCHER])
-    image = wait_for(sw, is_researcher, 1.0, "第三张")
+    image = wait_until(sw, is_researcher, "第三张", timeout=1.0)
     assert is_researcher(image)
     assert len(sw.frames) == 3
     assert sw.frames[-1].data == RESEARCHER
 
 
-def test_wait_for_raises_timeout_error_with_description(make_session: SessionFactory) -> None:
+def test_wait_until_raises_timeout_error_with_description(make_session: SessionFactory) -> None:
     """条件一直不满足时抛 TimeoutError，报错里有传进去的说明。"""
     sw = make_session([ROUTE])
     with pytest.raises(TimeoutError, match="永远等不到的画面"):
-        wait_for(sw, never, 0.2, "永远等不到的画面")
+        wait_until(sw, never, "永远等不到的画面", timeout=0.2)
 
 
-def test_press_until_does_not_press_when_already_satisfied(
-    make_session: SessionFactory, controller: Any
-) -> None:
-    """条件一开始就满足时，一次键都不按。"""
-    sw = make_session([RESEARCHER])
-    image = press_until(sw, always, "已经满足")
-    assert is_researcher(image)
-    assert controller.pressed == []
-
-
-def test_press_until_presses_the_given_button(
-    make_session: SessionFactory, controller: Any
-) -> None:
-    """条件不满足时按的是 button 指定的键，满足后返回那张图。"""
-    sw = make_session([ROUTE, ROUTE, RESEARCHER])
-    image = press_until(sw, is_researcher, "按 X", button="X")
-    assert is_researcher(image)
-    assert controller.pressed
-    assert set(controller.pressed) == {"X"}
-
-
-def test_press_until_presses_a_by_default(make_session: SessionFactory, controller: Any) -> None:
-    """不传 button 时按的是 A。"""
-    sw = make_session([ROUTE, ROUTE, RESEARCHER])
-    press_until(sw, is_researcher, "默认按 A")
-    assert controller.pressed
-    assert set(controller.pressed) == {"A"}
-
-
-def test_press_until_waits_press_interval_not_interval_between_presses(
-    make_session: SessionFactory,
-    controller: Any,
-) -> None:
-    """按一次之后等画面的时间是 press_interval：它比 timeout 大，超时前只按了一次。
-
-    如果错用 interval（这里是 0），按一次就会马上再按，按键次数会大于 1。
-    """
-    sw = make_session([ROUTE])
-    sw.config.wait.press_interval = 0.6
-    with pytest.raises(TimeoutError):
-        press_until(sw, never, "一直不满足", timeout=0.2)
-    assert controller.pressed == ["A"]
-
-
-def test_press_until_raises_timeout_error_with_description(make_session: SessionFactory) -> None:
-    """一直不满足时抛 TimeoutError，报错里有传进去的说明。"""
-    sw = make_session([ROUTE])
-    with pytest.raises(TimeoutError, match="按不出来的画面"):
-        press_until(sw, never, "按不出来的画面", timeout=0.2)
-
-
-def test_act_until_returns_after_action_done_at_least_once(make_session: SessionFactory) -> None:
+def test_press_until_returns_after_action_done_at_least_once(make_session: SessionFactory) -> None:
     """动作做了一次之后条件满足，返回那张图；条件在动作之前不满足。"""
     sw = make_session([ROUTE])
     calls: list[int] = []
@@ -140,25 +145,29 @@ def test_act_until_returns_after_action_done_at_least_once(make_session: Session
     def action() -> None:
         calls.append(1)
 
-    image = act_until(sw, action, lambda _: len(calls) >= 1, "做一次就行", interval=0.0)
+    image = press_until(sw, action, lambda _: len(calls) >= 1, "做一次就行", interval=0.0)
     assert calls == [1]
     assert not is_researcher(image)
 
 
-def test_act_until_does_not_act_when_already_satisfied(make_session: SessionFactory) -> None:
-    """条件一开始就满足时，动作一次都不做。"""
+def test_press_until_acts_once_before_looking_even_when_already_satisfied(
+    make_session: SessionFactory,
+) -> None:
+    """先做一次动作再看画面：条件一开始就满足，动作也做了一次，只做一次。"""
     sw = make_session([ROUTE])
     calls: list[int] = []
-    act_until(sw, lambda: calls.append(1), always, "已经满足", interval=0.0)
-    assert calls == []
+    press_until(sw, lambda: calls.append(1), always, "已经满足", interval=0.0)
+    assert calls == [1]
 
 
-def test_act_until_raises_timeout_error_when_never_satisfied(make_session: SessionFactory) -> None:
+def test_press_until_raises_timeout_error_when_never_satisfied(
+    make_session: SessionFactory,
+) -> None:
     """条件一直不满足时，动作做了不止一次，最后抛 TimeoutError，报错里有说明。"""
     sw = make_session([ROUTE])
     calls: list[int] = []
     with pytest.raises(TimeoutError, match="一直没反应"):
-        act_until(
+        press_until(
             sw,
             lambda: calls.append(1),
             never,
@@ -204,17 +213,17 @@ def test_save_frames_with_no_frames_writes_nothing(make_session: SessionFactory)
     assert list(sw.config.failed_dir.rglob("*.jpg")) == []
 
 
-def test_act_until_raises_timeout_error_at_timeout_even_when_interval_is_longer(
+def test_press_until_raises_timeout_error_at_timeout_even_when_interval_is_longer(
     make_session: SessionFactory,
 ) -> None:
     """防的是：做完一次动作后的 interval 秒里不检查总超时，比 timeout 多等了一整个 interval。
 
-    文档写的是「超过 timeout 秒还没满足，抛 TimeoutError」，报错里也写「等了 timeout 秒」。
+    文档写的是「timeout: 最多等几秒，超时抛 TimeoutError」，报错里也写「等了 timeout 秒」。
     这里 timeout 是 0.2 秒、interval 是 3 秒：应该在 timeout 附近抛错，而不是等满 3 秒。
     """
     sw = make_session([ROUTE])
     start = time.monotonic()
     with pytest.raises(TimeoutError, match="等了 0.2 秒"):
-        act_until(sw, lambda: None, never, "等不到", interval=3.0, timeout=0.2)
+        press_until(sw, lambda: None, never, "等不到", interval=3.0, timeout=0.2)
     elapsed = time.monotonic() - start
     assert elapsed < 1.5, f"timeout 是 0.2 秒，实际等了 {elapsed:.2f} 秒"

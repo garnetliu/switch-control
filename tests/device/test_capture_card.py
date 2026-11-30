@@ -23,7 +23,7 @@ Reading = tuple[bool, Frame | None]
 
 
 def make_frame(width: int, height: int) -> Frame:
-    """给定大小的彩色图，每个像素值不同，编码再解码后大小不变。"""
+    """给定大小的彩色图，每个像素值不同。"""
     rng = np.random.default_rng(0)
     return rng.integers(0, 256, size=(height, width, 3), dtype=np.uint8)
 
@@ -78,36 +78,34 @@ def install(monkeypatch: pytest.MonkeyPatch, video: FakeVideo) -> FakeVideoCaptu
     return fake
 
 
-def test_pixel_peek_returns_jpeg_bytes_decodable_to_the_same_size() -> None:
-    """给进去 1920x1080 的图：pixel_peek() 返回的字节能用 cv2.imdecode 解回来，仍是 1920x1080。"""
-    card = CaptureCard(FakeVideo([(True, make_frame(1920, 1080))]))
-    data = card.pixel_peek()
-    assert isinstance(data, bytes)
-    decoded = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
-    assert decoded is not None
-    assert decoded.shape[:2] == (1080, 1920)
+def test_pixel_peek_returns_the_frame_as_is_without_encoding() -> None:
+    """给进去 1920x1080 的图：pixel_peek() 原样返回这一帧（BGR 数组），不编码成 JPEG。"""
+    frame = make_frame(1920, 1080)
+    data = CaptureCard(FakeVideo([(True, frame)])).pixel_peek()
+    assert isinstance(data, np.ndarray)
+    assert data.shape == (1080, 1920, 3)
+    assert np.array_equal(data, frame)
 
 
 def test_pixel_peek_does_not_resize_other_sizes() -> None:
-    """给进去 1280x720 的图：解出来还是 1280x720，不缩小、不裁剪。"""
+    """给进去 1280x720 的图：返回的还是 1280x720，不缩小、不裁剪。"""
     card = CaptureCard(FakeVideo([(True, make_frame(1280, 720))]))
-    decoded = cv2.imdecode(np.frombuffer(card.pixel_peek(), dtype=np.uint8), cv2.IMREAD_COLOR)
-    assert decoded is not None
-    assert decoded.shape[:2] == (720, 1280)
+    assert card.pixel_peek().shape[:2] == (720, 1280)
 
 
 def test_pixel_peek_reads_again_when_first_read_fails() -> None:
-    """第一次读不到、第二次读到：正常返回，一共读了两次。"""
-    video = FakeVideo([(False, None), (True, make_frame(64, 36))])
-    data = CaptureCard(video).pixel_peek()
-    assert data
+    """第一次读不到、第二次读到：正常返回第二次读到的那一帧，一共读了两次。"""
+    frame = make_frame(64, 36)
+    video = FakeVideo([(False, None), (True, frame)])
+    assert np.array_equal(CaptureCard(video).pixel_peek(), frame)
     assert video.reads == 2
 
 
 def test_pixel_peek_reads_again_when_image_is_none_with_ok_true() -> None:
     """ok 是 True 但图片是 None 也算读不到：再读一次，第二次读到就正常返回。"""
-    video = FakeVideo([(True, None), (True, make_frame(64, 36))])
-    assert CaptureCard(video).pixel_peek()
+    frame = make_frame(64, 36)
+    video = FakeVideo([(True, None), (True, frame)])
+    assert np.array_equal(CaptureCard(video).pixel_peek(), frame)
     assert video.reads == 2
 
 
@@ -118,17 +116,6 @@ def test_pixel_peek_raises_connection_error_after_three_failed_reads() -> None:
         CaptureCard(video).pixel_peek()
     assert "采集卡" in str(error.value)
     assert video.reads == 3
-
-
-def test_pixel_peek_raises_connection_error_when_encoding_fails(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """cv2.imencode 编码失败（返回 False）：抛 ConnectionError。"""
-    monkeypatch.setattr(
-        "control_switch.device.capture_card.cv2.imencode", lambda ext, image: (False, None)
-    )
-    with pytest.raises(ConnectionError):
-        CaptureCard(FakeVideo([(True, make_frame(64, 36))])).pixel_peek()
 
 
 def test_close_twice_releases_once_without_error() -> None:

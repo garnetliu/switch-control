@@ -54,8 +54,19 @@ EVENTS = {
 
 @pytest.fixture(autouse=True)
 def no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
-    """time.sleep 换成什么都不等的函数。"""
+    """time.sleep 换成什么都不等的函数，time.monotonic 换成每问一次走 1 秒的假时钟。
+
+    wait_until、press_until 的超时默认是 60 秒，用真的时间每个超时的用例都要等满 60 秒。
+    1 秒不比任何一处补按的间隔短，所以 press_until 每做一次动作只看一张图，按了几次键是确定的。
+    """
+    now = [1000.0]
+
+    def monotonic() -> float:
+        now[0] += 1.0
+        return now[0]
+
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(time, "monotonic", monotonic)
 
 
 class FakePkhex:
