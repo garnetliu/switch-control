@@ -14,6 +14,7 @@ class TeamType(StrEnum):
 class Mon(NamedTuple):
     """盒子里读到的一只宝可梦。"""
 
+    # 种类名，蛋是「蛋」
     name: str
     # 评定页和 iv_target 一样的项数：（目标不是「最棒」的几项，目标是「最棒」的几项），
     # 比较时先比前一个；蛋、游戏里评定功能没解锁读不到是 (-1, -1)

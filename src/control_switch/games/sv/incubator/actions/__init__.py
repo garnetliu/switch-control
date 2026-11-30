@@ -6,7 +6,6 @@ from .box_move_cursor import box_move_cursor
 from .fly_to_gate import fly_to_gate
 from .option_move import option_move
 from .read_mon import read_mon
-from .read_name import read_name
 from .read_species import read_species
 from .swap_team import swap_team
 
@@ -19,7 +18,6 @@ __all__ = [
     "fly_to_gate",
     "option_move",
     "read_mon",
-    "read_name",
     "read_species",
     "swap_team",
 ]

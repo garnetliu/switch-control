@@ -7,7 +7,7 @@ from control_switch.log import new_log
 from control_switch.vision import ImageChecker
 
 from .. import verify
-from ..actions import box_goto, box_move_cursor, read_mon, read_name, read_species
+from ..actions import box_goto, box_move_cursor, read_mon, read_species
 from ..config import IncubatorConfig
 from ..session import IncubatorSession
 from ..types import Boxes, Mon, TeamType
@@ -49,8 +49,7 @@ def _box_read_team(sw: IncubatorSession) -> tuple[TeamType, Boxes, tuple[int, in
             break
         mons.append(read_mon(sw))
         logging.info(f"队伍第 {row} 行：{mons[-1]}")
-        # 看种类名，不看名字：外国来的百变怪名字是外文（Ditto）
-        has_ditto = has_ditto or read_species(sw) == config.ditto_name
+        has_ditto = has_ditto or mons[-1].name == config.ditto_name
 
     team = TeamType.FETCH if has_ditto else TeamType.HATCH
     box_move_cursor(sw, "slots", 0, 0)
@@ -82,11 +81,12 @@ def _box_read_team(sw: IncubatorSession) -> tuple[TeamType, Boxes, tuple[int, in
 def _is_anchor(sw: IncubatorSession, team: TeamType) -> bool:
     """光标在盒子第一格时，这个盒子是不是锚点：拿蛋队伍看是不是火焰之躯，孵蛋队伍看是不是百变怪。"""
     # 蛋没有能力页和种类名，去读会一直等到超时（真机上放蛋的盒子第一格是蛋时出过），蛋不会是锚点
-    if read_name(sw).startswith("蛋"):
+    species = read_species(sw)
+    if species == "蛋":
         return False
     if team == TeamType.FETCH:
         return "火焰之躯" in _read_ability(sw)
-    return read_species(sw) == sw.config.ditto_name
+    return species == sw.config.ditto_name
 
 
 def _read_ability(sw: IncubatorSession) -> str:

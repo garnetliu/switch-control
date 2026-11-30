@@ -15,7 +15,7 @@ from ..actions import (
     box_move_cursor,
     option_move,
     read_mon,
-    read_name,
+    read_species,
     swap_team,
 )
 from ..config import IncubatorConfig
@@ -234,7 +234,7 @@ def _choose_operation(sw: IncubatorSession, target: int) -> None:
 def _release_one(sw: IncubatorSession) -> None:
     """放生光标所在格子里的宝可梦：操作菜单选「放生」（第 4 行），确认框选「是」，按 A 过「再见」的对话。"""
     config = sw.config
-    name = read_name(sw)
+    name = read_species(sw)
     _choose_operation(sw, 4)
     press_until(
         sw,
