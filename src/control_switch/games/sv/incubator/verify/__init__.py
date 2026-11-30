@@ -6,7 +6,6 @@ from .is_box_selecting import is_box_selecting
 from .is_judge_page import is_judge_page
 from .is_stats_page import is_stats_page
 from .operation_has_item import operation_has_item
-from .operation_row import operation_row
 from .panel_ability import panel_ability
 from .panel_name import panel_name
 from .panel_shiny import panel_shiny
@@ -23,7 +22,6 @@ __all__ = [
     "is_judge_page",
     "is_stats_page",
     "operation_has_item",
-    "operation_row",
     "panel_ability",
     "panel_name",
     "panel_shiny",

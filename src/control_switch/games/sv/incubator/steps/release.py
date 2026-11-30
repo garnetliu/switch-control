@@ -1,6 +1,11 @@
 """放生：孵完一盒之后，查闪光、换亲代、放生、换回野餐队伍、存档。"""
 
 import logging
+from functools import cache
+from importlib.resources import files
+
+import cv2
+import numpy as np
 
 from control_switch.flow import capture, press_until, read_stable, restart, wait_until
 from control_switch.games.sv import actions
@@ -53,9 +58,7 @@ def release(sw: IncubatorSession) -> str:
 
     # 要留的：闪光，或者六项全和 iv_target 一样的；换成亲代的那只不算
     keeps = [
-        (slot, mon)
-        for slot, mon in mons
-        if (mon.shiny or sum(mon.matched) == 6) and (better is None or slot != better[0])
+        (slot, mon) for slot, mon in mons if mon.shiny and (better is None or slot != better[0])
     ]
 
     if better is None and not keeps:
@@ -90,7 +93,7 @@ def release(sw: IncubatorSession) -> str:
         if slot in kept:
             continue
         box_move_cursor(sw, *slot)
-        _release_one(sw)
+        _release_one(sw, slot[2])
     return _finish(sw)
 
 
@@ -163,7 +166,7 @@ def _swap_parent(sw: IncubatorSession, slot: Cursor) -> None:
     box_goto(sw, sw.boxes.anchor)
     box_move_cursor(sw, "slots", 0, 1)
     # 光标默认在第 0 行「移动」
-    _choose_operation(sw, 0)
+    _choose_operation(sw, 1, 0)
     has_item = read_stable(sw, verify.operation_has_item, "操作菜单有没有「收回持有物」")
     # 多按一下 A 会把刚拿起来的放回原处，隔 1 秒才补按
     press_until(sw, lambda: sw.click("A", 0), verify.is_box_selecting, "拿起旧亲代", interval=1.0)
@@ -218,8 +221,8 @@ def _switch_tab(sw: IncubatorSession, tab: int, name: str) -> None:
 # ---- 放生 ----
 
 
-def _choose_operation(sw: IncubatorSession, target: int) -> None:
-    """按 A 出操作菜单，把光标移到第 target 行（移动、查看能力、携带持有物、标记、放生、取消）。"""
+def _choose_operation(sw: IncubatorSession, col: int, target: int) -> None:
+    """光标在盒子第 col 列的格子上，按 A 出操作菜单，把光标移到第 target 行（移动、查看能力、携带持有物、标记、放生、取消）。"""
     config = sw.config
     press_until(
         sw,
@@ -228,14 +231,14 @@ def _choose_operation(sw: IncubatorSession, target: int) -> None:
         "盒子的操作菜单",
         1,
     )
-    option_move(sw, _operation_row, 6, target, "操作菜单选中的一项")
+    option_move(sw, lambda s: _operation_row(s, col), 6, target, "操作菜单选中的一项")
 
 
-def _release_one(sw: IncubatorSession) -> None:
-    """放生光标所在格子里的宝可梦：操作菜单选「放生」（第 4 行），确认框选「是」，按 A 过「再见」的对话。"""
+def _release_one(sw: IncubatorSession, col: int) -> None:
+    """放生光标所在格子（盒子第 col 列）里的宝可梦：操作菜单选「放生」（第 4 行），确认框选「是」，按 A 过「再见」的对话。"""
     config = sw.config
     name = read_species(sw)
-    _choose_operation(sw, 4)
+    _choose_operation(sw, col, 4)
     press_until(
         sw,
         lambda: sw.click("A", 0),
@@ -267,10 +270,52 @@ def _release_one(sw: IncubatorSession) -> None:
     logging.info(f"放生了{name}")
 
 
-def _operation_row(image: ImageChecker) -> int | None:
-    """操作菜单选中的是第几行，认不出返回 None。"""
-    row = verify.operation_row(image)
-    return None if row == -1 else row
+@cache
+def _operation_arrow(height: int) -> tuple[np.ndarray, np.ndarray]:
+    """操作菜单选中那一行左边的箭头的模板和掩码：盒子光标的空心倒三角（data/box_cursor.png）转成尖朝右。
+
+    height 是截图的高度，不是 1080 行时按比例缩放。掩码只留三角形那一圈。
+    """
+    path = files("control_switch.games.sv") / "data" / "box_cursor.png"
+    image = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+    if image is None:
+        raise RuntimeError(f"读不到箭头的模板 {path}")
+    image = cv2.rotate(image, cv2.ROTATE_90_COUNTERCLOCKWISE)
+    if height != 1080:
+        scale = height / 1080
+        size = (round(image.shape[1] * scale), round(image.shape[0] * scale))
+        image = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
+    # 缩放后掩码边上会出现半透明的值，过半的才算
+    mask = np.where(image[..., 3] >= 128, 255, 0).astype(np.uint8)
+    return image[..., :3], cv2.merge([mask] * 3)
+
+
+def _operation_row(image: ImageChecker, col: int) -> int | None:
+    """光标在盒子第 col 列时按 A 出来的操作菜单（移动、查看能力、携带持有物、标记、放生、取消）选中的是第几行；
+    认不出返回 None。
+
+    菜单上下位置固定，左右跟着格子的列走，每往右一列移 0.0656。选中那行左边有个尖朝右的箭头，
+    每一行框住箭头（第 0 行中心在 0.222，每行隔 0.0556，框比行距高，相邻两行的框有重叠），
+    在框里比箭头的模板，取匹配度最高并且超过 0.8 的那一行。
+    """
+    left = 0.303 + 0.0656 * col
+    # 箭头会左右晃 12 像素左右，框比箭头宽 25 像素、高 10 像素
+    right = 0.350 + 0.0656 * col
+    template, mask = _operation_arrow(image.bgr.shape[0])
+    best: tuple[float, int] | None = None
+    for row in range(6):
+        center = 0.222 + 0.0556 * row
+        rect = ((left, center - 0.040), (right, center + 0.040))
+        image.mark(rect)
+        area = image.crop(rect)
+        if area.shape[0] < template.shape[0] or area.shape[1] < template.shape[1]:
+            continue
+        result = cv2.matchTemplate(area, template, cv2.TM_CCOEFF_NORMED, mask=mask)
+        # 整块颜色一样的区域算出来是 nan 或 inf
+        score = float(np.nan_to_num(result, nan=0.0, posinf=0.0, neginf=0.0).max())
+        if score >= 0.8 and (best is None or score > best[0]):
+            best = (score, row)
+    return None if best is None else best[1]
 
 
 def _prompt_row(image: ImageChecker, config: IncubatorConfig) -> int | None:
