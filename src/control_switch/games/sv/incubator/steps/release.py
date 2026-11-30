@@ -2,7 +2,7 @@
 
 import logging
 
-from control_switch.flow import capture, press_until, restart, wait_until
+from control_switch.flow import capture, press_until, read_stable, restart, wait_until
 from control_switch.games.sv import actions
 from control_switch.games.sv import verify as sv_verify
 from control_switch.vision import ImageChecker
@@ -73,7 +73,7 @@ def release(sw: IncubatorSession) -> str:
         logging.info(
             f"换亲代：{better[1].name}，和目标一样的（不是最棒的，最棒的）{better[1].matched}"
         )
-        _move_between_boxes(sw, sw.boxes.egg, better[0], sw.boxes.anchor, ("slots", 0, 1))
+        _swap_parent(sw, better[0])
         sw.parent_matched = better[1].matched
     # 有要留的才去留东西的盒子找空格
     if keeps:
@@ -151,6 +151,68 @@ def _move_between_boxes(
     box_goto(sw, target_box)
     box_move_cursor(sw, *target)
     box_drop(sw)
+
+
+def _swap_parent(sw: IncubatorSession, slot: Cursor) -> None:
+    """换亲代：锚点盒子第 0 行第 1 列的旧亲代用操作菜单的「移动」拿起来，放到放蛋的盒子 slot 那一格，和新亲代交换。
+
+    旧亲代带着持有物时，交换完把持有物移给新亲代：带着持有物的操作菜单多一行「收回持有物」，
+    「放生」不在第 4 行，不移走后面放生旧亲代会选错，持有物也会跟着放生掉。
+    """
+    config = sw.config
+    box_goto(sw, sw.boxes.anchor)
+    box_move_cursor(sw, "slots", 0, 1)
+    # 光标默认在第 0 行「移动」
+    _choose_operation(sw, 0)
+    has_item = read_stable(sw, verify.operation_has_item, "操作菜单有没有「收回持有物」")
+    # 多按一下 A 会把刚拿起来的放回原处，隔 1 秒才补按
+    press_until(sw, lambda: sw.click("A", 0), verify.is_box_selecting, "拿起旧亲代", interval=1.0)
+    wait_until(sw, lambda s: verify.box_cursor(s, config) is not None, "拿起来之后光标的箭头")
+    box_goto(sw, sw.boxes.egg)
+    box_move_cursor(sw, *slot)
+    box_drop(sw)
+    # 交换完光标还在这一格，上面是旧亲代
+    if has_item:
+        logging.info("旧亲代带着持有物，移给新亲代")
+        _move_item(sw, sw.boxes.anchor, ("slots", 0, 1))
+
+
+def _move_item(sw: IncubatorSession, box: int, slot: Cursor) -> None:
+    """把光标所在宝可梦的持有物移到 box 盒子 slot 那一格的宝可梦身上，移完切回「整理」模式。
+
+    按 X 切到「持有物」模式，按 A 出菜单（移动、更换、收回、取消），选「移动」拿起持有物，
+    翻到目标盒子，光标移到目标上按 A 放下。
+    """
+    config = sw.config
+    _switch_tab(sw, 1, "持有物")
+    press_until(
+        sw,
+        lambda: sw.click("A", 0),
+        lambda s: sv_verify.has_dialog_box(s, config),
+        "持有物的菜单",
+        1,
+    )
+    # 光标默认在第 0 行「移动」
+    press_until(sw, lambda: sw.click("A", 0), verify.is_box_selecting, "拿起持有物", interval=1.0)
+    wait_until(sw, lambda s: verify.box_cursor(s, config) is not None, "拿起持有物之后光标的箭头")
+    box_goto(sw, box)
+    box_move_cursor(sw, *slot)
+    box_drop(sw)
+    _switch_tab(sw, 0, "整理")
+
+
+def _switch_tab(sw: IncubatorSession, tab: int, name: str) -> None:
+    """按 X 切到第 tab 个模式（0「整理」、1「持有物」、2「对战队伍」，按一下往后换一个），已经在了就不按。"""
+    if read_stable(sw, verify.box_tab, "盒子的模式") == tab:
+        return
+    # 切换有一小段动画，隔 1 秒才补按，不然会多切一个
+    press_until(
+        sw,
+        lambda: sw.click("X", 0),
+        lambda s: verify.box_tab(s) == tab,
+        f"切到「{name}」模式",
+        interval=1.0,
+    )
 
 
 # ---- 放生 ----
