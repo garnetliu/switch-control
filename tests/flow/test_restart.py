@@ -1,7 +1,7 @@
 """control_switch.flow.restart：重启游戏。
 
 没有 HOME 菜单和选用户界面的截图，ImageChecker 上的 has_text、is_black、color_ratio 换成
-按事先给定的顺序返回，用完后一直返回最后一个值（wait_for 超时前会反复调用判断，次数定不了）。
+按事先给定的顺序返回，用完后一直返回最后一个值（wait_until 超时前会反复调用判断，次数定不了）。
 """
 
 import importlib
@@ -98,15 +98,21 @@ def test_restart_to_title_does_not_press_home_when_already_on_home(
 def test_restart_to_title_presses_y_until_close_dialog_then_a_twice(
     make_session: SessionFactory, controller: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """按 Y 一直按到关闭软件的确认框出现，之后按了两次 A（先确认关闭，再选用户）。"""
-    install_checks(monkeypatch, home=[True], close=[False, False, False, False, True])
+    """前两次 Y 被吞了（关闭软件的确认框按到第 3 次 Y 才出现）：一直按 Y 到确认框出现，
+    之后按了两次 A（先确认关闭，再选用户）。
+    """
+    install_checks(monkeypatch, home=[True])
+    scripted = ImageChecker.has_text
+
+    def has_text(self: ImageChecker, rect: Rect, text: str, min_similarity: float = 0.8) -> bool:
+        if text == CLOSE_TEXT:
+            return controller.pressed.count("Y") >= 3
+        return scripted(self, rect, text, min_similarity)
+
+    monkeypatch.setattr(ImageChecker, "has_text", has_text)
     sw = make_session([ROUTE])
     restart_to_title(sw)
-    assert controller.pressed[-2:] == ["A", "A"]
-    assert controller.pressed.count("A") == 2
-    presses_of_y = controller.pressed[:-2]
-    assert len(presses_of_y) >= 2
-    assert set(presses_of_y) == {"Y"}
+    assert controller.pressed == ["Y", "Y", "Y", "A", "A"]
 
 
 def test_restart_to_title_raises_timeout_when_user_picker_never_appears(

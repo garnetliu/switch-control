@@ -67,13 +67,19 @@ class Screens:
         """带走宝可梦的界面。"""
         return self._images.add(texts={RECTS.result_title: TITLE_TEXT})
 
-    def option_menu(self) -> bytes:
-        """「选择 / 查看能力 / 取消」，光标在「查看能力」上。"""
+    def option_menu(self, selected: int = 0) -> bytes:
+        """「选择 / 查看能力 / 取消」，光标在第 selected 项上（刚画完时在第一项「选择」上）。"""
         return self._images.add(
             texts={RECTS.result_view_ability: "查看能力"},
             menu=(RECTS.result_option_menu, OPTIONS),
-            selected=1,
+            selected=selected,
         )
+
+    def open_summary(self) -> list[bytes]:
+        """从带走宝可梦的界面到选中「查看能力」要看的四张图：界面出来，按 A 出菜单，菜单画完，
+        按 DDOWN 光标到「查看能力」。按过的键是 A、DDOWN。
+        """
+        return [self.title(), self.option_menu(), self.option_menu(), self.option_menu(selected=1)]
 
     def summary(self, name: str, shiny: bool = False) -> bytes:
         """资料页：名字，闪光框的占比（闪光的是 0.2，换算成 51，在 10 到 100 之间）。"""
@@ -184,21 +190,17 @@ def test_select_pokemon_single_non_shiny_goes_back_to_scientist(
     controller: Any,
     restarts: list[object],
 ) -> None:
-    """抓到 1 只、不是闪光、不锁定：按过的键是 A（查看能力）、B（回到列表）、B（不带走）、A（到黑屏），
+    """抓到 1 只、不是闪光、不锁定：按过的键是 A（出菜单）、DDOWN（移到查看能力）、A（进资料页）、
+    B（回到列表）、B（不带走）、A（到黑屏），
     返回 "initialize"，战报里「不带走」，战果截图存进 result_dir（一张列表），shiny_dir 里没有。
     """
     sw = make_lair_session(
         [
-            screens.title(),
-            screens.option_menu(),
-            screens.option_menu(),
-            screens.summary("名A"),
+            *screens.open_summary(),
             screens.summary("名A"),
             screens.summary("名A"),
             screens.title(),
             screens.plain(),
-            screens.plain(),
-            screens.confirm(),
             screens.confirm(),
             screens.black(),
         ],
@@ -206,7 +208,7 @@ def test_select_pokemon_single_non_shiny_goes_back_to_scientist(
     )
     finished_run(sw, prepare_run, ["fraxure"])
     assert select_pokemon(sw) == "initialize"
-    assert controller.pressed == ["A", "B", "B", "A"]
+    assert controller.pressed == ["A", "DDOWN", "A", "B", "B", "A"]
     assert restarts == []
     assert "处理：不带走\n" in notifier_of(sw).sent[0][0]
     assert files_in(sw.config.result_dir) == ["list.jpg"]
@@ -221,30 +223,25 @@ def test_select_pokemon_single_shiny_is_taken_away(
     controller: Any,
 ) -> None:
     """抓到 1 只、是闪光：资料页截图和列表截图都存进 shiny_dir，各按一次 CAPTURE，发 @全体 的通知（带资料页截图），
-    光标已经在这只上不用推摇杆，一直按 A 到黑屏；按过的键是 A、CAPTURE、B、CAPTURE、A，返回 "initialize"，
+    光标已经在这只上不用推摇杆，一直按 A 到黑屏；按过的键是 A、DDOWN、A、CAPTURE、B、CAPTURE、A，返回 "initialize"，
     战报里「带走第 1 只闪光」，闪光记进 game.shinies。
     """
     sw = make_lair_session(
         [
-            screens.title(),
-            screens.option_menu(),
-            screens.option_menu(),
+            *screens.open_summary(),
             screens.summary("名A", shiny=True),
             screens.summary("名A", shiny=True),
             screens.sprite(),
-            screens.plain(),
             screens.title(),
             screens.plain(),
             screens.cursor(0),
-            screens.cursor(0),
-            screens.plain(),
             screens.black(),
         ],
         data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure"])
     assert select_pokemon(sw) == "initialize"
-    assert controller.pressed == ["A", "CAPTURE", "B", "CAPTURE", "A"]
+    assert controller.pressed == ["A", "DDOWN", "A", "CAPTURE", "B", "CAPTURE", "A"]
     assert controller.sticks == []
     assert files_in(sw.config.shiny_dir) == ["shiny-list.jpg", "shiny-summary.jpg"]
     assert not sw.config.result_dir.exists()
@@ -263,31 +260,25 @@ def test_select_pokemon_several_shinies_notifies_everyone_and_exits(
     controller: Any,
 ) -> None:
     """抓到 2 只、两只都是闪光：战报照常发出，发 @全体 的通知（「这一局有 2 只闪光（第 1、2 只）…」），
-    然后抛 SystemExit，不替人选，没有按 A 到黑屏。按过的键是 A（查看能力）、两只资料页各一次 CAPTURE、B（回到列表）、
+    然后抛 SystemExit，不替人选，没有按 A 到黑屏。按过的键是 A、DDOWN、A（进资料页）、两只资料页各一次 CAPTURE、B（回到列表）、
     两只列表各一次 CAPTURE；资料页往下翻两次、列表光标往下推一次（都是 -Controller.STICK_MAX）。
     """
     sw = make_lair_session(
         [
-            screens.title(),
-            screens.option_menu(),
-            screens.option_menu(),
+            *screens.open_summary(),
+            # 第 1 只：按 A 进资料页，读名字，等宝可梦画出来，然后往下翻到第 2 只
             screens.summary("名A", shiny=True),
-            # 第 1 只：读名字、等宝可梦画出来，然后往下翻
             screens.summary("名A", shiny=True),
             screens.sprite(),
-            screens.summary("名A"),
             screens.summary("名B", shiny=True),
-            # 第 2 只
+            # 第 2 只：读名字，等宝可梦画出来，往下翻绕回第 1 只
             screens.summary("名B", shiny=True),
             screens.sprite(),
-            screens.summary("名B"),
             screens.summary("名A"),
-            # 回到列表
-            screens.summary("名A"),
+            # 按 B 回到列表
             screens.title(),
             # 第 1 只闪光：存列表截图，光标推到第 2 只；第 2 只：存列表截图
             screens.plain(),
-            screens.cursor(0),
             screens.cursor(0),
             screens.cursor(1),
             screens.plain(),
@@ -302,7 +293,16 @@ def test_select_pokemon_several_shinies_notifies_everyone_and_exits(
     assert [sent for sent, _ in notifier_of(sw).sent_everyone][-1] == text
     assert len(notifier_of(sw).sent) == 1
     assert "处理：有 2 只闪光（第 1、2 只），停下来等人选\n" in notifier_of(sw).sent[0][0]
-    assert controller.pressed == ["A", "CAPTURE", "CAPTURE", "B", "CAPTURE", "CAPTURE"]
+    assert controller.pressed == [
+        "A",
+        "DDOWN",
+        "A",
+        "CAPTURE",
+        "CAPTURE",
+        "B",
+        "CAPTURE",
+        "CAPTURE",
+    ]
     assert controller.sticks == [
         ("LEFT", 0, -Controller.STICK_MAX, WaitConfig.stick_tick),
         ("LEFT", 0, -Controller.STICK_MAX, WaitConfig.stick_tick),
@@ -341,7 +341,7 @@ def test_select_pokemon_raises_timeout_error_when_summary_page_never_opens(
     make_lair_session: SessionFactory, prepare_run: PrepareRun, screens: Screens
 ) -> None:
     """选了「查看能力」之后菜单一直不消失：抛 TimeoutError，报错里有「进资料页」。"""
-    sw = make_lair_session([screens.title(), screens.option_menu()], data=MEMORY)
+    sw = make_lair_session(screens.open_summary(), data=MEMORY)
     finished_run(sw, prepare_run, ["fraxure"])
     with pytest.raises(TimeoutError, match="进资料页"):
         select_pokemon(sw)
@@ -352,7 +352,7 @@ def test_select_pokemon_raises_timeout_error_when_summary_name_is_never_read(
 ) -> None:
     """资料页上一直读不到名字：抛 TimeoutError，报错里有「资料页上第 1 只」和它的名字（斧牙龙）。"""
     sw = make_lair_session(
-        [screens.title(), screens.option_menu(), screens.option_menu(), screens.plain()],
+        [*screens.open_summary(), screens.plain()],
         data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure"])
@@ -366,9 +366,7 @@ def test_select_pokemon_raises_timeout_error_when_shiny_sprite_never_appears(
     """闪光的那只，资料页右边的宝可梦一直画不出来：抛 TimeoutError，报错里有「资料页右边的宝可梦」。"""
     sw = make_lair_session(
         [
-            screens.title(),
-            screens.option_menu(),
-            screens.option_menu(),
+            *screens.open_summary(),
             screens.summary("名A", shiny=True),
         ],
         data=MEMORY,
@@ -383,7 +381,7 @@ def test_select_pokemon_raises_timeout_error_when_summary_never_turns_to_next_po
 ) -> None:
     """抓到 2 只，往下翻页之后名字一直不变：抛 TimeoutError，报错里有「资料页换到下一只」。"""
     sw = make_lair_session(
-        [screens.title(), screens.option_menu(), screens.option_menu(), screens.summary("名A")],
+        [*screens.open_summary(), screens.summary("名A")],
         data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure", "barbaracle"])
@@ -394,12 +392,10 @@ def test_select_pokemon_raises_timeout_error_when_summary_never_turns_to_next_po
 def test_select_pokemon_raises_timeout_error_when_list_never_comes_back(
     make_lair_session: SessionFactory, prepare_run: PrepareRun, screens: Screens, controller: Any
 ) -> None:
-    """查完之后按 B 一直回不到带走列表：抛 TimeoutError，报错里有「回到带走宝可梦的界面」，之后按的都是 B。"""
+    """查完之后按 B 一直回不到带走列表：抛 TimeoutError，报错里有「回到带走宝可梦的界面」，进资料页的 A、DDOWN、A 之后按的都是 B。"""
     sw = make_lair_session(
         [
-            screens.title(),
-            screens.option_menu(),
-            screens.option_menu(),
+            *screens.open_summary(),
             screens.summary("名A"),
         ],
         data=MEMORY,
@@ -407,7 +403,7 @@ def test_select_pokemon_raises_timeout_error_when_list_never_comes_back(
     finished_run(sw, prepare_run, ["fraxure"])
     with pytest.raises(TimeoutError, match="回到带走宝可梦的界面"):
         select_pokemon(sw)
-    assert set(controller.pressed[1:]) == {"B"}
+    assert set(controller.pressed[3:]) == {"B"}
 
 
 def test_select_pokemon_raises_timeout_error_when_list_preview_never_appears(
@@ -423,10 +419,7 @@ def test_select_pokemon_raises_timeout_error_when_list_preview_never_appears(
     )
     sw = make_lair_session(
         [
-            screens.title(),
-            screens.option_menu(),
-            screens.option_menu(),
-            screens.summary("名A"),
+            *screens.open_summary(),
             screens.summary("名A"),
             screens.summary("名A"),
             screens.title(),
@@ -445,16 +438,12 @@ def test_select_pokemon_raises_timeout_error_when_list_cursor_never_moves(
     """抓到 2 只、第 1 只是闪光，列表光标推了摇杆也一直不到第 2 只：抛 TimeoutError，报错里有「列表光标移到第 2 只」。"""
     sw = make_lair_session(
         [
-            screens.title(),
-            screens.option_menu(),
-            screens.option_menu(),
+            *screens.open_summary(),
             screens.summary("名A", shiny=True),
             screens.summary("名A", shiny=True),
             screens.sprite(),
-            screens.summary("名A"),
             screens.summary("名B"),
             screens.summary("名B"),
-            screens.summary("名A"),
             screens.summary("名A"),
             screens.title(),
             screens.plain(),
@@ -476,10 +465,7 @@ def test_select_pokemon_raises_timeout_error_when_confirm_never_appears(
     """没有闪光、不带走：一直按 B 也出现不了「不带宝可梦回去」的是 / 否：抛 TimeoutError，报错里有「不带走的确认」。"""
     sw = make_lair_session(
         [
-            screens.title(),
-            screens.option_menu(),
-            screens.option_menu(),
-            screens.summary("名A"),
+            *screens.open_summary(),
             screens.summary("名A"),
             screens.summary("名A"),
             screens.title(),
@@ -490,19 +476,22 @@ def test_select_pokemon_raises_timeout_error_when_confirm_never_appears(
     finished_run(sw, prepare_run, ["fraxure"])
     with pytest.raises(TimeoutError, match="不带走的确认"):
         select_pokemon(sw)
-    assert set(controller.pressed[2:]) == {"B"}
+    assert set(controller.pressed[3:]) == {"B"}
 
 
 def test_select_pokemon_raises_timeout_error_when_transition_black_never_comes(
-    make_lair_session: SessionFactory, prepare_run: PrepareRun, screens: Screens, controller: Any
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    screens: Screens,
+    controller: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """确认之后一直按 A 画面也不变黑（等 2 倍的 timeout）：抛 TimeoutError，报错里有「转场黑屏」。"""
+    """确认之后一直按 A 画面也不变黑：等 2 倍的 config.wait.timeout（这里设成 5 秒，等 10 秒）抛 TimeoutError，
+    报错里有「转场黑屏」。
+    """
     sw = make_lair_session(
         [
-            screens.title(),
-            screens.option_menu(),
-            screens.option_menu(),
-            screens.summary("名A"),
+            *screens.open_summary(),
             screens.summary("名A"),
             screens.summary("名A"),
             screens.title(),
@@ -512,7 +501,8 @@ def test_select_pokemon_raises_timeout_error_when_transition_black_never_comes(
         data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure"])
-    with pytest.raises(TimeoutError, match="转场黑屏"):
+    monkeypatch.setattr(sw.config.wait, "timeout", 5.0)
+    with pytest.raises(TimeoutError, match="等了 10.0 秒，画面一直没有出现：转场黑屏"):
         select_pokemon(sw)
     assert set(controller.pressed[-3:]) == {"A"}
 
@@ -562,7 +552,7 @@ def test_move_list_cursor_pushes_stick_up_when_target_is_above_cursor(
     make_lair_session: SessionFactory, prepare_run: PrepareRun, screens: Screens, controller: Any
 ) -> None:
     """列表光标在第 2 只、要移到第 1 只：往上推（+Controller.STICK_MAX），推一次光标就到了。"""
-    sw = make_lair_session([screens.cursor(1), screens.cursor(1), screens.cursor(0)], data=MEMORY)
+    sw = make_lair_session([screens.cursor(1), screens.cursor(0)], data=MEMORY)
     finished_run(sw, prepare_run, ["fraxure", "barbaracle"])
     module._move_list_cursor(sw, 0)
     assert controller.sticks == [("LEFT", 0, Controller.STICK_MAX, WaitConfig.stick_tick)]
@@ -572,7 +562,7 @@ def test_move_list_cursor_pushes_stick_down_when_target_is_below_cursor(
     make_lair_session: SessionFactory, prepare_run: PrepareRun, screens: Screens, controller: Any
 ) -> None:
     """列表光标在第 1 只、要移到第 2 只：往下推（-Controller.STICK_MAX）。"""
-    sw = make_lair_session([screens.cursor(0), screens.cursor(0), screens.cursor(1)], data=MEMORY)
+    sw = make_lair_session([screens.cursor(0), screens.cursor(1)], data=MEMORY)
     finished_run(sw, prepare_run, ["fraxure", "barbaracle"])
     module._move_list_cursor(sw, 1)
     assert controller.sticks == [("LEFT", 0, -Controller.STICK_MAX, WaitConfig.stick_tick)]

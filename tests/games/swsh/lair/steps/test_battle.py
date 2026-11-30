@@ -205,16 +205,13 @@ def test_battle_picks_move_presses_keys_and_returns_catch_when_opponent_is_beate
     monkeypatch: pytest.MonkeyPatch,
     controller: Any,
 ) -> None:
-    """一回合：战斗菜单按 A 打开招式列表，光标已经在选中的第 2 个招式上，按 A 出招，「使出了」之后
-    出现「使用精灵球的好机会」：按过的键是 A、A，返回 "catch"，这场倒下 0 次记进 game.faints，
-    队伍记成内存里读到的四只。
+    """一回合：战斗菜单按 A 打开招式列表，光标已经在选中的第 2 个招式上，按 A 出招，直接出现「使出了」
+    （没有选目标的界面），出招那一步先按一次 A 再看画面，之后出现「使用精灵球的好机会」：
+    按过的键是 A、A、A，返回 "catch"，这场倒下 0 次记进 game.faints，队伍记成内存里读到的四只。
     """
     sw = make_lair_session(
         [
             fight(fake_images),
-            fight(fake_images),
-            move_list(fake_images, 1),
-            move_list(fake_images, 1),
             move_list(fake_images, 1),
             used(fake_images),
             used(fake_images),
@@ -226,7 +223,7 @@ def test_battle_picks_move_presses_keys_and_returns_catch_when_opponent_is_beate
     )
     make_war(sw, prepare_run, monkeypatch, make_pkhex)
     assert battle(sw) == "catch"
-    assert controller.pressed == ["A", "A"]
+    assert controller.pressed == ["A", "A", "A"]
     assert sw.game.faints == [0]
     assert [name for name, _ in sw.game.team] == TEAM
 
@@ -307,7 +304,7 @@ def test_battle_cheers_when_own_pokemon_has_fainted(
 ) -> None:
     """战斗菜单第一项是「助威」：按 A 到助威菜单消失，再继续，之后出现抓宝可梦界面返回 "catch"；按过的键是 A。"""
     sw = make_lair_session(
-        [cheer(fake_images), cheer(fake_images), plain(fake_images), catch_state(fake_images)],
+        [cheer(fake_images), plain(fake_images), catch_state(fake_images)],
         data=battle_memory(),
     )
     make_war(sw, prepare_run, monkeypatch, make_pkhex)
@@ -601,18 +598,16 @@ def test_choose_move_switches_to_another_move_when_first_one_is_blocked(
 ) -> None:
     """第 2 个招式（序号 1）被封住（出现「无法使出」）：等「无法使出」消失、回到招式列表，
     下一次选招式时序号 1 在 blocked 里，换成第 3 个招式（序号 2）：光标往下推一格，按 A 出招；
-    按过的键是 A、A，用掉的是序号 2 的 PP，不是序号 1 的。
+    按过的键是 4 次 A（打开招式列表、选序号 1、选序号 2、出招那一步先按的一次），
+    用掉的是序号 2 的 PP，不是序号 1 的。
     """
     sw = make_lair_session(
         [
             move_list(fake_images, 1),
-            move_list(fake_images, 1),
             move_list(fake_images, None, hint=False, blocked=True),
             move_list(fake_images, None, hint=False, blocked=True),
             move_list(fake_images, None, hint=False, blocked=True),
             move_list(fake_images, 1),
-            move_list(fake_images, 1),
-            move_list(fake_images, 2),
             move_list(fake_images, 2),
             used(fake_images),
             used(fake_images),
@@ -626,7 +621,7 @@ def test_choose_move_switches_to_another_move_when_first_one_is_blocked(
     monkeypatch.setattr(war, "best_move", fake_best_move([(1, 2.0, False), (2, 1.5, False)], calls))
     module._choose_move(sw, war)
     assert calls == [(False, set()), (False, {1})]
-    assert controller.pressed == ["A", "A"]
+    assert controller.pressed == ["A", "A", "A", "A"]
     assert controller.sticks == [("LEFT", 0, -Controller.STICK_MAX, STICK_TICK)]
     assert war.own.pp[1] == 10
     assert war.own.pp[2] < 10
@@ -726,24 +721,19 @@ def test_choose_move_raises_timeout_error_when_blocked_text_never_goes_away(
 def test_use_move_presses_a_and_returns_true_when_move_is_used(
     make_lair_session: SessionFactory, fake_images: ImageFactory, controller: Any
 ) -> None:
-    """按 A 出招，招式列表消失，出现「使出了」（没有选目标的界面）：返回 True，按过的键是 A。"""
-    sw = make_lair_session(
-        [
-            move_list(fake_images, 1),
-            used(fake_images),
-        ]
-    )
+    """按 A 出招，招式列表消失，出现「使出了」（没有选目标的界面）：返回 True；
+    出招那一步先按一次 A 再看画面，按过的键是 A、A。
+    """
+    sw = make_lair_session([used(fake_images)])
     assert module._use_move(sw) is True
-    assert controller.pressed == ["A"]
+    assert controller.pressed == ["A", "A"]
 
 
 def test_use_move_returns_false_when_move_is_blocked(
     make_lair_session: SessionFactory, fake_images: ImageFactory, controller: Any
 ) -> None:
     """按 A 之后出现「无法使出」：返回 False，只按了一次 A，不去按选目标的键。"""
-    sw = make_lair_session(
-        [move_list(fake_images, 1), move_list(fake_images, None, hint=False, blocked=True)]
-    )
+    sw = make_lair_session([move_list(fake_images, None, hint=False, blocked=True)])
     assert module._use_move(sw) is False
     assert controller.pressed == ["A"]
 
@@ -759,7 +749,7 @@ def test_use_move_does_not_move_cursor_when_several_cards_have_cursor(
     """
     caplog.set_level(logging.DEBUG)
     group = target_screen(fake_images, [1, 2, 3, 4])
-    sw = make_lair_session([move_list(fake_images, 0), group, group, group, used(fake_images)])
+    sw = make_lair_session([group, group, used(fake_images)])
     assert module._use_move(sw) is True
     assert controller.pressed == ["A", "A"]
     assert any("好几个光标" in record.getMessage() for record in caplog.records)
@@ -775,15 +765,12 @@ def test_use_move_moves_target_cursor_off_unselectable_card_then_confirms(
     moved = target_screen(fake_images, [1], selectable=[1])
     sw = make_lair_session(
         [
-            move_list(fake_images, 0),
             stuck,
             stuck,
             stuck,
             stuck,
             stuck,
             stuck,
-            stuck,
-            moved,
             moved,
             moved,
             used(fake_images),
@@ -798,9 +785,7 @@ def test_use_move_leaves_cursor_alone_when_it_is_on_selectable_card(
 ) -> None:
     """选目标界面光标已经在能选的卡片上：不移光标，按 A 到「使出了」，按过的键是 A、A。"""
     ready = target_screen(fake_images, [0], selectable=[0])
-    sw = make_lair_session(
-        [move_list(fake_images, 0), ready, ready, ready, ready, used(fake_images)]
-    )
+    sw = make_lair_session([ready, ready, ready, used(fake_images)])
     assert module._use_move(sw) is True
     assert controller.pressed == ["A", "A"]
 
@@ -839,7 +824,7 @@ def test_use_move_raises_timeout_error_when_target_cursor_never_moves(
     make_lair_session: SessionFactory, fake_images: ImageFactory, controller: Any
 ) -> None:
     """光标停在不能选的卡片上、按 DDOWN 光标也不动：抛 TimeoutError，报错里有「选目标的光标移动」。"""
-    sw = make_lair_session([move_list(fake_images, 0), target_screen(fake_images, [0])])
+    sw = make_lair_session([target_screen(fake_images, [0])])
     with pytest.raises(TimeoutError, match="选目标的光标移动"):
         module._use_move(sw)
     assert controller.pressed[0] == "A"
@@ -856,7 +841,7 @@ def test_move_cursor_to_pushes_stick_down_until_cursor_reaches_target_row(
     row0 = move_list(fake_images, 0, hint=False)
     row1 = move_list(fake_images, 1, hint=False)
     row2 = move_list(fake_images, 2, hint=False)
-    sw = make_lair_session([row0, row1, row1, row2])
+    sw = make_lair_session([row1, row2])
     module._move_cursor_to(sw, cast(ImageChecker, fake_images.image(row0)), 2)
     assert controller.sticks == [("LEFT", 0, -Controller.STICK_MAX, STICK_TICK)] * 2
 
@@ -879,7 +864,7 @@ def test_move_cursor_to_raises_runtime_error_after_four_pushes_without_reaching_
     """
     row0 = move_list(fake_images, 0, hint=False)
     row1 = move_list(fake_images, 1, hint=False)
-    sw = make_lair_session([row0, row1, row1, row0, row0, row1, row1, row0])
+    sw = make_lair_session([row1, row0, row1, row0])
     with pytest.raises(RuntimeError, match="招式光标移了 4 次，还是没到第 4 行"):
         module._move_cursor_to(sw, cast(ImageChecker, fake_images.image(row0)), 3)
     assert len(controller.sticks) == 4
@@ -901,13 +886,11 @@ def test_move_cursor_to_raises_timeout_error_when_cursor_never_moves(
 def test_dynamax_retries_a_when_cursor_does_not_leave_button(
     make_lair_session: SessionFactory,
     fake_images: ImageFactory,
-    monkeypatch: pytest.MonkeyPatch,
     controller: Any,
 ) -> None:
-    """往左推摇杆把光标移到极巨化按钮上，按 A 之后光标还停在按钮上（按键丢了）：等 2 秒再按一次 A，
-    光标离开按钮、招式列表换成极巨招式之后返回；摇杆推了一次，按过的键是 A、A。这条要等 2 秒以上。
+    """往左推摇杆把光标移到极巨化按钮上，按 A 之后光标还停在按钮上（按键丢了）：再按一次 A，
+    光标离开按钮、招式列表换成极巨招式之后返回；摇杆推了一次，按过的键是 A、A。
     """
-    monkeypatch.setattr(WaitConfig, "timeout", 5.0)
 
     def ratio(rect: Rect, lower: Any) -> float:
         presses = len(controller.pressed)
@@ -935,11 +918,14 @@ def test_dynamax_raises_timeout_error_when_cursor_never_reaches_button(
 def test_dynamax_raises_timeout_error_when_cursor_never_leaves_button(
     make_lair_session: SessionFactory, fake_images: ImageFactory, controller: Any
 ) -> None:
-    """按 A 之后光标一直不离开极巨化按钮：抛 TimeoutError，报错里有「光标离开极巨化按钮」，按过 A。"""
+    """按 A 之后光标一直不离开极巨化按钮：一直补按 A，最后抛 TimeoutError，报错里有「光标离开极巨化按钮」，
+    按的都是 A，不止一次。
+    """
     sw = make_lair_session([fake_images.add(ratios=marker(RECTS.dynamax_cursor))])
     with pytest.raises(TimeoutError, match="光标离开极巨化按钮"):
         module._dynamax(sw)
-    assert controller.pressed == ["A"]
+    assert len(controller.pressed) > 1
+    assert set(controller.pressed) == {"A"}
 
 
 def test_dynamax_raises_timeout_error_when_move_list_never_switches_to_max_moves(

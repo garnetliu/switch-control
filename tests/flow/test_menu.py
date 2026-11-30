@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from control_switch.flow.menu import menu_last_item, move_menu_option
-from control_switch.flow.wait import wait_for
+from control_switch.flow.screen import wait_until
 from control_switch.types import Rect
 from control_switch.vision import ImageChecker
 
@@ -196,13 +196,13 @@ def test_move_menu_option_raises_when_cursor_moves_every_time_but_never_reaches_
         move_menu_option(sw, ImageChecker(RESEARCHER), 5, nothing, "研究员的菜单", MENU_AREA)
 
 
-def test_menu_last_item_with_index_beyond_options_does_not_break_wait_for(
+def test_menu_last_item_with_index_beyond_options_does_not_break_wait_until(
     make_session: SessionFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """防的是：菜单只读出一项（还没出全、或者范围里是别的白框）时，menu_last_item(..., 1) 抛 IndexError。
 
-    join.py 在 wait_for 的条件里写 menu_last_item(screen, rects.lobby_menu, 1) == solo，
-    IndexError 会直接穿出 wait_for 让整局出错，而不是接着等菜单出全、到时间抛 TimeoutError。
+    join.py 在 wait_until 的条件里写 menu_last_item(screen, rects.lobby_menu, 1) == solo，
+    IndexError 会直接穿出 wait_until 让整局出错，而不是接着等菜单出全、到时间抛 TimeoutError。
     文档写的是「没有菜单返回空字符串」，读不到第 index 项也应该当作没有。
     """
     one_option: tuple[Rect, list[tuple[str, Rect]]] = (
@@ -212,9 +212,9 @@ def test_menu_last_item_with_index_beyond_options_does_not_break_wait_for(
     monkeypatch.setattr(ImageChecker, "find_menu", lambda self, area: one_option)
     sw = make_session([RESEARCHER])
     with pytest.raises(TimeoutError, match="大厅的菜单"):
-        wait_for(
+        wait_until(
             sw,
             lambda screen: menu_last_item(screen, MENU_AREA, 1) == "发起单人挑战！",
-            0.3,
             "大厅的菜单",
+            timeout=0.3,
         )
