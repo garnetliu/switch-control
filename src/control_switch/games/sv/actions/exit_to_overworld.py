@@ -15,7 +15,8 @@ def exit_to_overworld(sw: SvSession) -> None:
     exit_presses = 8
     while True:
         image = capture(sw, "退出到野外")
-        if verify.is_overworld(image, config):
+        # 野外弹着对话框（比如「骑着坐骑宝可梦时无法野餐！」）时小地图还在，也要按 B 关掉对话框
+        if verify.is_overworld(image, config) and not verify.has_dialog_box(image, config):
             return
         if verify.is_picnic(image, config):
             close_picnic(sw)

@@ -10,9 +10,9 @@ from control_switch.vision import ImageChecker
 from .. import verify
 from ..actions import (
     box_drop,
+    box_goto,
     box_hold,
     box_move_cursor,
-    box_turn,
     option_move,
     read_mon,
     read_name,
@@ -36,7 +36,7 @@ def release(sw: IncubatorSession) -> str:
     """
     config = sw.config
 
-    box_turn(sw, sw.boxes.egg)
+    box_goto(sw, sw.boxes.egg)
     slots = _occupied(sw)
     if not slots:
         logging.info("放蛋的盒子里没有宝可梦，换回野餐队伍去拿蛋")
@@ -65,6 +65,8 @@ def release(sw: IncubatorSession) -> str:
         wait_until(
             sw, lambda s: sv_verify.is_overworld(s, config), "重启之后回到野外", timeout=120.0
         )
+        # 存档都是在换回野餐队伍之后存的，回档后队伍是野餐队伍
+        sw.team_type = TeamType.FETCH
         return TeamType.FETCH
 
     if better is not None:
@@ -82,7 +84,7 @@ def release(sw: IncubatorSession) -> str:
             )
             _move_between_boxes(sw, sw.boxes.egg, slot, sw.boxes.keep, keep_slots.pop(0))
     # 剩下的都放生：换亲代时换下来的旧亲代就在原来那一格
-    box_turn(sw, sw.boxes.egg)
+    box_goto(sw, sw.boxes.egg)
     kept = {slot for slot, _ in keeps}
     for slot, _ in mons:
         if slot in kept:
@@ -93,8 +95,10 @@ def release(sw: IncubatorSession) -> str:
 
 
 def _finish(sw: IncubatorSession) -> str:
-    """换回野餐队伍，退回野外存档，返回去拿蛋。"""
+    """换回野餐队伍，翻到放蛋的盒子，退回野外存档，返回去拿蛋。"""
     swap_team(sw)
+    # 野餐收的蛋放进最后看的那个盒子；换队伍停在锚点盒子，不翻回去蛋会放进锚点盒子
+    box_goto(sw, sw.boxes.egg)
     actions.exit_to_overworld(sw)
     actions.save_game(sw)
     return TeamType.FETCH
@@ -123,7 +127,7 @@ def _read_box(sw: IncubatorSession, slots: list[Cursor]) -> list[tuple[Cursor, M
 def _empty_slots(sw: IncubatorSession, box: int) -> list[Cursor]:
     """编号是 box 的盒子里所有的空格，从左上角开始。"""
     config = sw.config
-    box_turn(sw, box)
+    box_goto(sw, box)
     occupied = set(_occupied(sw))
     empty: list[Cursor] = []
     for row in range(config.box_rows):
@@ -141,10 +145,10 @@ def _move_between_boxes(
     sw: IncubatorSession, source_box: int, source: Cursor, target_box: int, target: Cursor
 ) -> None:
     """把 source_box 盒子 source 那一格的宝可梦按 Y 拿起来，换到 target_box 盒子放到 target；target 有宝可梦就交换。"""
-    box_turn(sw, source_box)
+    box_goto(sw, source_box)
     box_move_cursor(sw, *source)
     box_hold(sw, "Y")
-    box_turn(sw, target_box)
+    box_goto(sw, target_box)
     box_move_cursor(sw, *target)
     box_drop(sw)
 

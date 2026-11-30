@@ -3,9 +3,9 @@ import logging
 from ..session import IncubatorSession
 from ..types import TeamType
 from .box_drop import box_drop
+from .box_goto import box_goto
 from .box_hold import box_hold
 from .box_move_cursor import box_move_cursor
-from .box_turn import box_turn
 
 
 def swap_team(sw: IncubatorSession) -> None:
@@ -17,7 +17,7 @@ def swap_team(sw: IncubatorSession) -> None:
     """
     to_hatch = sw.team_type == TeamType.FETCH
     logging.info("换成孵蛋队伍" if to_hatch else "换成野餐队伍")
-    box_turn(sw, sw.boxes.anchor)
+    box_goto(sw, sw.boxes.anchor)
     _move_pokemon(sw, ("party", 0, 0), ("slots", 0, 0))
     if to_hatch:
         _move_pokemon(sw, ("party", 1, 0), ("slots", 0, 1))

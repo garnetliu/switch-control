@@ -10,15 +10,18 @@ from control_switch.flow import capture, press_until, wait_until
 from control_switch.games.sv import actions
 from control_switch.games.sv import verify as sv_verify
 from control_switch.types import Press, Push
+from control_switch.vision import ImageChecker
 
 from .. import verify
 from ..actions import (
+    box_goto,
     box_move_column,
     box_move_cursor,
-    box_turn,
     fly_to_gate,
+    option_move,
     swap_team,
 )
+from ..config import IncubatorConfig
 from ..session import IncubatorSession
 from ..types import TeamType
 
@@ -50,7 +53,7 @@ def hatch(sw: IncubatorSession) -> str:
     if sw.team_type == TeamType.FETCH:
         swap_team(sw)
 
-    box_turn(sw, sw.boxes.egg)
+    box_goto(sw, sw.boxes.egg)
     # 光标移到盒子名上，不挡住格子，一张图看出哪些格子是蛋
     box_move_cursor(sw, "other", 0, 0)
     image = capture(sw, "放蛋的盒子里的蛋")
@@ -82,6 +85,10 @@ def hatch(sw: IncubatorSession) -> str:
         sw.hatch_column = col
         sw.eggs_in_party = count
         _hatch_column(sw, col == columns[-1][0])
+    if sw.eggs != 0:
+        logging.warning(f"都孵完了，但记的蛋数还剩 {sw.eggs} 个，改成 0（收蛋时按的 A 可能有没收下的）")
+    # 盒子里的蛋都孵完了：收蛋时数的是按了几次 A，有按了没收下的就会多记，不清零下一轮会少拿
+    sw.eggs = 0
     logging.info("都孵完了，去放生")
     return "release"
 
@@ -119,31 +126,63 @@ def _hatch_party(sw: IncubatorSession, eggs: int, last: bool) -> None:
         sw.click("PLUS", 0.8)
     sw.eggs_in_party = 0
     actions.open_box(sw)
-    box_turn(sw, sw.boxes.egg)
+    box_goto(sw, sw.boxes.egg)
 
 
 def _do_egg_cycle_motion(sw: IncubatorSession) -> None:
     """骑着坐骑转圈：左摇杆往前推满、右摇杆往右推满、按住左摇杆，直到出现孵化的对话。
 
-    每隔 0.5 秒看一次，等了 600 秒还没孵出来抛 TimeoutError。不管怎样最后都把摇杆和按键松开。
+    转圈时撞上野生宝可梦进了战斗，就松开摇杆逃走，回到野外接着转。
+    每隔 0.5 秒看一次，一次转了 600 秒还没孵出来抛 TimeoutError。不管怎样最后都把摇杆和按键松开。
     """
     config = sw.config
     full = sw.controller.STICK_MAX
-    sw.press_stick("LEFT", 0, full)
-    sw.press_stick("RIGHT", full, 0)
-    sw.press("LSTICK")
-    try:
-        wait_until(
-            sw,
-            lambda s: sv_verify.is_dialog(s, config),
-            "孵化的对话",
-            interval=0.5,
-            timeout=600.0,
+    while True:
+        sw.press_stick("LEFT", 0, full)
+        sw.press_stick("RIGHT", full, 0)
+        sw.press("LSTICK")
+        try:
+            image = wait_until(
+                sw,
+                lambda s: sv_verify.is_dialog(s, config) or sv_verify.is_battle_menu(s, config),
+                "孵化的对话",
+                interval=0.5,
+                timeout=600.0,
+            )
+        finally:
+            sw.release("LSTICK")
+            sw.release_stick("RIGHT")
+            sw.release_stick("LEFT")
+        if not sv_verify.is_battle_menu(image, config):
+            return
+        _run_from_battle(sw)
+
+
+def _run_from_battle(sw: IncubatorSession) -> None:
+    """野生宝可梦的战斗里选「逃走」（第 3 行），一直按 A 过对话，直到回到野外。"""
+    config = sw.config
+    logging.info("转圈时遇到野生宝可梦，逃走")
+    option_move(sw, lambda s: _battle_row(s, config), 4, 3, "战斗菜单选中的一项")
+    press_until(
+        sw,
+        lambda: sw.click("A", 0),
+        lambda s: sv_verify.is_overworld(s, config) and not sv_verify.has_dialog_box(s, config),
+        "逃走后回到野外",
+        interval=1,
+    )
+
+
+def _battle_row(image: ImageChecker, config: IncubatorConfig) -> int | None:
+    """战斗菜单（战斗、宝可梦、包包、逃走）选中的是第几行：看哪一行左边有渐变箭头，认不出返回 None。"""
+    # 第 0 行箭头的位置，每往下一行加 0.0815
+    rows = [
+        row
+        for row in range(4)
+        if sv_verify.gradient_arrow(
+            image, ((0.755, 0.645 + 0.0815 * row), (0.795, 0.715 + 0.0815 * row)), config
         )
-    finally:
-        sw.release("LSTICK")
-        sw.release_stick("RIGHT")
-        sw.release_stick("LEFT")
+    ]
+    return rows[0] if len(rows) == 1 else None
 
 
 def _handle_egg_hatching(sw: IncubatorSession) -> None:

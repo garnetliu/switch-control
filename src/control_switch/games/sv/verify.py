@@ -36,6 +36,11 @@ def is_dialog(image: ImageChecker, config: SvConfig) -> bool:
     return image.color_ratio(((0.705, 0.845), (0.745, 0.900)), (0, 0, 200), (180, 60, 255)) > 0.03
 
 
+def is_battle_menu(image: ImageChecker, config: SvConfig) -> bool:
+    """野生宝可梦战斗的指令菜单（战斗、宝可梦、包包、逃走）：右下角最后一行是「逃走」。"""
+    return "逃走" in image.read_text(((0.81, 0.89), (0.89, 0.96)))
+
+
 def gradient_arrow(image: ImageChecker, area: Rect, config: SvConfig) -> bool:
     """区域里有选中用的渐变箭头：黄绿色和青色的像素都够多。"""
     (left, top), (right, bottom) = area
