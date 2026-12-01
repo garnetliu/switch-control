@@ -86,7 +86,9 @@ def hatch(sw: IncubatorSession) -> str:
         sw.eggs_in_party = count
         _hatch_column(sw, col == columns[-1][0])
     if sw.eggs != 0:
-        logging.warning(f"都孵完了，但记的蛋数还剩 {sw.eggs} 个，改成 0（收蛋时按的 A 可能有没收下的）")
+        logging.warning(
+            f"都孵完了，但记的蛋数还剩 {sw.eggs} 个，改成 0（收蛋时按的 A 可能有没收下的）"
+        )
     # 盒子里的蛋都孵完了：收蛋时数的是按了几次 A，有按了没收下的就会多记，不清零下一轮会少拿
     sw.eggs = 0
     logging.info("都孵完了，去放生")
