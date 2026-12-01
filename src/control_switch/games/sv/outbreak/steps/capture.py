@@ -29,7 +29,7 @@ def capture(sw: OutbreakSession) -> str:
 
     闪光已经在存档里：重启游戏它还在原来的坐标上。所以不从远处走过去，重启时在标题画面把人的坐标改到它旁边，
     进游戏后朝它走几步碰到它进战斗。战斗里按 X 选球丢出去，一直按 B 过完对话回到野外，
-    把球改成 config.keep_ball，存档，推送。
+    存档，把球改成 config.keep_ball 再存一次档，推送。
     """
     config = sw.config
     target = sw.target
@@ -50,6 +50,7 @@ def capture(sw: OutbreakSession) -> str:
         "进游戏之后回到野外",
         timeout=config.enter_timeout,
     )
+    before = _party_count(sw)
     _walk_into(sw, x, z)
     _throw_ball(sw)
     # 抓到之后的对话、图鉴登记都能按 B 过；隔 0.8 秒按一下
@@ -61,11 +62,14 @@ def capture(sw: OutbreakSession) -> str:
         interval=0.8,
         timeout=config.caught_timeout,
     )
-    # 刚认出野外画面时人还动不了
-    time.sleep(config.enter_wait)
-    sw.blocks.locate()
-    caught = _change_ball(sw) if config.keep_ball else "没有改球"
+    # 先存档：刚抓的那只要存一次档才出现在内存里队伍的数据里（真机上不存档等了 2 分钟都读不到）
     save_game(sw)
+    caught = "没有改球"
+    if config.keep_ball:
+        sw.blocks.locate()
+        caught = _change_ball(sw, before)
+        # 改的是内存，再存一次才进存档
+        save_game(sw)
     logging.info(f"抓到了，已经存档：{caught}")
     sw.notifier.send_everyone(f"闪光{target['name']}抓到了，已经存档。{caught}")
     return "done"
@@ -139,18 +143,31 @@ def _throw_ball(sw: OutbreakSession) -> None:
     raise RuntimeError(f"球的列表里看了 {limit} 个也没有{config.throw_ball}")
 
 
-def _change_ball(sw: OutbreakSession) -> str:
-    """把队伍里最后一只（刚抓到的）的球改成 config.keep_ball，返回一句说明。队伍满了抓到的进了盒子，不改。"""
+def _party_slot(sw: OutbreakSession, slot: int) -> tuple[int, ...]:
+    """队伍第 slot 格（从 0 数）宝可梦数据的指针链。"""
+    base = sw.config.party_pointer
+    return (*base[:2], base[2] + 8 * slot, *base[3:])
+
+
+def _party_count(sw: OutbreakSession) -> int:
+    """队伍里现在有几只。"""
+    return sum(
+        sw.blocks.party_name(_party_slot(sw, slot)) is not None
+        for slot in range(sw.config.party_size)
+    )
+
+
+def _change_ball(sw: OutbreakSession, before: int) -> str:
+    """把刚抓到的那只的球改成 config.keep_ball，返回一句说明。before 是进战斗之前队伍里有几只。
+
+    刚抓到的在队伍第 before 格（从 0 数），要先存过档才读得到；这一格是空的抛 RuntimeError。
+    进战斗前队伍就是满的，抓到的进了盒子，不改。
+    """
     config = sw.config
-    base = config.party_pointer
-    for slot in reversed(range(config.party_size)):
-        pointer = (*base[:2], base[2] + 8 * slot, *base[3:])
-        changed = sw.blocks.set_party_ball(pointer, config.keep_ball)
-        if changed is None:
-            continue
-        if slot == config.party_size - 1:
-            # 队伍本来就是满的，最后一格不是刚抓的：把它的球改回去
-            sw.blocks.set_party_ball(pointer, changed[1])
-            return "队伍是满的，抓到的进了盒子，球没有改"
-        return f"队伍第 {slot + 1} 只{changed[0]}的球从{changed[1]}改成{config.keep_ball}"
-    return "队伍里没有宝可梦，球没有改"
+    if before >= config.party_size:
+        return "队伍是满的，抓到的进了盒子，球没有改"
+    pointer = _party_slot(sw, before)
+    changed = sw.blocks.set_party_ball(pointer, config.keep_ball)
+    if changed is None:
+        raise RuntimeError(f"存档之后队伍第 {before + 1} 格还是空的，可能没抓到")
+    return f"队伍第 {before + 1} 只{changed[0]}的球从{changed[1]}改成{config.keep_ball}"
