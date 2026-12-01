@@ -258,6 +258,10 @@ var buffer = new byte[pk.Data.Length];
 pk.WriteEncryptedDataParty(buffer);
 return new { name = strings.specieslist[pk.Species], ball = before, data = Convert.ToHexString(buffer) };
 """
+_PARTY_NAME_SCRIPT = """
+var pk = new PK9(Convert.FromHexString(Input.GetProperty("data").GetString()!));
+return pk.Species == 0 ? null : GameInfo.GetStrings("zh-Hans").specieslist[pk.Species];
+"""
 
 
 class SaveBlocks:
@@ -363,6 +367,12 @@ class SaveBlocks:
         address = self._memory.pointer_all(list(pointer))
         x, y, z = struct.unpack("<3f", self._memory.peek_absolute(address, 12))
         return x, y, z
+
+    def party_name(self, pointer: tuple[int, ...]) -> str | None:
+        """pointer 这条指针链指着的那只队伍里的宝可梦的种类名，这一格是空的返回 None。"""
+        address = self._memory.pointer_all(list(pointer))
+        raw = self._memory.peek_absolute(address, PARTY_SIZE)
+        return self._pkhex.execute(_PARTY_NAME_SCRIPT, {"data": raw.hex()})
 
     def set_party_ball(self, pointer: tuple[int, ...], ball: str) -> tuple[str, str] | None:
         """把 pointer 这条指针链指着的那只队伍里的宝可梦的球改成 ball（简体中文名）。
