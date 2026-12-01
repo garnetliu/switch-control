@@ -31,7 +31,7 @@ def initialize(sw: IncubatorSession) -> str:
     return sw.team_type
 
 
-def _box_read_team(sw: IncubatorSession) -> tuple[TeamType, Boxes, tuple[int, int]]:
+def _box_read_team(sw: IncubatorSession) -> tuple[TeamType, Boxes, tuple[int, int, int]]:
     """看队伍是什么队伍，找到锚点盒子（放亲代和带队宝可梦的盒子），返回（队伍，三个盒子的编号，亲代和 iv_target 一样的项数）。
 
     三个盒子是锚点、后面一个放蛋、再后面一个放留下来的。
