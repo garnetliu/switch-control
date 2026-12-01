@@ -1,6 +1,7 @@
 """放生：孵完一盒之后，查闪光、换亲代、放生、换回野餐队伍、存档。"""
 
 import logging
+import time
 from functools import cache
 from importlib.resources import files
 
@@ -49,7 +50,8 @@ def release(sw: IncubatorSession) -> str:
     mons = _read_box(sw, slots)
 
     better = None
-    if sum(sw.parent_matched) < 6:
+    # 个体六项和性格全对上了就不再换亲代
+    if sum(sw.parent_matched) < len(config.iv_target) + 1:
         candidates = [
             (slot, mon) for slot, mon in mons if mon.matched > sw.parent_matched and not mon.shiny
         ]
@@ -74,9 +76,9 @@ def release(sw: IncubatorSession) -> str:
 
     if better is not None:
         logging.info(
-            f"换亲代：{better[1].name}，和目标一样的（不是最棒的，最棒的）{better[1].matched}"
+            f"换亲代：{better[1].name}，和目标一样的（不是最棒的，性格，最棒的）{better[1].matched}"
         )
-        _swap_parent(sw, better[0])
+        _swap_parent(sw, better[0], better[1])
         sw.parent_matched = better[1].matched
     # 有要留的才去留东西的盒子找空格
     if keeps:
@@ -123,8 +125,22 @@ def _read_box(sw: IncubatorSession, slots: list[Cursor]) -> list[tuple[Cursor, M
         box_move_cursor(sw, *slot)
         mon = read_mon(sw)
         logging.info(f"第 {slot[1]} 行第 {slot[2]} 列：{mon}")
+        if mon.shiny:
+            _notify_shiny(sw, mon)
         mons.append((slot, mon))
     return mons
+
+
+def _notify_shiny(sw: IncubatorSession, mon: Mon) -> None:
+    """光标在刚读出来的闪光上时截一张图，连同种类、性格、个体对上几项推送出去。"""
+    sw.config.shiny_dir.mkdir(parents=True, exist_ok=True)
+    path = sw.config.shiny_dir / f"shiny-{time.strftime('%Y%m%d-%H%M%S')}-sv-incubator.jpg"
+    capture(sw, "闪光").save(str(path))
+    sw.notifier.send_everyone(
+        f"孵蛋孵出闪光{mon.name}（{mon.nature}，和目标一样的 {mon.matched}），"
+        f"会放到盒子 {sw.boxes.keep}",
+        [path],
+    )
 
 
 def _empty_slots(sw: IncubatorSession, box: int) -> list[Cursor]:
@@ -156,11 +172,13 @@ def _move_between_boxes(
     box_drop(sw)
 
 
-def _swap_parent(sw: IncubatorSession, slot: Cursor) -> None:
-    """换亲代：锚点盒子第 0 行第 1 列的旧亲代用操作菜单的「移动」拿起来，放到放蛋的盒子 slot 那一格，和新亲代交换。
+def _swap_parent(sw: IncubatorSession, slot: Cursor, new: Mon) -> None:
+    """换亲代：锚点盒子第 0 行第 1 列的旧亲代用操作菜单的「移动」拿起来，放到放蛋的盒子 slot 那一格，和新亲代 new 交换。
 
-    旧亲代带着持有物时，交换完把持有物移给新亲代：带着持有物的操作菜单多一行「收回持有物」，
-    「放生」不在第 4 行，不移走后面放生旧亲代会选错，持有物也会跟着放生掉。
+    换完旧亲代身上不能留持有物：带着持有物的操作菜单多一行「收回持有物」，「放生」不在第 4 行，后面放生会选错。
+    - 新亲代是第一只性格和 nature_target 一样的：旧亲代的持有物收回包包，新亲代带上不变之石，
+      之后孵出来的性格都和它一样。
+    - 其余情况：旧亲代的持有物移给新亲代。
     """
     config = sw.config
     box_goto(sw, sw.boxes.anchor)
@@ -175,9 +193,101 @@ def _swap_parent(sw: IncubatorSession, slot: Cursor) -> None:
     box_move_cursor(sw, *slot)
     box_drop(sw)
     # 交换完光标还在这一格，上面是旧亲代
-    if has_item:
+    if new.matched[1] and not sw.parent_matched[1]:
+        if has_item:
+            logging.info("旧亲代的持有物收回包包")
+            _take_item(sw)
+        logging.info(f"新亲代的性格是{new.nature}，带上不变之石")
+        box_goto(sw, sw.boxes.anchor)
+        box_move_cursor(sw, "slots", 0, 1)
+        _give_item(sw, "不变之石")
+        _switch_tab(sw, 0, "整理")
+    elif has_item:
         logging.info("旧亲代带着持有物，移给新亲代")
         _move_item(sw, sw.boxes.anchor, ("slots", 0, 1))
+
+
+def _take_item(sw: IncubatorSession) -> None:
+    """把光标所在宝可梦的持有物收回包包，做完停在「持有物」模式。
+
+    「持有物」模式按 A 出菜单（移动、更换、收回、取消），选第 2 行「收回」，直接收回，没有对话。
+    """
+    config = sw.config
+    _switch_tab(sw, 1, "持有物")
+    press_until(
+        sw,
+        lambda: sw.click("A", 0),
+        lambda s: sv_verify.has_dialog_box(s, config),
+        "持有物的菜单",
+        1,
+    )
+    # 光标默认在第 0 行「移动」，往下两行是「收回」
+    sw.click("DDOWN", 0.3)
+    sw.click("DDOWN", 0.3)
+    sw.click("A", 0)
+    wait_until(sw, lambda s: not sv_verify.has_dialog_box(s, config), "收回持有物")
+
+
+def _give_item(sw: IncubatorSession, item: str) -> None:
+    """让光标所在的、没带持有物的宝可梦带上包包里的 item，做完停在「持有物」模式。
+
+    「持有物」模式按 A 出菜单（携带、取消），选「携带」进包包。包包每次都从第一个口袋「回复」打开，
+    按右换到「道具」口袋，往下一个个看右边的道具名找到 item，按 A 出小菜单（携带、取消），再按 A，
+    出「让宝可梦携带了……」的对话，按 A 关掉，按 B 回到盒子。
+    """
+    config = sw.config
+    # 包包画面：左上角的口袋名，右边选中的道具名，底下的对话
+    title = ((0.035, 0.085), (0.16, 0.14))
+    name = ((0.585, 0.495), (0.80, 0.55))
+    dialog = ((0.25, 0.74), (0.75, 0.84))
+    # 一个口袋里最多看多少个道具
+    limit = 400
+    _switch_tab(sw, 1, "持有物")
+    press_until(
+        sw,
+        lambda: sw.click("A", 0),
+        lambda s: sv_verify.has_dialog_box(s, config),
+        "持有物的菜单",
+        1,
+    )
+    # 光标默认在第 0 行「携带」
+    sw.click("A", 0)
+    wait_until(sw, lambda s: bool(s.read_text(title)), "包包")
+    press_until(
+        sw,
+        lambda: sw.click("DRIGHT", 0),
+        lambda s: s.read_text(title) == "道具",
+        "包包的「道具」口袋",
+        interval=1.0,
+    )
+    first = read_stable(sw, lambda s: s.read_text(name) or None, "包包里选中的道具")
+    current = first
+    for _ in range(limit):
+        if item in current:
+            break
+        sw.click("DDOWN", 0.2)
+        current = read_stable(sw, lambda s: s.read_text(name) or None, "包包里选中的道具")
+        if current == first:
+            raise RuntimeError(f"包包的「道具」口袋里没有{item}")
+    else:
+        raise RuntimeError(f"包包的「道具」口袋里看了 {limit} 个也没找到{item}")
+    # 第一下 A 出小菜单，第二下 A 选「携带」
+    press_until(
+        sw,
+        lambda: sw.click("A", 0),
+        lambda s: "携带了" in s.read_text(dialog),
+        f"带上{item}",
+        interval=1.0,
+    )
+    sw.click("A", 0)
+    wait_until(sw, lambda s: "携带了" not in s.read_text(dialog), "关掉携带了的对话")
+    press_until(
+        sw,
+        lambda: sw.click("B", 0),
+        lambda s: verify.box_tab(s) == 1,
+        "从包包回到盒子",
+        interval=2.0,
+    )
 
 
 def _move_item(sw: IncubatorSession, box: int, slot: Cursor) -> None:
