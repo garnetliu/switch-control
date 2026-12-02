@@ -10,14 +10,17 @@ import pytest
 
 from control_switch.games.sv import verify
 from control_switch.games.sv.config import SvConfig
+from control_switch.games.sv.types import MenuCursor
 from control_switch.types import Rect
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 IMAGE_DIR = Path(__file__).resolve().parents[2] / "images" / "sv" / "egg"
+MENU_DIR = Path(__file__).resolve().parents[2] / "images" / "sv" / "menu"
 CONFIG = SvConfig()
 # 选择框的箭头所在的范围，和 verify.is_prompt 里写的一样
 PROMPT_AREA: Rect = ((0.7156, 0.5435), (0.762, 0.7194))
 _cache: dict[str, ImageChecker] = {}
+_menu_cache: dict[str, ImageChecker] = {}
 
 
 def load(name: str) -> ImageChecker:
@@ -25,6 +28,13 @@ def load(name: str) -> ImageChecker:
     if name not in _cache:
         _cache[name] = ImageChecker((IMAGE_DIR / name).read_bytes())
     return _cache[name]
+
+
+def load_menu(name: str) -> ImageChecker:
+    """读 tests/images/sv/menu/ 里的真机截图，同一张图只解码一次。"""
+    if name not in _menu_cache:
+        _menu_cache[name] = ImageChecker((MENU_DIR / name).read_bytes())
+    return _menu_cache[name]
 
 
 Predicate = Callable[[ImageChecker], bool]
@@ -161,3 +171,72 @@ def test_gradient_arrow_true_on_choice_box_area() -> None:
 def test_gradient_arrow_false_on_dialog_without_choice_box() -> None:
     """gradient_arrow：只有普通对话、没有选择框的画面，选择框的区域里没有箭头，是 False。"""
     assert verify.gradient_arrow(load("篮子-还有蛋.jpg"), PROMPT_AREA, CONFIG) is False
+
+
+# 主菜单里光标在每个位置时的真机截图（living 上把光标一格一格移过去截的）
+MAIN_MENU_IMAGES = [
+    ("主菜单-队伍0.jpg", MenuCursor("party", 0)),
+    ("主菜单-队伍1.jpg", MenuCursor("party", 1)),
+    ("主菜单-队伍2.jpg", MenuCursor("party", 2)),
+    ("主菜单-坐骑.jpg", MenuCursor("ride", 0)),
+    ("主菜单-右0-1.jpg", MenuCursor("row", 0)),
+    ("主菜单-右0-2.jpg", MenuCursor("row", 0)),
+    ("主菜单-右1.jpg", MenuCursor("row", 1)),
+    ("主菜单-右2.jpg", MenuCursor("row", 2)),
+    ("主菜单-右3.jpg", MenuCursor("row", 3)),
+    ("主菜单-右4.jpg", MenuCursor("row", 4)),
+    ("主菜单-右5.jpg", MenuCursor("row", 5)),
+    ("主菜单-付费新增内容-1.jpg", MenuCursor("paid", 0)),
+    ("主菜单-付费新增内容-2.jpg", MenuCursor("paid", 0)),
+]
+# 不是主菜单、但光标那种黄色在主菜单某一项的位置上占了 0.4 以上的画面（孵蛋脚本里真的出现过）：
+# 盒子里放生确认的光标在「是」上（黄色落在右边第 5 行）、盒子里光标在左边队伍栏（落在队伍第 1、2 格）、
+# 做三明治选签子（落在队伍第 1 格）
+NOT_MAIN_MENU_IMAGES = [
+    "盒子-放生确认-光标在是-1.jpg",
+    "盒子-放生确认-光标在是-2.jpg",
+    "盒子-放生确认-光标在是-3.jpg",
+    "盒子-光标在队伍第1格.jpg",
+    "盒子-光标在队伍第2格-1.jpg",
+    "盒子-光标在队伍第2格-2.jpg",
+    "三明治-选签子.jpg",
+]
+
+
+@pytest.mark.parametrize(("name", "expected"), MAIN_MENU_IMAGES)
+def test_menu_cursor_reads_the_position_of_the_cursor_on_main_menu(
+    name: str, expected: MenuCursor
+) -> None:
+    """menu_cursor：主菜单的真机截图（队伍 0~2、坐骑、右边 0~5 行、付费新增内容）都读出光标所在的位置。"""
+    assert verify.menu_cursor(load_menu(name), CONFIG) == expected
+
+
+@pytest.mark.parametrize(("name", "expected"), MAIN_MENU_IMAGES)
+def test_is_main_menu_true_on_every_main_menu_position(name: str, expected: MenuCursor) -> None:
+    """is_main_menu：光标在主菜单的哪一项上都是 True。"""
+    assert verify.is_main_menu(load_menu(name), CONFIG) is True
+
+
+@pytest.mark.parametrize("name", NOT_MAIN_MENU_IMAGES)
+def test_menu_cursor_is_none_on_screens_that_only_look_like_the_menu(name: str) -> None:
+    """menu_cursor：盒子里放生确认（光标在「是」上）、盒子里光标在队伍栏、选三明治签子这些画面不是主菜单，
+    返回 None。
+    """
+    assert verify.menu_cursor(load_menu(name), CONFIG) is None
+
+
+@pytest.mark.parametrize("name", NOT_MAIN_MENU_IMAGES)
+def test_is_main_menu_false_on_screens_that_only_look_like_the_menu(name: str) -> None:
+    """is_main_menu：同上，这些画面不是主菜单，返回 False（open_box 靠它判断「进盒子了没有」）。"""
+    assert verify.is_main_menu(load_menu(name), CONFIG) is False
+
+
+def test_menu_cursor_is_none_right_after_releasing_a_pokemon() -> None:
+    """menu_cursor：放生完的对话画面（黄色占比差一点没到）是 None，现在就判对。"""
+    assert verify.menu_cursor(load_menu("盒子-放生确认-放生之后.jpg"), CONFIG) is None
+
+
+@pytest.mark.parametrize("name", ["野外.jpg", "野餐.jpg", "盒子-打开.jpg", "食谱-17.jpg"])
+def test_menu_cursor_is_none_on_non_menu_screens(name: str) -> None:
+    """menu_cursor：野外、野餐、盒子、食谱画面返回 None。"""
+    assert verify.menu_cursor(load(name), CONFIG) is None

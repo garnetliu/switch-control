@@ -2,7 +2,7 @@
 
 import time
 
-from control_switch.flow import capture, press_until
+from control_switch.actions import capture, press_until
 from control_switch.games.sv import verify
 from control_switch.games.sv.session import SvSession
 

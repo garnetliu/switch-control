@@ -1,6 +1,6 @@
 """按 B 退出盒子或菜单，直到回到野外；在野餐里就先收起野餐。"""
 
-from control_switch.flow import capture
+from control_switch.actions import capture
 from control_switch.games.sv import verify
 from control_switch.games.sv.session import SvSession
 

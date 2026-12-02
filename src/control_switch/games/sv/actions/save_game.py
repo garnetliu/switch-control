@@ -3,7 +3,7 @@
 import logging
 import time
 
-from control_switch.flow import capture
+from control_switch.actions import capture
 from control_switch.games.sv import verify
 from control_switch.games.sv.session import SvSession
 
@@ -16,7 +16,7 @@ def save_game(sw: SvSession) -> None:
     config = sw.config
     logging.info("存档")
     # 整个存档最多几秒；每次按键之后等几秒；按了「是」之后，存完的对话几秒没出来就当没存上，重来
-    timeout = 300.0
+    timeout = 30.0
     press_wait = 0.84
     confirm_timeout = 10.0
     deadline = time.monotonic() + timeout
