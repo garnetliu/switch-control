@@ -14,7 +14,7 @@ from dataclasses import replace
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.game_data import GameData
 from control_switch.games.swsh.scoring import Field, damage
-from control_switch.vision.text import levenshtein
+from control_switch.verify.text import levenshtein
 
 d = GameData(GameConfig())
 F = Field()

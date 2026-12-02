@@ -2,7 +2,7 @@
 
 run 按名字找到脚本，在这台机器上创建连接，一步一步跑。
 restart 重启这台机器上的游戏，回到游戏里可以操作为止，极巨大冒险途中重启下次要付极矿石罚款。
-find 按这台机器的 mac 在局域网里找 ip，写回 runs/switches.toml。
+find 按这台机器的 mac 在局域网里找 ip，写回 src/control_switch/switches.toml。
 """
 
 import logging
@@ -11,6 +11,8 @@ import sys
 from collections.abc import Callable
 from typing import TypeVar
 
+from control_switch.actions import restart, save_frames
+from control_switch.actions.check import check_controller_reaches_screen
 from control_switch.config import BaseConfig
 from control_switch.device import (
     DeviceCheckError,
@@ -19,8 +21,6 @@ from control_switch.device import (
     check_requires,
     create_devices,
 )
-from control_switch.flow import restart, save_frames
-from control_switch.flow.check import check_controller_reaches_screen
 from control_switch.games.registry import load_script
 from control_switch.log import init_console, init_log
 from control_switch.session import Session
@@ -36,7 +36,7 @@ T = TypeVar("T")
 
 
 def _load_settings(load: Callable[[], T]) -> T:
-    """读 runs/switches.toml，写错时打印报错退出。"""
+    """读 src/control_switch/switches.toml，写错时打印报错退出。"""
     try:
         return load()
     except SettingsError as error:
@@ -103,7 +103,7 @@ def restart_game(switch: str) -> None:
 
 
 def find(switch: str) -> None:
-    """按这台机器的 mac 在局域网里找 ip，写回 runs/switches.toml 这台的 ip。
+    """按这台机器的 mac 在局域网里找 ip，写回 src/control_switch/switches.toml 这台的 ip。
 
     macOS 上只有系统自带的 /usr/bin/python3 读得到 ARP 表，扫网络交给 scripts/find_switch.py，
     它找到后把 ip 打印到标准输出。
@@ -117,7 +117,7 @@ def find(switch: str) -> None:
         sys.exit(result.returncode)
     ip = result.stdout.strip()
     set_switch_ip(switch, ip)
-    print(f"已写入 runs/switches.toml 的 [switch.{switch}]：ip = {ip}")
+    print(f"已写入 src/control_switch/switches.toml 的 [switch.{switch}]：ip = {ip}")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -128,7 +128,7 @@ def main(argv: list[str] | None = None) -> None:
         print(
             "用法：control-switch run 游戏/脚本 机器 | restart 机器 | find 机器\n"
             "例如 control-switch run sv/incubator lite、control-switch restart living，"
-            "机器是 runs/switches.toml 里 [switch.名字] 的名字"
+            "机器是 src/control_switch/switches.toml 里 [switch.名字] 的名字"
         )
         raise SystemExit(2)
     commands[args[0]](*args[1:])

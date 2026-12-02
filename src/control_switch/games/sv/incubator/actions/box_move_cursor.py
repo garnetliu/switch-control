@@ -1,4 +1,4 @@
-from control_switch.flow import press_until, read_stable
+from control_switch.actions import press_until, read_stable
 
 from .. import verify
 from ..session import IncubatorSession

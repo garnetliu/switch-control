@@ -22,7 +22,7 @@ from control_switch.device import Controller
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.types import Rect
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.steps.battle")
 battle = module.battle

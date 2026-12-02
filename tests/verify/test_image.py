@@ -1,4 +1,4 @@
-"""control_switch.vision.ImageChecker：截图检查。
+"""control_switch.verify.ImageChecker：截图检查。
 
 期望值取自搬迁前 libs.check_image 的运行结果。真机截图放在 tests/images/，其余用生成的图。
 """
@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from control_switch.types import Hsv, Rect
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 IMAGES = Path(__file__).resolve().parents[1] / "images"
 ROUTE = IMAGES / "路线上的界面-要走哪条路.jpg"

@@ -1,6 +1,6 @@
 import numpy as np
 
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 
 def panel_shiny(image: ImageChecker) -> bool:

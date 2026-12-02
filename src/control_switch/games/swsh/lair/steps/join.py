@@ -3,7 +3,7 @@ import time
 import unicodedata
 from typing import cast
 
-from control_switch.flow import (
+from control_switch.actions import (
     capture,
     menu_last_item,
     menu_options,
@@ -17,7 +17,7 @@ from control_switch.games.swsh.lair.map import MapNode, Maps, MapType
 from control_switch.games.swsh.lair.map_type_reader import MapTypeReader
 from control_switch.games.swsh.lair.plan import Plan, positions
 from control_switch.games.swsh.lair.session import LairSession
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 
 def join(sw: LairSession) -> str:
@@ -85,6 +85,7 @@ def _select_target(sw: LairSession):
                 == "不指定"
             ),
             "传说菜单",
+            0.5
         )
         wanted = "不指定" if boss is None else bosses[boss].name()
         if boss != sw.config.boss:

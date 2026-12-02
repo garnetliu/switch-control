@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from control_switch.session import Frame, Session
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 T = TypeVar("T")
 

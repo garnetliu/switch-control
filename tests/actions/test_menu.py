@@ -1,4 +1,4 @@
-"""control_switch.flow.menu：认出菜单选项、把光标移到目标。
+"""control_switch.actions.menu：认出菜单选项、把光标移到目标。
 
 期望值取自搬迁前 menu_last_item、move_menu_option 在真机截图上的运行结果。
 研究员那张图 OCR 读出两项 ['>是', '定否']（和画面上的字不一样），光标在第 0 项。
@@ -10,10 +10,10 @@ from typing import Any
 
 import pytest
 
-from control_switch.flow.menu import menu_last_item, move_menu_option
-from control_switch.flow.screen import wait_until
+from control_switch.actions.menu import menu_last_item, move_menu_option
+from control_switch.actions.screen import wait_until
 from control_switch.types import Rect
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 IMAGES = Path(__file__).resolve().parents[1] / "images"
 RESEARCHER = (IMAGES / "研究员问换不换.jpg").read_bytes()

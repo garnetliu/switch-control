@@ -210,7 +210,7 @@ def open_serial_pad(settings: Settings) -> SerialPad:
     """打开串口，握手，停掉单片机里存的脚本。"""
     if settings.serial_port is None:
         raise ValueError(
-            f"runs/switches.toml 的 [switch.{settings.switch}] 的 controller 是 serial，要写 serial_port"
+            f"src/control_switch/switches.toml 的 [switch.{settings.switch}] 的 controller 是 serial，要写 serial_port"
         )
     try:
         port = serial.Serial(settings.serial_port, settings.serial_baud, timeout=0.5)

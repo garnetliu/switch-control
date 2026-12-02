@@ -1,7 +1,7 @@
 import logging
 import time
 
-from control_switch.flow import press_until, wait_until
+from control_switch.actions import press_until, wait_until
 from control_switch.games.sv import verify as sv_verify
 
 from ..session import IncubatorSession

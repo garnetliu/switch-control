@@ -4,9 +4,9 @@ import time
 from collections.abc import Sequence
 from typing import NamedTuple
 
+from control_switch.clients import Notifier
 from control_switch.config import BaseConfig
 from control_switch.device import Controller, Devices, Memory, Screen
-from control_switch.notifier import Notifier
 from control_switch.settings import Settings
 from control_switch.types import Picture, Press, Push, Rect
 
@@ -35,7 +35,7 @@ class Session:
         devices: Devices,
     ):
         self.config = config
-        # 这台机器在 runs/switches.toml 里的名字，日志目录和通知里用来区分是哪台
+        # 这台机器在 src/control_switch/switches.toml 里的名字，日志目录和通知里用来区分是哪台
         self.switch = settings.switch
         # 现在是哪一步，入口的循环每一步之前写进来
         self.step = ""
@@ -52,7 +52,7 @@ class Session:
         """读写内存的设备。这个脚本没有配置时抛 RuntimeError。"""
         if self._memory is None:
             raise RuntimeError(
-                "这个脚本要读写内存，runs/switches.toml 里这台机器的 memory 不能是 none"
+                "这个脚本要读写内存，src/control_switch/switches.toml 里这台机器的 memory 不能是 none"
             )
         return self._memory
 

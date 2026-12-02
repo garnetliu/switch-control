@@ -3,9 +3,9 @@
 import logging
 import time
 
-from control_switch.flow.screen import capture, press_until, wait_until
+from control_switch.actions.screen import capture, press_until, wait_until
 from control_switch.session import Session
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 
 def restart(sw: Session) -> None:

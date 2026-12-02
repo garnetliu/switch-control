@@ -6,11 +6,11 @@
 
 import logging
 
-from control_switch.flow import capture, press_until, wait_until
+from control_switch.actions import capture, press_until, wait_until
 from control_switch.games.sv import actions
 from control_switch.games.sv import verify as sv_verify
 from control_switch.types import Press, Push
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 from .. import verify
 from ..actions import (

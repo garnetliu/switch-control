@@ -8,10 +8,10 @@ from importlib.resources import files
 import cv2
 import numpy as np
 
-from control_switch.flow import capture, press_until, read_stable, restart, wait_until
+from control_switch.actions import capture, press_until, read_stable, restart, wait_until
 from control_switch.games.sv import actions
 from control_switch.games.sv import verify as sv_verify
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 from .. import verify
 from ..actions import (

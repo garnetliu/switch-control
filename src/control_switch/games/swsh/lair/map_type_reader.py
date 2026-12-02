@@ -3,7 +3,7 @@
 import cv2
 
 from control_switch.types import Rect
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 from .session import LairSession
 

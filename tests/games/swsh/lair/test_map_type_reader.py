@@ -19,7 +19,7 @@ from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.game_data import GameData
 from control_switch.games.swsh.lair.map import MapNode, Maps
 from control_switch.games.swsh.lair.map_type_reader import MapTypeReader
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 IMAGES = Path(__file__).resolve().parents[3] / "images"
 

@@ -3,11 +3,11 @@
 import logging
 from collections.abc import Callable
 
-from control_switch.flow.screen import press_until
+from control_switch.actions.screen import press_until
 from control_switch.session import Session
 from control_switch.types import Rect
-from control_switch.vision import ImageChecker
-from control_switch.vision.text import levenshtein
+from control_switch.verify import ImageChecker
+from control_switch.verify.text import levenshtein
 
 
 def menu_last_item(

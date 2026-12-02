@@ -3,7 +3,7 @@
 import logging
 import re
 
-from control_switch.flow import press_until, wait_until
+from control_switch.actions import press_until, wait_until
 from control_switch.games.swsh.lair import upstream
 from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.session import LairSession

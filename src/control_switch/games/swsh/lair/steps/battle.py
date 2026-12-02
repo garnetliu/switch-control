@@ -5,13 +5,13 @@ import time
 from dataclasses import replace
 from typing import cast
 
-from control_switch.flow import capture, press_until, wait_until
+from control_switch.actions import capture, press_until, wait_until
 from control_switch.games.swsh.field import Field
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.games.swsh.lair.war import War
 from control_switch.games.swsh.pokemon import Pokemon
 from control_switch.types import Rect
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 
 def battle(sw: LairSession) -> str:

@@ -1,4 +1,4 @@
-"""集中读配置：每台 Switch 用什么设备写在 runs/switches.toml，
+"""集中读配置：每台 Switch 用什么设备写在 src/control_switch/switches.toml，
 Discord 通知的 webhook 和 PKHeX 服务的地址写在 .env。其他地方都用传进来的 Settings，不自己读文件和环境变量。
 """
 
@@ -12,18 +12,16 @@ import tomlkit
 from dotenv import load_dotenv
 from tomlkit.exceptions import TOMLKitError
 
-from control_switch.config import BaseConfig
-
 
 class SettingsError(ValueError):
-    """runs/switches.toml 写错了：缺了要写的项、值不对、有不认识的项。"""
+    """src/control_switch/switches.toml 写错了：缺了要写的项、值不对、有不认识的项。"""
 
 
 @dataclass(frozen=True)
 class Settings:
     """一次运行用到的全部配置。机器各项的写法见 README「机器配置」。"""
 
-    # 这台机器在 runs/switches.toml 里的名字
+    # 这台机器在 src/control_switch/switches.toml 里的名字
     switch: str
     # 画面、按键、内存各自用哪种设备
     screen: str
@@ -43,8 +41,8 @@ class Settings:
 
 
 def switches_file() -> Path:
-    """runs/switches.toml 的位置。"""
-    return BaseConfig.root / "runs" / "switches.toml"
+    """src/control_switch/switches.toml 的位置。"""
+    return Path(__file__).parent / "switches.toml"
 
 
 def load_switch_settings(switch: str, path: Path | None = None) -> Settings:
@@ -119,7 +117,9 @@ def build_settings(
 
 def _read(path: Path) -> dict[str, Any]:
     if not path.exists():
-        raise SettingsError(f"没有 {path}，照着仓库里的 runs/switches.toml 写好机器和脚本")
+        raise SettingsError(
+            f"没有 {path}，照着仓库里的 src/control_switch/switches.toml 写好机器和脚本"
+        )
     try:
         return tomlkit.parse(path.read_text(encoding="utf-8")).unwrap()
     except TOMLKitError as error:

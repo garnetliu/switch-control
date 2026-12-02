@@ -1,6 +1,6 @@
 """在 Mac 上开一个窗口，实时显示采集卡的画面。在窗口里按 q 关掉。
 
-用法：python scripts/view_capture.py 机器，机器是 runs/switches.toml 里 [switch.名字] 的名字，
+用法：python scripts/view_capture.py 机器，机器是 src/control_switch/switches.toml 里 [switch.名字] 的名字，
 用这台机器的 capture_device（不写是 0）。和脚本同时读同一张采集卡没问题，
 macOS 允许几个程序一起读同一个摄像头。读不到画面（Switch 休眠、采集卡拔了）时隔一秒重新打开。
 """
@@ -20,7 +20,7 @@ MAX_FAILS = 30
 
 def main() -> None:
     if len(sys.argv) != 2:
-        sys.exit("用法：make view switch=机器，机器是 runs/switches.toml 里 [switch.名字] 的名字")
+        sys.exit("用法：make view switch=机器，机器是 src/control_switch/switches.toml 里 [switch.名字] 的名字")
     try:
         index = load_switch_settings(sys.argv[1]).capture_device
     except SettingsError as error:

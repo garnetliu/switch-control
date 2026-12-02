@@ -1,4 +1,4 @@
-"""control_switch.flow.screen：截图、等画面、一直做动作到画面出现、存图。"""
+"""control_switch.actions.screen：截图、等画面、一直做动作到画面出现、存图。"""
 
 import re
 import time
@@ -10,11 +10,11 @@ import cv2
 import numpy as np
 import pytest
 
+from control_switch.actions.screen import capture, press_until, save_frames, wait_until
 from control_switch.device import Devices
-from control_switch.flow.screen import capture, press_until, save_frames, wait_until
 from control_switch.session import Session
 from control_switch.settings import build_settings
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 IMAGES = Path(__file__).resolve().parents[1] / "images"
 ROUTE = (IMAGES / "路线上的界面-要走哪条路.jpg").read_bytes()
@@ -102,7 +102,7 @@ def test_capture_raises_value_error_when_encoding_fails(
 ) -> None:
     """cv2.imencode 编码失败（返回 False）：抛 ValueError。"""
     monkeypatch.setattr(
-        "control_switch.flow.screen.cv2.imencode", lambda ext, image, params: (False, None)
+        "control_switch.actions.screen.cv2.imencode", lambda ext, image, params: (False, None)
     )
     sw = make_array_session(make_session, controller, 64, 36)
     with pytest.raises(ValueError, match="JPEG"):
