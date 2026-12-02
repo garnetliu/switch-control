@@ -3,11 +3,15 @@
 import logging
 import time
 
-from control_switch.games.sv.actions import close_picnic, open_picnic
-from control_switch.games.sv.actions import sandwich as maker
+from control_switch.games.sv.actions import open_picnic
+from control_switch.games.sv.actions.sandwich import (
+    clear_mons_in_front,
+    enter_recipe_list,
+    make_free_sandwich,
+)
 from control_switch.types import Push
 
-from ..actions import load_sandwich
+from ..actions import leave_picnic_to_menu, load_sandwich
 from ..session import OutbreakSession
 
 
@@ -25,16 +29,18 @@ def sandwich(sw: OutbreakSession) -> str:
     open_picnic(sw)
     # 开了野餐，往前走到桌子前
     sw.follow((Push(0.0, 1.0, 0.24, 0.32),))
-    maker.clear_mons_in_front(sw)
-    if not maker.enter_recipe_list(sw):
-        raise RuntimeError("桌子前选了「做料理」之后出了对话，进不了食谱列表")
-    powers = maker.make_free_sandwich(sw, recipe.filling, list(recipe.condiments))
+    clear_mons_in_front(sw)
+    if not enter_recipe_list(sw):
+        raise RuntimeError(
+            "桌子前选了「做料理」之后出了对话，进不了食谱列表：包包里没有做三明治的材料了"
+            f"（要{recipe.filling}和{'、'.join(recipe.condiments)}），补上材料再跑"
+        )
+    powers = make_free_sandwich(sw, recipe.filling, list(recipe.condiments))
     sw.sandwich_at = time.monotonic()
     missing = [effect for effect in recipe.effects if not any(effect in line for line in powers)]
     if missing:
         logging.warning(f"吃的时候没读到这些食力：{'、'.join(missing)}；读到的是 {powers}")
     else:
         logging.info(f"得到的食力：{'；'.join(powers)}")
-    close_picnic(sw)
-    time.sleep(config.spawn_wait)
+    leave_picnic_to_menu(sw)
     return "scan"

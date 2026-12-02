@@ -1,12 +1,16 @@
+"""从 data/sandwiches.json 选出要做的三明治。"""
+
 import json
 from functools import cache
 from importlib.resources import files
+from typing import Any
 
 from ..types import Sandwich
 
 
 @cache
-def _recipes() -> list[dict]:
+def _recipes() -> list[dict[str, Any]]:
+    """data/sandwiches.json 里全部的三明治，读一次记下来。"""
     return json.loads(
         files("control_switch.games.sv.data").joinpath("sandwiches.json").read_text("utf-8")
     )
