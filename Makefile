@@ -1,8 +1,8 @@
-.PHONY: find start restart view format lint test typecheck coverage
+.PHONY: find start restart view inject format lint test typecheck coverage
 
-# 机器的名字是 runs/switches.toml 里 [switch.名字] 的名字。
+# 机器的名字是 src/control_switch/switches.toml 里 [switch.名字] 的名字。
 
-# 按这台机器的 mac 找它的 ip，写回 runs/switches.toml，再 ping 一下检查延迟。例如 make find switch=living
+# 按这台机器的 mac 找它的 ip，写回 src/control_switch/switches.toml，再 ping 一下检查延迟。例如 make find switch=living
 find:
 	uv run control-switch find $(switch)
 
@@ -18,6 +18,10 @@ restart:
 # 开一个窗口实时显示这台机器的采集卡的画面，在窗口里按 q 关掉。例如 make view switch=lite
 view:
 	uv run python scripts/view_capture.py $(switch)
+
+# 给进了 RCM 的 Switch 注入 hekate，Switch 关机后再开机要跑一次。先让 Switch 进 RCM、用 USB 线连到 Mac
+inject:
+	scripts/inject.sh
 
 format:
 	uv run ruff format .
