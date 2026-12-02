@@ -1,4 +1,4 @@
-"""control_switch.settings：从 runs/switches.toml 读机器配置，从 .env 读 webhook 和 PKHeX 地址。
+"""control_switch.settings：从 src/control_switch/switches.toml 读机器配置，从 .env 读 webhook 和 PKHeX 地址。
 
 build_settings 直接传一台机器的配置；load_* 读 tmp_path 下写好的 toml 文件。
 conftest 的 clean_settings_env 把 .env 和相关环境变量清掉了。
@@ -193,5 +193,5 @@ def test_set_switch_ip_for_unknown_machine_raises(switches: Path) -> None:
 
 
 def test_repository_switches_file_is_valid_toml() -> None:
-    """仓库里的 runs/switches.toml 是合法的 TOML（例子都注释掉了，读出来不报错）。"""
+    """仓库里的 src/control_switch/switches.toml 是合法的 TOML（例子都注释掉了，读出来不报错）。"""
     tomlkit.parse(switches_file().read_text(encoding="utf-8"))

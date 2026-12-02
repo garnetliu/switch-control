@@ -25,7 +25,7 @@ from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.game_data import GameData
 from control_switch.games.swsh.lair.next_columns import next_columns
 from control_switch.games.swsh.lair.session import LairSession
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.steps.path")
 path = module.path

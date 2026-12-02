@@ -1,8 +1,8 @@
 """极巨大冒险用的 Session：还带着这一局的状态、游戏数据和 PK8 读取。"""
 
+from control_switch.clients import Pkhex
 from control_switch.device import Devices
 from control_switch.games.swsh.pk8 import Pk8Reader
-from control_switch.pkhex import Pkhex
 from control_switch.session import Session
 from control_switch.settings import Settings
 

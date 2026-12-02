@@ -1,10 +1,10 @@
 import logging
 
-from control_switch.flow import capture, press_until
+from control_switch.actions import capture, press_until
 from control_switch.games.sv import actions
 from control_switch.games.sv import verify as sv_verify
 from control_switch.log import new_log
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 from .. import verify
 from ..actions import box_goto, box_move_cursor, read_mon, read_species

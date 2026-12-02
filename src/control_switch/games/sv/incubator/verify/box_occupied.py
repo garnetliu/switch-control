@@ -1,6 +1,6 @@
 import numpy as np
 
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 from ..config import IncubatorConfig
 from ..types import Cursor

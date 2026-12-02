@@ -1,6 +1,6 @@
-"""control_switch.vision.text：编辑距离、相似度、文字包含判断。期望值取自搬迁前 tools.text 的运行结果。"""
+"""control_switch.verify.text：编辑距离、相似度、文字包含判断。期望值取自搬迁前 tools.text 的运行结果。"""
 
-from control_switch.vision.text import contains, levenshtein, similarity
+from control_switch.verify.text import contains, levenshtein, similarity
 
 
 def test_levenshtein_identical_strings_is_zero() -> None:

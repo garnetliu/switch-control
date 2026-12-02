@@ -1,5 +1,5 @@
-from control_switch.flow import capture, press_until, read_stable
-from control_switch.vision import ImageChecker
+from control_switch.actions import capture, press_until, read_stable
+from control_switch.verify import ImageChecker
 
 from .. import verify
 from ..session import IncubatorSession

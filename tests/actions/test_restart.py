@@ -1,4 +1,4 @@
-"""control_switch.flow.restart：重启游戏。
+"""control_switch.actions.restart：重启游戏。
 
 没有 HOME 菜单和选用户界面的截图，ImageChecker 上的 has_text、is_black、color_ratio 换成
 按事先给定的顺序返回，用完后一直返回最后一个值（wait_until 超时前会反复调用判断，次数定不了）。
@@ -13,10 +13,10 @@ from typing import Any
 
 import pytest
 
+from control_switch.actions.restart import enter_game, restart, restart_to_title
 from control_switch.config import RestartConfig
-from control_switch.flow.restart import enter_game, restart, restart_to_title
 from control_switch.types import Hsv, Rect
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 IMAGES = Path(__file__).resolve().parents[1] / "images"
 ROUTE = (IMAGES / "路线上的界面-要走哪条路.jpg").read_bytes()
@@ -196,7 +196,7 @@ def test_restart_calls_restart_to_title_before_enter_game(
     make_session: SessionFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """restart 先调 restart_to_title，再调 enter_game，都传同一个连接。"""
-    module: ModuleType = importlib.import_module("control_switch.flow.restart")
+    module: ModuleType = importlib.import_module("control_switch.actions.restart")
     calls: list[tuple[str, object]] = []
     monkeypatch.setattr(module, "restart_to_title", lambda sw: calls.append(("title", sw)))
     monkeypatch.setattr(module, "enter_game", lambda sw: calls.append(("enter", sw)))

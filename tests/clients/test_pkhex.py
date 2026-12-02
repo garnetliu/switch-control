@@ -1,4 +1,4 @@
-"""control_switch.pkhex：PKHeX API 客户端，用假的 urlopen 和 sleep，不发真实请求。"""
+"""control_switch.clients.pkhex：PKHeX API 客户端，用假的 urlopen 和 sleep，不发真实请求。"""
 
 import email.message
 import io
@@ -11,7 +11,7 @@ from typing import Any, Self
 
 import pytest
 
-from control_switch.pkhex import Pkhex
+from control_switch.clients import Pkhex
 
 API_URL = "http://example.invalid/api"
 

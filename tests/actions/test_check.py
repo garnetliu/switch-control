@@ -1,8 +1,8 @@
-"""control_switch.flow.check：确认按键真的送到了画面上的这台 Switch。
+"""control_switch.actions.check：确认按键真的送到了画面上的这台 Switch。
 
-control_switch.flow.check.home_shown 换成看「按过几次 HOME」返回事先给定的值：画面要保持 1 秒才算切换完，
-等的时候会反复调用，次数定不了。不能按 control_switch.flow.restart 这个路径换，
-flow/__init__.py 里的同名函数 restart 把它盖住了。
+control_switch.actions.check.home_shown 换成看「按过几次 HOME」返回事先给定的值：画面要保持 1 秒才算切换完，
+等的时候会反复调用，次数定不了。不能按 control_switch.actions.restart 这个路径换，
+actions/__init__.py 里的同名函数 restart 把它盖住了。
 时间是假的：time.monotonic 每调一次往前走 0.25 秒，不用真等画面保持的那 1 秒。
 config.check.timeout 设成 3.0（要比画面保持的 1 秒长），超时的用例不用等 10 秒。
 """
@@ -14,8 +14,8 @@ from typing import Any
 
 import pytest
 
+from control_switch.actions.check import check_controller_reaches_screen
 from control_switch.device import DeviceCheckError
-from control_switch.flow.check import check_controller_reaches_screen
 
 ROUTE = (
     Path(__file__).resolve().parents[1] / "images" / "路线上的界面-要走哪条路.jpg"
@@ -32,7 +32,7 @@ def install_home_shown(
     def home_shown(sw: Any, screen: Any) -> bool:
         return states[min(controller.pressed.count("HOME"), len(states) - 1)]
 
-    monkeypatch.setattr("control_switch.flow.check.home_shown", home_shown)
+    monkeypatch.setattr("control_switch.actions.check.home_shown", home_shown)
 
 
 @pytest.fixture

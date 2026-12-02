@@ -1,7 +1,7 @@
 """control_switch.__main__：命令行入口 run、restart、find。
 
 不连 Switch：load_script 换成返回假脚本的函数，init_log、init_console 换成不做事（或只记下调用）的函数，
-check_controller_reaches_screen 换成什么都不做的函数。runs/switches.toml 换成 tmp_path 下的文件，
+check_controller_reaches_screen 换成什么都不做的函数。src/control_switch/switches.toml 换成 tmp_path 下的文件，
 里面一台机器 test；不读仓库里真实的 .env，由 conftest 的 clean_settings_env 做。create_devices 换成不连接、
 直接返回一个假 Devices 的函数，这个假 Devices 先交给 check_devices 检查（假 Screen 给的是真机截图，
 假 Memory 的 title_id 和假脚本的 TITLE_IDS 对得上），再传给假脚本的 SESSION，不会放进 Session。
@@ -22,10 +22,10 @@ from typing import Any
 import pytest
 
 from control_switch.__main__ import main
+from control_switch.actions import capture
 from control_switch.config import BaseConfig
 from control_switch.device import DeviceCheckError, Devices
 from control_switch.device import create_devices as real_create_devices
-from control_switch.flow import capture
 
 IMAGE = Path(__file__).resolve().parent / "images" / "路线上的界面-要走哪条路.jpg"
 
@@ -73,7 +73,7 @@ connection = "usb"
 
 @pytest.fixture(autouse=True)
 def write_machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Path]:
-    """runs/switches.toml 换成 tmp_path 下的文件。返回一个函数：传入机器 test 要加的项，重写这个文件。"""
+    """src/control_switch/switches.toml 换成 tmp_path 下的文件。返回一个函数：传入机器 test 要加的项，重写这个文件。"""
     path = tmp_path / "switches.toml"
 
     def write(**values: object) -> Path:

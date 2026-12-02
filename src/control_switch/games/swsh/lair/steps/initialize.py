@@ -1,7 +1,7 @@
 import logging
 import shutil
 
-from control_switch.flow import menu_last_item, press_until
+from control_switch.actions import menu_last_item, press_until
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.log import new_log
 

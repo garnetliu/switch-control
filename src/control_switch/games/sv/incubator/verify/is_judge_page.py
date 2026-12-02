@@ -1,4 +1,4 @@
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 from .panel_stats import panel_stats
 

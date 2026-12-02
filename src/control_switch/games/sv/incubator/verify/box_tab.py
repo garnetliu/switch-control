@@ -1,4 +1,4 @@
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 
 def box_tab(image: ImageChecker) -> int | None:

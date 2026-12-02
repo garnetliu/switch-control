@@ -1,4 +1,4 @@
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 
 def is_stats_page(image: ImageChecker) -> bool:

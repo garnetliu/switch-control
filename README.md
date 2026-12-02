@@ -48,10 +48,10 @@ uv sync
 
 ### 第 4 步：写机器配置
 
-打开 `runs/switches.toml`，里面每种接法都有注释掉的例子。照自己的接法取消注释一节 `[switch.名字]`，名字自己起，启动、重启时用这个名字指定机器。各项的意思见下面「机器配置」。
+打开 `src/control_switch/switches.toml`，里面每种接法都有注释掉的例子。照自己的接法取消注释一节 `[switch.名字]`，名字自己起，启动、重启时用这个名字指定机器。各项的意思见下面「机器配置」。
 
 ```bash
-open -e runs/switches.toml
+open -e src/control_switch/switches.toml
 ```
 
 要收 Discord 通知的，再复制一份 `.env`，填 `DISCORD_WEBHOOK_URL`：
@@ -97,7 +97,7 @@ make start script=swsh/lair switch=living
 
 | 命令 | 作用 |
 |---|---|
-| `make find switch=…` | 按这台机器的 `mac` 找它的 ip，写回 `runs/switches.toml`，再 ping 一下检查延迟 |
+| `make find switch=…` | 按这台机器的 `mac` 找它的 ip，写回 `src/control_switch/switches.toml`，再 ping 一下检查延迟 |
 | `make start script=… switch=…` | 在这台机器上开始自动刷，两个都必须写，例如 `make start script=sv/egg switch=lite` |
 | `make restart switch=…` | 重启这台机器上的游戏，回到游戏里可以操作为止。极巨大冒险途中重启，下次和科学家说话要付极矿石罚款 |
 | `make format` | 格式化代码 |
@@ -108,7 +108,7 @@ make start script=swsh/lair switch=living
 
 ## 机器配置
 
-写在 `runs/switches.toml`，在 `src/control_switch/settings.py` 里读。每台 Switch 一节 `[switch.名字]`。写了不在可选值里的值或者不认识的项，启动时报错退出并说明可以写什么。
+写在 `src/control_switch/switches.toml`，在 `src/control_switch/settings.py` 里读。每台 Switch 一节 `[switch.名字]`。写了不在可选值里的值或者不认识的项，启动时报错退出并说明可以写什么。
 
 | 项 | 可以写 | 不写时 | 作用 |
 |---|---|---|---|
@@ -188,12 +188,14 @@ capture_device = 0   # 采集卡的序号，不写是 0
 src/control_switch/
 ├── __main__.py        命令行入口：control-switch run、control-switch restart
 ├── session.py         Session：步骤里的 sw，带着配置、当前步骤、这一局的截图、通知和三个设备
-├── settings.py        Settings：读 runs/switches.toml 和 .env，其他地方不再读
+├── settings.py        Settings：读 switches.toml 和 .env，其他地方不再读
+├── switches.toml      每台 Switch 用什么设备
 ├── config.py          BaseConfig：所有脚本共用的配置（日志目录、重启、摇杆、等画面、启动检查），每个脚本的配置继承它
 ├── log.py             日志：输出到终端和 runs/logs 下的文件，一局一个文件
-├── notifier.py        发 Discord 通知
-├── pkhex.py           调本机的 PKHeX 服务解析宝可梦数据
 ├── types.py           共用的类型：区域 Rect、颜色 Hsv
+├── clients/           调外部服务，不引用包里其他模块
+│   ├── notifier.py        发 Discord 通知
+│   └── pkhex.py           调本机的 PKHeX 服务解析宝可梦数据
 ├── device/            和 Switch 打交道的硬件：取图、按键、读写内存
 │   ├── base.py            三个接口：Screen（取图）、Controller（按键）、Memory（读写内存）
 │   ├── botbase.py         用 Switch 上的 sys-botbase / usb-botbase 实现这三个接口
@@ -201,10 +203,10 @@ src/control_switch/
 │   ├── serial_pad.py      用单片机当手柄按键（controller = "serial"）
 │   ├── factory.py         按机器配置创建设备，用 botbase 的几样共用一个连接
 │   └── check.py           启动时检查设备齐不齐、能不能用、前台是不是这个脚本的游戏
-├── vision/            看截图，只判断不操作
+├── verify/            看截图，只判断不操作
 │   ├── image.py           ImageChecker：认字、算颜色占比、比对图片、判断光标选中哪一项
 │   └── text.py            认出来的文字和要找的文字做比较
-├── flow/              所有游戏通用的操作流程：一边按键一边看画面
+├── actions/           所有游戏通用的操作流程：一边按键一边看画面
 │   ├── screen.py          截图、等到画面出现、一直按到画面出现，出错时把这一局的截图写进 failed/
 │   ├── menu.py            认出菜单选项，把光标移到目标选项
 │   ├── restart.py         关掉游戏重新打开，等到开场画面
@@ -228,8 +230,7 @@ src/control_switch/
         ├── outbreak/          大量出现刷闪：config、session，steps/ 下每个步骤一个文件，读写存档块 blocks.py
         └── egg/               孵蛋刷闪：config、session，steps/ 下每个步骤一个文件，画面判断 screens.py，盒子里的操作 box.py，飞到闸口 fly.py
 
-runs/                  只有 switches.toml 进 git，其余是运行时生成的
-├── switches.toml      每台 Switch 用什么设备
+runs/                  运行时生成的，不进 git
 ├── logs/              日志，每个脚本一个目录：swsh-lair/、sv-outbreak/、sv-egg/
 │                      出错时这一局的截图写进 failed/；极巨大冒险不是闪光的战果截图在 swsh-lair/results/
 ├── shinys/            闪光宝可梦的截图

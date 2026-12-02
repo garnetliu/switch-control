@@ -20,8 +20,8 @@ from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.settings import Settings, build_settings
 from control_switch.types import Hsv, Rect
-from control_switch.vision import ImageChecker
-from control_switch.vision.text import contains
+from control_switch.verify import ImageChecker
+from control_switch.verify.text import contains
 
 # 超梦基准图的 seed，见 game_config.py 里 boss_faint_half 的注释
 SEED = 3076008315599927110
@@ -163,7 +163,7 @@ class FakeImage:
 
 class FakeImages:
     """假截图的登记处：每张假截图换成一串独一无二的字节，放进假 Screen 里；
-    flow.screen 里创建 ImageChecker 的地方换成按这串字节找回假截图，不认识的字节（真截图）照常用真的 ImageChecker。
+    actions.screen 里创建 ImageChecker 的地方换成按这串字节找回假截图，不认识的字节（真截图）照常用真的 ImageChecker。
     """
 
     def __init__(self) -> None:
@@ -187,9 +187,9 @@ class FakeImages:
 
 @pytest.fixture
 def fake_images(monkeypatch: pytest.MonkeyPatch) -> FakeImages:
-    """假截图的登记处，flow.screen 里的 ImageChecker 已经换成按它找回假截图。"""
+    """假截图的登记处，actions.screen 里的 ImageChecker 已经换成按它找回假截图。"""
     images = FakeImages()
-    screen_module = importlib.import_module("control_switch.flow.screen")
+    screen_module = importlib.import_module("control_switch.actions.screen")
     monkeypatch.setattr(screen_module, "ImageChecker", images.checker)
     return images
 

@@ -1,6 +1,6 @@
 """和 Switch 上的 botbase 通信：Wi-Fi 用 sys-botbase（TCP），USB 用 usb-botbase。
 
-用哪种由 runs/switches.toml 里这台机器的 connection 决定：usb，或者 wifi（默认，要写 ip、port）。
+用哪种由 src/control_switch/switches.toml 里这台机器的 connection 决定：usb，或者 wifi（默认，要写 ip、port）。
 两种连接对外的方法完全一样。connect_botbase(settings) 按配置建连接，返回 Botbase。
 """
 
@@ -352,12 +352,12 @@ def connect_botbase(settings: Settings) -> Botbase:
     else:
         if settings.switch_ip is None:
             raise ValueError(
-                f"runs/switches.toml 的 [switch.{settings.switch}] 用 WiFi 连接，要写 ip，"
+                f"src/control_switch/switches.toml 的 [switch.{settings.switch}] 用 WiFi 连接，要写 ip，"
                 f"可以用 make find switch={settings.switch} 自动写入"
             )
         if settings.switch_port is None:
             raise ValueError(
-                f"runs/switches.toml 的 [switch.{settings.switch}] 用 WiFi 连接，要写 port，一般是 6000"
+                f"src/control_switch/switches.toml 的 [switch.{settings.switch}] 用 WiFi 连接，要写 port，一般是 6000"
             )
         connection = _WifiConnection(settings.switch_ip, settings.switch_port)
     botbase = Botbase(connection)

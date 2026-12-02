@@ -1,4 +1,4 @@
-from control_switch.flow import press_until, wait_until
+from control_switch.actions import press_until, wait_until
 
 from .. import verify
 from ..session import IncubatorSession

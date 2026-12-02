@@ -5,7 +5,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from control_switch.flow import (
+from control_switch.actions import (
     capture,
     menu_options,
     move_menu_option,
@@ -14,8 +14,8 @@ from control_switch.flow import (
     wait_until,
 )
 from control_switch.games.swsh.lair.session import LairSession
-from control_switch.vision import ImageChecker
-from control_switch.vision.text import levenshtein
+from control_switch.verify import ImageChecker
+from control_switch.verify.text import levenshtein
 
 
 def select_pokemon(sw: LairSession) -> str:

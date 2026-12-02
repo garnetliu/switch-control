@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
+from control_switch.clients import Notifier
 from control_switch.config import BaseConfig
 from control_switch.device import Controller, Devices, Memory, Screen
-from control_switch.notifier import Notifier
 from control_switch.session import Session
 from control_switch.settings import build_settings
 

@@ -1,4 +1,4 @@
-"""control_switch.notifier：Discord 通知，用假的 urlopen 和 sleep，不发真实请求。"""
+"""control_switch.clients.notifier：Discord 通知，用假的 urlopen 和 sleep，不发真实请求。"""
 
 import json
 import logging
@@ -11,7 +11,7 @@ from typing import Self
 
 import pytest
 
-from control_switch.notifier import Notifier
+from control_switch.clients import Notifier
 
 WEBHOOK = "http://example.invalid/webhook"
 

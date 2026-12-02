@@ -1,6 +1,6 @@
 """在局域网里按 MAC 地址找 Switch，把找到的 ip 打印到标准输出。
 
-由 control-switch find <机器> 调用：它从 runs/switches.toml 读这台的 mac 传进来，再把打印出的 ip 写回去。
+由 control-switch find <机器> 调用：它从 src/control_switch/switches.toml 读这台的 mac 传进来，再把打印出的 ip 写回去。
 macOS 27 起，第三方程序（包括 uv 装的 Python）读到的 ARP 表是空的，只有系统自带的
 /usr/bin/python3 读得到。所以这个文件要用系统 Python 运行，只能用 Python 3.9 支持的语法和标准库。
 不要从 control_switch 包里导入模块，那些依赖装在 uv 的环境里。

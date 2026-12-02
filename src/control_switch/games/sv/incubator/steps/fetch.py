@@ -8,7 +8,7 @@ import logging
 import time
 from typing import Literal
 
-from control_switch.flow import capture
+from control_switch.actions import capture
 from control_switch.games.sv import actions
 from control_switch.games.sv import verify as sv_verify
 from control_switch.games.sv.actions import sandwich
