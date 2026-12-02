@@ -1,14 +1,14 @@
-"""收起野餐，回到野外：按 Y 直到出确认框，按 A 直到回到野外，最后再等一会儿。"""
+"""收起野餐，回到野外：按 Y 直到出确认框，按 A 直到回到野外。"""
 
 import logging
 
-from control_switch.flow import press_until
+from control_switch.actions import press_until
 from control_switch.games.sv import verify
 from control_switch.games.sv.session import SvSession
 
 
 def close_picnic(sw: SvSession) -> None:
-    """收起野餐，回到野外：按 Y 直到出确认框，按 A 直到回到野外，最后再等一会儿。"""
+    """收起野餐，回到野外：按 Y 直到出确认框，按 A 直到回到野外。"""
     config = sw.config
     logging.info("收起野餐")
     timeout = 25.0

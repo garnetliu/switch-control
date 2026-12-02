@@ -8,12 +8,13 @@ from importlib.resources import files
 import cv2
 import numpy as np
 
-from control_switch.flow import read_stable
+from control_switch.actions import read_stable
 from control_switch.types import Hsv, Rect
-from control_switch.vision import ImageChecker
+from control_switch.verify import ImageChecker
 
 from .config import SvConfig
 from .session import SvSession
+from .types import MenuCursor
 
 
 def has_dialog_box(image: ImageChecker, config: SvConfig) -> bool:
@@ -140,27 +141,56 @@ def is_picnic(image: ImageChecker, config: SvConfig) -> bool:
     return not has_dialog_box(image, config)
 
 
-def menu_row(image: ImageChecker, config: SvConfig) -> int:
-    """主菜单光标在右边第几行（从 0 数）；光标不在右边的菜单上返回 -1。"""
-    # 右边六行：第一行的上边、行高、左右；光标在这一行上时整行是黄色，黄色占比超过 ratio
-    rows, top, row_height, left, right = 6, 0.224, 0.0736, 0.693, 0.953
+def menu_cursor(image: ImageChecker, config: SvConfig) -> MenuCursor | None:
+    """主菜单的光标在哪；画面不是主菜单（哪个位置都没有光标）返回 None。
+
+    光标所在的那一项底色是黄色。每个能停的位置框一个范围，算黄色占比，取最高并且超过 ratio 的那个。
+    范围是真机上把光标移到每一项量的；队伍第 4~6 格没量到，是按间隔推的。
+    只看黄色会把别的画面也当成主菜单（盒子里放生确认的「是」、盒子里光标在队伍栏、选三明治签子），
+    所以黄色够了之后还要右边面板的标题是「主菜单」。
+    """
+    # 左边：队伍 6 格，第一格的上边 0.1472，每格隔 0.1167、高 0.1125；最下面坐骑那一格下半截在画面外
+    # 右边：六行，第一行的上边 0.2222，每行隔 0.0742、高 0.0736；
+    # 「付费新增内容」只有下面写字的那一条整条是黄色（上面的图片只多一圈黄边），只框那一条
+    places: list[tuple[MenuCursor, Rect]] = [
+        *(
+            (
+                MenuCursor("party", slot),
+                ((0.0414, 0.1472 + 0.1167 * slot), (0.3125, 0.2597 + 0.1167 * slot)),
+            )
+            for slot in range(6)
+        ),
+        (MenuCursor("ride", 0), ((0.0414, 0.8889), (0.3125, 1.0))),
+        *(
+            (
+                MenuCursor("row", row),
+                ((0.693, 0.2222 + 0.0742 * row), (0.9531, 0.2958 + 0.0742 * row)),
+            )
+            for row in range(6)
+        ),
+        (MenuCursor("paid", 0), ((0.693, 0.8375), (0.9531, 0.8931))),
+    ]
     lower, upper = config.menu.yellow
-    ratios = []
-    for i in range(rows):
-        row_top = top + row_height * i
-        rect: Rect = ((left, row_top), (right, row_top + row_height))
-        ratios.append(image.color_ratio(rect, lower, upper))
-    best = max(range(rows), key=lambda i: ratios[i])
-    return best if ratios[best] > config.menu.ratio else -1
+    ratio, cursor = max(
+        ((image.color_ratio(rect, lower, upper), cursor) for cursor, rect in places),
+        key=lambda item: item[0],
+    )
+    if ratio <= config.menu.ratio:
+        return None
+    # 右边面板的标题「主菜单」（过渡中半透明的画面里也读得出来）
+    title: Rect = ((0.69, 0.165), (0.77, 0.208))
+    return cursor if "主菜单" in image.read_text(title) else None
+
+
+def menu_row(image: ImageChecker, config: SvConfig) -> int:
+    """主菜单光标在右边第几行（从 0 数）；光标不在右边的六行上返回 -1。"""
+    cursor = menu_cursor(image, config)
+    return cursor.number if cursor is not None and cursor.area == "row" else -1
 
 
 def is_main_menu(image: ImageChecker, config: SvConfig) -> bool:
-    """主菜单：光标在右边的某一行上，或者在左边队伍栏的第一格上。"""
-    if menu_row(image, config) != -1:
-        return True
-    # 光标在左边队伍栏上时，队伍第一格是黄色
-    lower, upper = config.menu.yellow
-    return image.color_ratio(((0.045, 0.16), (0.30, 0.25)), lower, upper) > config.menu.ratio
+    """主菜单：光标在主菜单的某一项上。"""
+    return menu_cursor(image, config) is not None
 
 
 def box_title(sw: SvSession) -> int:
