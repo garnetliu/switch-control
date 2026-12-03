@@ -11,6 +11,7 @@ model: sonnet
 
 写之前先读：
 
+- `AGENTS.md` 的「代码要求」一节：写的代码每一条都要满足，reviewer 会逐条检查
 - `.claude/skills/python-best-practices/SKILL.md`
 - `.claude/skills/type-safety/SKILL.md`
 - `.claude/skills/error-handling/SKILL.md`

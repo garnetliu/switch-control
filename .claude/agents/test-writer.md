@@ -10,6 +10,7 @@ model: sonnet
 
 写之前先读：
 
+- `AGENTS.md` 的「代码要求」一节：测试代码也要满足，reviewer 会逐条检查
 - `.claude/skills/testing-tdd/SKILL.md`
 - `.claude/skills/python-best-practices/SKILL.md` 里讲 pytest 的一节
 - `.claude/skills/type-safety/SKILL.md`

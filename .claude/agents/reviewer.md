@@ -30,7 +30,10 @@ model: opus
    - 试不正常的输入：缺配置、写错的值、空的、大小写不同、边界上的数。
    - 看报错：使用者拿到这句报错，能不能知道是哪里错了、该怎么改。
    - 任务说行为不变的，拿改动前后对比，确认真的没变。改动前的代码用 `git show HEAD:路径` 看。
-4. **写法好不好**，对照 `.claude/skills/` 下的 `python-best-practices`、`design-patterns`、`architecture`、`testing-tdd`、`type-safety`、`error-handling`。重点看：类型标注全不全；模块之间的引用方向对不对；有没有只用一次就抽出来的抽象；有没有吞掉错误的地方；名字能不能让人看懂。
+4. **写法好不好**：
+   - 先读 `AGENTS.md` 的「代码要求」一节，拿这次改的代码和测试逐条对照，每一条都要看。违反任何一条都算问题，报进 `findings`，`what` 里写明违反的是哪一条、具体在哪。这些不算「个人写法偏好」。
+   - 再对照 `.claude/skills/` 下的 `python-best-practices`、`design-patterns`、`architecture`、`testing-tdd`、`type-safety`、`error-handling`。重点看：类型标注全不全；模块之间的引用方向对不对；有没有只用一次就抽出来的抽象；有没有吞掉错误的地方；名字能不能让人看懂。
+   - 判决的 `checks` 里单独加一条 `"no": "代码要求"`，写出逐条对照的结果。
 5. **没被测试跑到的行**：`uv run pytest --cov=control_switch --cov-report=term-missing`，这次改动的文件里没被跑到的行逐处看：该有测试而没有的算问题，确实写不成测试的（比如要真机）在真机上验。
 
 规则：
