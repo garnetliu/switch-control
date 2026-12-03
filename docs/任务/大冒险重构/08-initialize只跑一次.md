@@ -1,7 +1,5 @@
 # 任务 08：initialize 只在脚本开始时跑一次
 
-流程和各角色的规则见 `docs/任务/流程.md`，开始前先读其中写给你这个角色的那一节。
-
 ## 目标
 
 `initialize` 只在脚本开始时跑一次；每一局都要做的事挪到 `join` 开头。一局结束后 `select_pokemon` 返回 `"join"`，不再回到 `initialize`。
