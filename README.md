@@ -79,7 +79,7 @@ make find switch=living
 docker compose -f docker/pkhex-reader/compose.yaml up -d --build
 ```
 
-服务地址是 `http://127.0.0.1:8787`。服务在别的机器或端口上时，在 `.env` 里写 `PKHEX_API_URL`。接口说明见 `docker/pkhex-reader/API.md`。
+服务地址是 `http://127.0.0.1:8787`。服务在别的机器或端口上时，在 `.env` 里写 `PKHEX_API_URL`。接口说明见 `docker/pkhex-reader/API.md`。项目只用固定接口，`execute` 只给临时测试用。
 
 ### 第 7 步：开始运行
 

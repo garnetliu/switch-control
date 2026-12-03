@@ -1,4 +1,4 @@
-"""调用本机的 PKHeX.Core API：4 个固定接口，另有 execute 执行一段 C# 脚本。"""
+"""调用本机的 PKHeX.Core API 的固定接口。"""
 
 import json
 import time
@@ -89,16 +89,6 @@ class Pkhex:
         # 兼容旧的 .env：PKHEX_API_URL 以前写的是 execute 的完整地址
         url = url.removesuffix(self._LEGACY_SUFFIX).rstrip("/")
         self._api_url = url
-
-    def execute(self, code: str, data: dict[str, Any]) -> Any:
-        """执行一段 C# 脚本，data 在脚本里是 Input，返回脚本 return 的值。
-
-        连不上会重试几次，还是不行或者脚本报错抛 RuntimeError。
-        """
-        payload = self._post("execute", {"code": code, "input": data})
-        if "error" in payload:
-            raise RuntimeError(f"PKHeX API 解析失败：{payload['error']}")
-        return payload.get("result")
 
     def parse(self, format: PokemonFormat, records: Sequence[bytes]) -> list[PokemonRecord]:
         """解析一批加密的宝可梦，条数和顺序和 records 一样。"""
@@ -197,7 +187,7 @@ class Pkhex:
                         payload: dict[str, Any] = json.load(response)
                     return payload
                 except urllib.error.HTTPError as error:
-                    # 服务有回应，是请求本身不对（比如脚本编译不过），重试没有用
+                    # 服务有回应，是请求本身不对（比如球名不对回 400），重试没有用
                     raise RuntimeError(
                         f"PKHeX API {path} 请求失败：{self._error_detail(error)}"
                     ) from error
