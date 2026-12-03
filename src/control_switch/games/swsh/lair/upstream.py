@@ -9,6 +9,8 @@
 - 路线：Σ (1, 2, 3) × m(第 i 层对手, 首领)，取最高。首发和路线互不影响，分开选。
 - 抓到后换不换：抓了换、抓了不换（按 seed 推出实际是哪个队友换上，或者没人换）比队伍分，
   队伍分 = m(自己, 首领) + 0.5 × 三个队友的 m(队友, 首领)；一样高时不换。
+  每只的相性分先乘 (血量 + 命数 − 1) ÷ 命数（上游 evaluate_hypothetical_team）；换上来的是满血的。
+  开局不知道之后的血量，plan_choices 按全部满血、4 条命一次推完整局。
 - 研究员：换、不换（按 seed 推出不换时可能有一个 NPC 换）两种之后的整个队伍比队伍分，换的更高才换；
   它给的那只按 seed 算（Walker.offer），不在租借宝可梦里就不换。
   （PokemonAutomation 不知道会给谁，用的是「对首领 m 排中间的那只租借」。）
@@ -33,6 +35,7 @@ from control_switch.games.swsh.scoring import (
 from .game_data import GameData
 from .lair import Lair, _first
 from .plan import Path, paths, positions
+from .snapshot import MAX_LIVES, Choice
 from .xoroshiro import Xoroshiro
 
 
@@ -116,11 +119,21 @@ class Scorer:
             for weight, name in zip((1, 2, 3), opponents, strict=True)
         )
 
-    def team_score(self, team: Sequence[str]) -> float:
-        """队伍对首领的分：自己的相性 + 0.5 × 三个队友的相性（PokemonAutomation：电脑队友打五折）。"""
+    def team_score(
+        self, team: Sequence[str], hps: Sequence[float] | None = None, lives: int = MAX_LIVES
+    ) -> float:
+        """队伍对首领的分：自己的相性 + 0.5 × 三个队友的相性（PokemonAutomation：电脑队友打五折）。
+
+        hps 是每只的血量比例（和 team 一一对应，不传就是全部满血），lives 是剩几条命：
+        每只的相性分先乘 (血量 + 命数 - 1) ÷ 命数（上游 evaluate_hypothetical_team）。
+        """
+        full = [1.0] * len(team)
         return sum(
-            self.average_matchup(name, self.boss) * (1.0 if index == 0 else 0.5)
-            for index, name in enumerate(team)
+            self.average_matchup(name, self.boss)
+            * (1.0 if index == 0 else 0.5)
+            * (hp + lives - 1)
+            / lives
+            for index, (name, hp) in enumerate(zip(team, hps or full, strict=True))
         )
 
 
@@ -253,35 +266,59 @@ class Walker:
                 self.backpacker()
 
 
+def _after_advance(
+    walker: Walker,
+    advance: Callable[[Walker, bool], None],
+    take: bool,
+    hps: Sequence[float] | None,
+) -> tuple[list[str], list[float]]:
+    """walker 复制一份按 take 推一步，返回推完之后的队伍和每只的血量：哪一格换了人，那一格是满血。"""
+    after = walker.copy()
+    advance(after, take)
+    before = hps or [1.0] * len(walker.team)
+    return after.team, [
+        1.0 if new != old else hp for new, old, hp in zip(after.team, walker.team, before)
+    ]
+
+
 def _compare_choices(
-    scorer: Scorer, walker: Walker, advance: Callable[[Walker, bool], None]
+    scorer: Scorer,
+    walker: Walker,
+    advance: Callable[[Walker, bool], None],
+    hps: Sequence[float] | None,
+    lives: int,
 ) -> tuple[bool, dict[str, float]]:
-    """walker 复制两份，advance 分别按换、不换推一步，比推完之后整个队伍的分。
-    返回 (换不换, {"换": 分, "不换": 分})，换的更高才换，一样高不换。"""
-    take = walker.copy()
-    advance(take, True)
-    leave = walker.copy()
-    advance(leave, False)
-    scores = {"换": scorer.team_score(take.team), "不换": scorer.team_score(leave.team)}
+    """walker 复制两份，advance 分别按换、不换推一步，比推完之后整个队伍的分（带血量和命数，
+    换了人的那一格是满血）。返回 (换不换, {"换": 分, "不换": 分})，换的更高才换，一样高不换。"""
+    scores = {
+        label: scorer.team_score(*_after_advance(walker, advance, take, hps), lives)
+        for label, take in (("换", True), ("不换", False))
+    }
     return scores["换"] > scores["不换"], scores
 
 
-def decide_scientist(scorer: Scorer, walker: Walker) -> tuple[bool, dict[str, float]]:
+def decide_scientist(
+    scorer: Scorer, walker: Walker, hps: Sequence[float] | None = None, lives: int = MAX_LIVES
+) -> tuple[bool, dict[str, float]]:
     """walker 停在研究员的地方：返回 (换不换, {"换": 分, "不换": 分})，比法见 _compare_choices。
 
+    hps 是现在队伍每只的血量比例（不传是全部满血），lives 是剩几条命。
     不换时可能有一个 NPC 换，也按 seed 推出来。它给的那只不在租借宝可梦里时不换，分是空的。
     """
     if walker.offer() not in scorer.rentals:
         return False, {}
-    return _compare_choices(scorer, walker, Walker.scientist)
+    return _compare_choices(scorer, walker, Walker.scientist, hps, lives)
 
 
-def decide_catch(scorer: Scorer, walker: Walker) -> tuple[bool, dict[str, float]]:
+def decide_catch(
+    scorer: Scorer, walker: Walker, hps: Sequence[float] | None = None, lives: int = MAX_LIVES
+) -> tuple[bool, dict[str, float]]:
     """walker 停在抓到下一只的地方：返回 (换不换, {"换": 分, "不换": 分})，比法见 _compare_choices。
 
+    hps 是现在队伍每只的血量比例（不传是全部满血），lives 是剩几条命。
     不抓和抓了不换完全一样（2026-11-22 实测三局：自己不抓，队友照样拿走），所以不算这一种。
     """
-    return _compare_choices(scorer, walker, Walker.catch)
+    return _compare_choices(scorer, walker, Walker.catch, hps, lives)
 
 
 def best_path(
@@ -296,14 +333,22 @@ def best_path(
     return path, score
 
 
-def plan_swaps(scorer: Scorer, walker: Walker) -> list[bool]:
-    """从开局一路推下去，按上面的规则预计三关换不换（写日志用；真打时每关再按当时的队伍定）。"""
+def plan_choices(scorer: Scorer, walker: Walker) -> list[Choice]:
+    """从 walker 现在的地方一路推到最后，按上面的规则记下每个决定：遇到研究员定换不换，
+    抓到一只定换不换，按先后（背包客不用决定，不记）。之后的血量不知道，按全部满血、4 条命算。
+    """
     walker = walker.copy()
-    walker.side_events(lambda w: decide_scientist(scorer, w)[0])
-    swaps = []
+    choices: list[Choice] = []
+
+    def decide_side(w: Walker) -> bool:
+        take = decide_scientist(scorer, w)[0]
+        choices.append(("scientist", take))
+        return take
+
+    walker.side_events(decide_side)
     while walker.next_event() == "catch":
         take, _ = decide_catch(scorer, walker)
-        swaps.append(take)
+        choices.append(("catch", take))
         walker.catch(take)
-        walker.side_events(lambda w: decide_scientist(scorer, w)[0])
-    return swaps
+        walker.side_events(decide_side)
+    return choices

@@ -9,7 +9,7 @@ from ruamel.yaml import YAML
 
 from .game_config import GameConfig
 from .map import Maps
-from .snapshot import GameStateSnapshot, Shiny
+from .snapshot import MAX_LIVES, Choice, GameStateSnapshot, Shiny
 
 
 class GameState:
@@ -38,6 +38,7 @@ class GameState:
                 faints=[],
                 fielded=[],
                 choices=[],
+                planned=[],
                 route_score=0.0,
                 stage_score=0.0,
                 boss_score=0.0,
@@ -83,6 +84,11 @@ class GameState:
         self.fielded: list[str] = state.get("fielded", [])
         # 这一局自己做过的决定，按先后：每抓到一只换没换、每个研究员换没换（upstream.Walker 按它推随机数）
         self.choices: list[bool] = state.get("choices", [])
+        # 开局（大厅菜单读到 seed 时）算好的整局的选择，按先后；第 len(choices) 项就是现在要做的这一个。
+        # 路上对不上时从现在起重算替换。锁定的图下一局照用，所以 start_run 不清，check_keep 清旧数据时一起清
+        self.planned: list[Choice] = [
+            cast(Choice, tuple(item)) for item in state.get("planned", [])
+        ]
         # 这张图选首发和路线时的总分，以及其中三关的分、首领分（见 plan.py），最高都是 1。
         # 旧版本存的 route_score 是旧算法的分，那时没有 stage_score、boss_score，读出来是 0
         self.route_score: float = state.get("route_score", 0.0)
@@ -97,8 +103,8 @@ class GameState:
 
     @property
     def lives(self) -> int:
-        """还剩几条命：4 减去这一局已经打完的各关倒下的次数。"""
-        return 4 - sum(self.faints)
+        """还剩几条命：开局的命数减去这一局已经打完的各关倒下的次数。"""
+        return MAX_LIVES - sum(self.faints)
 
     def start_run(self) -> None:
         """join 开始时调用：记下这一局的开始时间，清掉上一局打到一半的数据（崩溃后重跑也一样）。"""
@@ -133,6 +139,7 @@ class GameState:
         self.candidates = []
         self.lock_pokemon_index = None
         self.maps = None
+        self.planned = []
         self.route_score = 0.0
         self.stage_score = 0.0
         self.boss_score = 0.0
@@ -150,7 +157,7 @@ class GameState:
         """
         config = self._config
         won = self.num_caught == 4
-        faints = 4 - self.lives
+        faints = MAX_LIVES - self.lives
         minutes: float = (time.time() - self.started) / 60
         self.lock_results.append(won)
         self.caught_total += self.num_caught
@@ -240,6 +247,7 @@ class GameState:
             faints=self.faints,
             fielded=self.fielded,
             choices=self.choices,
+            planned=self.planned,
             route_score=self.route_score,
             stage_score=self.stage_score,
             boss_score=self.boss_score,

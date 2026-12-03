@@ -4,12 +4,11 @@ import logging
 from typing import cast
 
 from control_switch.actions import press_until, wait_until
-from control_switch.games.swsh.lair import upstream
+from control_switch.games.swsh.lair import run_plan
 from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.next_columns import next_columns
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.games.swsh.lair.steps.battle import Messages
-from control_switch.games.swsh.lair.steps.catch import walker_by_seed
 from control_switch.types import Rect
 from control_switch.verify import ImageChecker
 from control_switch.verify.text import contains
@@ -224,27 +223,37 @@ def _handle_backpacker(sw: LairSession) -> None:
 
 
 def _handle_scientist(sw: LairSession) -> None:
-    """研究员问要不要换租借宝可梦：按 seed 算出它实际会给哪只（upstream.Walker.offer），
-    换和不换（可能有一个 NPC 换）两种整个队伍的分，换的更高才换（upstream.decide_scientist），决定记进 game.choices。
+    """研究员问要不要换租借宝可梦：照开局算好的做（game.planned，见 run_plan.decide_step），决定记进 game.choices。
 
+    队伍有一只不是满血或者命数少了，就用上一场开始时读到的血量和命数重算这一项；
+    对不上开局算好的，从现在重算后面的选择。重算和开局都按 seed 推的队伍
+    （upstream.Walker.offer 算它实际给哪只，不换时可能有一个 NPC 换），不用 game.team 的名字。
     换之前画面上不会出现要换成哪只，所以这里不核对，算出来换就按 A，不换按 B；
     按 seed 推出的整个队伍记进 game.expected_team，下一场战斗读到队伍后再核对（见 battle._read_team）。
     路线上没记着这个研究员的，按不换，也不记决定和预期队伍。
     """
-    found = walker_by_seed(sw)
+    found = run_plan.walker_by_seed(sw)
     give = None
     take = False
+    followed = False
     scores: dict[str, float] = {}
     expected_team = None
     if found is not None:
         scorer, walker = found
         if walker.next_event() == "scientist":
             give = walker.offer()
-            take, scores = upstream.decide_scientist(scorer, walker)
+            decision = run_plan.decide_step(
+                sw, "scientist", scorer, walker, run_plan.current_hps(sw, walker.team)
+            )
+            take, scores, followed = decision.take, decision.scores, decision.followed
             walker.scientist(take)
             expected_team = list(walker.team)
         else:
-            logging.warning("路线上没记着这个研究员，按不换（后面按 seed 推的队伍会错位）")
+            logging.warning(
+                "路线上没记着这个研究员，按不换（后面按 seed 推的队伍会错位）；"
+                "开局算好的对不上，从现在重算后面的选择"
+            )
+            run_plan.replan_from_now(sw, scorer, walker)
             found = None
 
     wait_until(
@@ -253,7 +262,12 @@ def _handle_scientist(sw: LairSession) -> None:
         "研究员问换不换",
     )
     own = sw.game.team[0][0]
-    score_text = f"（换 {scores['换']:.2f}，不换 {scores['不换']:.2f}）" if scores else ""
+    if followed:
+        score_text = "（按开局算好的）"
+    elif scores:
+        score_text = f"（换 {scores['换']:.2f}，不换 {scores['不换']:.2f}）"
+    else:
+        score_text = ""
     logging.info(
         f"研究员：按 seed 算给的是 {give}，{'换' if take else '不换'}{score_text}，现在是 {own}"
     )

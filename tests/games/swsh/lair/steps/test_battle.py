@@ -22,6 +22,7 @@ from control_switch.device import Controller
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.readers import TeamStatus
 from control_switch.games.swsh.lair.session import LairSession
+from control_switch.games.swsh.lair.snapshot import Choice
 from control_switch.types import Rect
 from control_switch.verify import ImageChecker
 
@@ -423,6 +424,88 @@ def test_read_team_warns_with_whole_expected_and_actual_team_and_keeps_actual_wh
     assert sw.game.team == [(name, 1.0) for name in TEAM]
     assert sw.game.expected_team is None
     assert fake_readers.calls.count("read_team") == 1
+
+
+# 路线 (1,1) → (2,3) → (3,1)：第一关抓了不换、研究员换了之后，按 seed 预期的队伍
+AFTER_SCIENTIST = ["oranguru", "maractus", "galvantula", "fraxure"]
+STALE_PLAN: list[Choice] = [("catch", False), ("scientist", True), ("catch", True), ("catch", True)]
+
+
+def after_scientist(
+    sw: LairSession, prepare_run: PrepareRun, expected_team: list[str] | None
+) -> None:
+    """选好首发和路线（路线上第一关之后有研究员），第一关抓了不换、研究员换了：choices 是 [False, True]，
+    开局算好的是 STALE_PLAN，预期队伍是 expected_team。
+    """
+    prepare_run(sw)
+    maps = sw.game.maps
+    assert maps is not None
+    maps["route"] = [[0, 0], [1, 1], [2, 3], [3, 1], [4, 0]]
+    maps["current_index"] = 2
+    sw.game.choices = [False, True]
+    sw.game.planned = list(STALE_PLAN)
+    sw.game.expected_team = expected_team
+
+
+def test_read_team_replans_choices_from_next_catch_when_team_differs_from_expected(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """研究员之后读到的队伍和预期的不一样（预期 oranguru、maractus、galvantula、fraxure，实际是 TEAM）：
+    以实际为准，从下一次抓到起重算后面的选择：planned 里已经用过的前两项不动，后面换成按实际队伍推出来的
+    （抓不换、抓换，改动前的代码算出来的），日志写明重算。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session()
+    after_scientist(sw, prepare_run, AFTER_SCIENTIST)
+    module._read_team(sw)
+    assert sw.game.team == [(name, 1.0) for name in TEAM]
+    assert sw.game.planned == [
+        ("catch", False),
+        ("scientist", True),
+        ("catch", False),
+        ("catch", True),
+    ]
+    assert any("重算" in record.getMessage() for record in caplog.records)
+
+
+def test_read_team_does_not_replan_and_logs_when_actual_team_cannot_be_replayed(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """队伍和预期不一样，但按 seed 推不出后面的选择（存档里没有 seed）：日志写「推不出后面的选择，不重算」，
+    planned 不变，不抛异常，game.team 仍以读到的为准。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session()
+    after_scientist(sw, prepare_run, AFTER_SCIENTIST)
+    sw.game.seed = None
+    module._read_team(sw)
+    assert sw.game.planned == STALE_PLAN
+    assert sw.game.team == [(name, 1.0) for name in TEAM]
+    assert any("推不出后面的选择，不重算" in record.getMessage() for record in caplog.records)
+
+
+def test_read_team_keeps_planned_when_team_matches_expected(
+    make_lair_session: SessionFactory, prepare_run: PrepareRun
+) -> None:
+    """研究员之后读到的队伍和预期的一样：planned 不动。"""
+    sw = make_lair_session()
+    after_scientist(sw, prepare_run, list(TEAM))
+    module._read_team(sw)
+    assert sw.game.planned == STALE_PLAN
+
+
+def test_read_team_keeps_planned_when_there_is_no_expected_team(
+    make_lair_session: SessionFactory, prepare_run: PrepareRun
+) -> None:
+    """没有预期的队伍（不是研究员之后的战斗）：planned 不动。"""
+    sw = make_lair_session()
+    after_scientist(sw, prepare_run, None)
+    module._read_team(sw)
+    assert sw.game.planned == STALE_PLAN
 
 
 def test_read_team_does_not_warn_when_there_is_no_expected_team(

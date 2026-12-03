@@ -5,7 +5,7 @@
 | 步骤 | 文件 | 做什么 |
 |---|---|---|
 | initialize | `steps/initialize.py` | 脚本开始时清日志 |
-| join | `steps/join.py` | 过掉科学家的对话、读极矿石和球，选神兽，选初始租借宝可梦，读路线图并规划路线 |
+| join | `steps/join.py` | 过掉科学家的对话、读极矿石和球，选神兽，在大厅菜单读 seed，把整局算好（首发、路线、每次抓到后换不换、每个研究员那里换不换，见 `run_plan.py`），选初始租借宝可梦，读路线图核对 |
 | path | `steps/path.py` | 处理路线上的岔路口、背包客、研究员、树果，直到进入战斗 |
 | battle | `steps/battle.py` | 选招式、决定要不要极巨化、记录天气场地和倒下次数 |
 | catch | `steps/catch.py` | 抓宝可梦，普通关决定换不换 |

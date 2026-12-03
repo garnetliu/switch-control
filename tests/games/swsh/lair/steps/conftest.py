@@ -122,16 +122,17 @@ def starters(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Lair]:
 def prepare_run(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Lair]:
     """返回一个函数：把 LairSession 的状态设成「选完初始宝可梦和路线」之后的样子，返回这一局的 Lair。
 
-    和 join 里选首发时做的一样：读到 seed，从 readers.read_rentals（换成假的）读三只候选，按 seed 算租借、遭遇、
-    地图类型，用 upstream 选首发和路线，写进 sw.game（也存进临时目录里的 game_state_file）。
+    和 join 里大厅菜单读到 seed 之后做的一样：readers.read_seed、readers.read_rentals 换成假的，
+    用 run_plan.plan_run 按 seed 算租借、遭遇、地图类型，用 upstream 选首发和路线、算好整局的选择（game.planned），
+    写进 sw.game（也存进临时目录里的 game_state_file）。
     """
 
     def prepare(sw: LairSession, seed: int = SEED) -> Lair:
-        join = importlib.import_module("control_switch.games.swsh.lair.steps.join")
+        run_plan = importlib.import_module("control_switch.games.swsh.lair.run_plan")
         pin_events(sw)
         lair = install_rentals(monkeypatch, sw, seed)
-        sw.game.check_keep(str(sw.game.boss), seed)
-        join._assign_new_starter(sw)
+        monkeypatch.setattr(readers_module(), "read_seed", lambda sw: seed)
+        run_plan.plan_run(sw, str(sw.game.boss))
         return lair
 
     return prepare

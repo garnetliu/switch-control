@@ -11,7 +11,7 @@
 import importlib
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any, cast
@@ -24,6 +24,7 @@ from control_switch.games.swsh.lair import upstream
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.next_columns import next_columns
 from control_switch.games.swsh.lair.session import LairSession
+from control_switch.games.swsh.lair.snapshot import Choice
 from control_switch.verify import ImageChecker
 
 module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.steps.path")
@@ -129,7 +130,11 @@ def test_path_handles_scientist_without_known_event_by_not_swapping(
     """遇到研究员、算不出队伍（walker_by_seed 返回 None）：等「希望交换成」的画面，按 B 不换，等问话消失，进入战斗；
     决定不记进 choices，事件表里 0-0 记的是 ["scientist"]。
     """
-    monkeypatch.setattr(module, "walker_by_seed", lambda sw: None)
+    monkeypatch.setattr(
+        importlib.import_module("control_switch.games.swsh.lair.run_plan"),
+        "walker_by_seed",
+        lambda sw: None,
+    )
     sw = make_lair_session([SCIENTIST, RESEARCHER_ASK, RESEARCHER_GONE, BATTLE])
     prepared(sw, prepare_run)
     sw.game.team = [("pangoro", 1.0)]
@@ -235,6 +240,8 @@ def scientist_state(sw: LairSession, prepare_run: PrepareRun) -> None:
     maps["current_index"] = 2
     sw.game.choices = [False]
     sw.game.team = [(name, 1.0) for name in ["pangoro", "maractus", "galvantula", "cofagrigus"]]
+    # 开局算好的选择清掉：研究员这里按当时的队伍算（换不换由 decide_scientist 定，用例可以替换它）
+    sw.game.planned = []
 
 
 def test_handle_scientist_keeps_pokemon_and_warns_when_next_event_is_not_scientist(
@@ -278,10 +285,9 @@ def test_handle_scientist_swaps_without_checking_screen_when_decision_is_to_swap
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
     controller: Any,
-    monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """决定换、画面是真实的「你希望交换成别的租用宝可梦吗？」（上面没有要换成哪只的名字）：按 A，
+    """开局算好的是换、画面是真实的「你希望交换成别的租用宝可梦吗？」（上面没有要换成哪只的名字）：按 A，
     决定 True 记进 choices，自己这只换成按 seed 算的 oranguru、满血，状态存盘；
     日志里没有「对不上」，也没有「画面上」。
 
@@ -291,11 +297,10 @@ def test_handle_scientist_swaps_without_checking_screen_when_decision_is_to_swap
     （期望值是 Walker 推 replay([False]) 再 scientist(True) 实际跑出来的。）
     """
     caplog.set_level(logging.DEBUG)
-    monkeypatch.setattr(
-        upstream, "decide_scientist", lambda scorer, walker: (True, {"不换": 1.0, "换": 2.0})
-    )
     sw = make_lair_session([RESEARCHER_ASK, RESEARCHER_GONE])
     scientist_state(sw, prepare_run)
+    # 开局算好的这一项是换（任务 11 起研究员照开局算好的做，不再每次现算）
+    sw.game.planned = [("catch", False), ("scientist", True), ("catch", False), ("catch", False)]
     assert sw.game.team[3] == ("cofagrigus", 1.0)
     module._handle_scientist(sw)
     assert controller.pressed == ["A"]
@@ -317,7 +322,12 @@ def test_handle_scientist_decides_on_seed_team_not_on_stale_game_team(
     """
     seen: list[list[str]] = []
 
-    def record(scorer: upstream.Scorer, walker: upstream.Walker) -> tuple[bool, dict[str, float]]:
+    def record(
+        scorer: upstream.Scorer,
+        walker: upstream.Walker,
+        hps: Sequence[float] | None = None,
+        lives: int = 4,
+    ) -> tuple[bool, dict[str, float]]:
         seen.append(list(walker.team))
         return False, {"不换": 2.0, "换": 1.0}
 
@@ -338,7 +348,9 @@ def test_handle_scientist_logs_both_scores_from_decision(
     """decide_scientist 返回的两边的分（这里换 7.25、不换 8.75）都写进日志。"""
     caplog.set_level(logging.DEBUG)
     monkeypatch.setattr(
-        upstream, "decide_scientist", lambda scorer, walker: (False, {"换": 7.25, "不换": 8.75})
+        upstream,
+        "decide_scientist",
+        lambda scorer, walker, hps=None, lives=4: (False, {"换": 7.25, "不换": 8.75}),
     )
     sw = make_lair_session([RESEARCHER_ASK, RESEARCHER_GONE])
     scientist_state(sw, prepare_run)
@@ -361,6 +373,221 @@ def test_handle_scientist_declines_with_real_scores_in_scientist_state(
     module._handle_scientist(sw)
     messages = [record.getMessage() for record in caplog.records]
     assert any("6.96" in message and "8.02" in message for message in messages)
+
+
+# 研究员：照开局算好的做。scientist_state 里第一关已经抓了不换（choices 是 [False]），
+# 研究员实际给 oranguru，不换时第 4 格的 fraxure 会被 NPC 换成 slowbro，换的话第 4 格仍是 fraxure
+SCIENTIST_PLAN: list[Choice] = [
+    ("catch", False),
+    ("scientist", False),
+    ("catch", False),
+    ("catch", False),
+]
+
+
+def fail_if_called(*args: Any, **kwargs: Any) -> Any:
+    raise AssertionError("不该重算")
+
+
+def forbid_recalculation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """upstream.decide_scientist、upstream.plan_choices 换成一调用就报错的函数：用来确认照开局算好的做、没有重算。"""
+    monkeypatch.setattr(upstream, "decide_scientist", fail_if_called)
+    monkeypatch.setattr(upstream, "plan_choices", fail_if_called)
+
+
+def messages_of(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [record.getMessage() for record in caplog.records]
+
+
+def test_handle_scientist_uses_planned_swap_without_recalculating_when_hp_is_full(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    controller: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """这一项是 ("scientist", True)（和现算的不换不一样）、队伍满血、命数没少：照用换，不调 decide_scientist 和
+    plan_choices，按 A；决定记进 choices，自己换成 oranguru、满血，预期队伍照旧记进 expected_team
+    （第 4 格是 fraxure），planned 不变。
+    """
+    sw = make_lair_session([RESEARCHER_ASK, RESEARCHER_GONE])
+    scientist_state(sw, prepare_run)
+    planned: list[Choice] = [
+        ("catch", False),
+        ("scientist", True),
+        ("catch", False),
+        ("catch", False),
+    ]
+    sw.game.planned = list(planned)
+    forbid_recalculation(monkeypatch)
+    module._handle_scientist(sw)
+    assert controller.pressed == ["A"]
+    assert sw.game.choices == [False, True]
+    assert sw.game.team[0] == ("oranguru", 1.0)
+    assert sw.game.expected_team == ["oranguru", "maractus", "galvantula", "fraxure"]
+    assert sw.game.planned == planned
+
+
+def test_handle_scientist_uses_planned_decline_and_records_expected_team(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    controller: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """这一项是 ("scientist", False)：按 B，不调 decide_scientist 和 plan_choices，预期队伍是第 4 格被 NPC
+    换成 slowbro 的四只（同不换时按 seed 推出来的）。
+    """
+    sw = make_lair_session([RESEARCHER_ASK, RESEARCHER_GONE])
+    scientist_state(sw, prepare_run)
+    sw.game.planned = list(SCIENTIST_PLAN)
+    forbid_recalculation(monkeypatch)
+    module._handle_scientist(sw)
+    assert controller.pressed == ["B"]
+    assert sw.game.choices == [False, False]
+    assert sw.game.expected_team == ["pangoro", "maractus", "galvantula", "slowbro"]
+
+
+@pytest.mark.parametrize(
+    "planned",
+    [
+        pytest.param([("catch", False), ("catch", True)], id="event_is_catch"),
+        pytest.param([("catch", False)], id="used_up"),
+    ],
+)
+def test_handle_scientist_recalculates_from_now_when_planned_does_not_match(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    controller: Any,
+    caplog: pytest.LogCaptureFixture,
+    planned: list[Choice],
+) -> None:
+    """对不上（这一项是抓到而这里遇到的是研究员，或者 planned 用完了）：日志写明，从现在重算
+    （按 seed 推的队伍，不用 game.team），planned 里从现在起的部分换成重算的（研究员不换、抓不换、抓不换，
+    改动前的代码算出来的），前面已经用过的不动，这一次用重算的第一项：按 B。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session([RESEARCHER_ASK, RESEARCHER_GONE])
+    scientist_state(sw, prepare_run)
+    sw.game.planned = list(planned)
+    module._handle_scientist(sw)
+    assert controller.pressed == ["B"]
+    assert sw.game.choices == [False, False]
+    assert sw.game.planned == [
+        ("catch", False),
+        ("scientist", False),
+        ("catch", False),
+        ("catch", False),
+    ]
+    assert any("重算" in message for message in messages_of(caplog))
+
+
+def test_handle_scientist_logs_hp_and_lives_when_hurt_but_keeps_planned_if_same(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    controller: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """命数少了（倒下 1 次）、队伍满血：用当时的血量和命数重算这一项，结论和开局算的一样（不换），
+    照做，planned 不变，日志里没有「按当前血量重算」。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session([RESEARCHER_ASK, RESEARCHER_GONE])
+    scientist_state(sw, prepare_run)
+    sw.game.planned = list(SCIENTIST_PLAN)
+    sw.game.faints = [1]
+    module._handle_scientist(sw)
+    assert controller.pressed == ["B"]
+    assert sw.game.planned == SCIENTIST_PLAN
+    assert not any("按当前血量重算" in message for message in messages_of(caplog))
+
+
+def test_handle_scientist_follows_recalculated_choice_and_replans_the_rest_when_hp_changes_it(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    controller: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """自己上一场开始时只剩 0.1 血、只剩 1 条命（倒下 3 次），开局算好的是不换（满血时换 6.96、不换 8.02）：
+    按当前血量重算，换了之后第 1 格是满血的 oranguru 换 6.96，不换时自己是 0.1 血 × 1 条命，不换 4.74，
+    结论变成换。照重算的做（按 A，自己换成 oranguru），日志写「按当前血量重算，不换改成换」，
+    重算后面的选择（后面的仍按满血算：抓换、抓不换，改动前的代码算出来的）：
+    planned 是 抓不换、研究员换、抓换、抓不换。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session([RESEARCHER_ASK, RESEARCHER_GONE])
+    scientist_state(sw, prepare_run)
+    sw.game.planned = list(SCIENTIST_PLAN)
+    sw.game.faints = [3]
+    sw.game.team = [
+        ("pangoro", 0.1),
+        ("maractus", 1.0),
+        ("galvantula", 1.0),
+        ("cofagrigus", 1.0),
+    ]
+    module._handle_scientist(sw)
+    assert controller.pressed == ["A"]
+    assert sw.game.choices == [False, True]
+    assert sw.game.team[0] == ("oranguru", 1.0)
+    assert sw.game.planned == [
+        ("catch", False),
+        ("scientist", True),
+        ("catch", True),
+        ("catch", False),
+    ]
+    assert any("按当前血量重算，不换改成换" in message for message in messages_of(caplog))
+
+
+def test_handle_scientist_matches_hp_to_pokemon_after_npc_took_one_in_seed_team(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    controller: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """上一关抓了不换，按 seed 是第 4 格的队友拿走了 fraxure，而 game.team 还是上一场开始时读的旧队伍
+    （第 4 格 cofagrigus 只剩 0.1 血）。残血的 cofagrigus 已经不在队伍里，换上来的 fraxure 是满血：
+    队伍全部满血，照开局算好的不换（按 B），不重算（decide_scientist、plan_choices 一调用就报错）。
+    """
+    sw = make_lair_session([RESEARCHER_ASK, RESEARCHER_GONE])
+    scientist_state(sw, prepare_run)
+    sw.game.planned = list(SCIENTIST_PLAN)
+    sw.game.team = [
+        ("pangoro", 1.0),
+        ("maractus", 1.0),
+        ("galvantula", 1.0),
+        ("cofagrigus", 0.1),
+    ]
+    forbid_recalculation(monkeypatch)
+    module._handle_scientist(sw)
+    assert controller.pressed == ["B"]
+    assert sw.game.planned == SCIENTIST_PLAN
+
+
+def test_handle_scientist_replans_when_route_has_no_scientist_but_one_appears(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    controller: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """路线上这一段没记着研究员（walker 的下一个事件是抓），实际却遇到了一个（路上多了一个）：这一项和实际对不上，
+    日志写明「对不上」，planned 里已经用过的第 1 项不动，从 len(choices) 起换成按 seed 推到现在重算的结果；
+    这个多出来的研究员按 B 不换，不记进 choices，预期队伍是 None。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session([RESEARCHER_ASK, RESEARCHER_GONE])
+    prepared(sw, prepare_run, [[0, 0], [1, 1], [2, 2], [3, 1], [4, 0]])
+    maps = sw.game.maps
+    assert maps is not None
+    maps["current_index"] = 2
+    sw.game.choices = [False]
+    sw.game.team = [(name, 1.0) for name in ["pangoro", "maractus", "galvantula", "fraxure"]]
+    placeholder: list[Choice] = [("catch", False), ("scientist", True), ("scientist", True)]
+    sw.game.planned = list(placeholder)
+    module._handle_scientist(sw)
+    # 重算的结果：按 seed 推到现在（第一关抓了不换），后面两关都不换（改动前的代码算出来的）
+    assert sw.game.planned == [("catch", False), ("catch", False), ("catch", False)]
+    assert controller.pressed == ["B"]
+    assert sw.game.choices == [False]
+    assert sw.game.expected_team is None
+    assert any("对不上" in record.getMessage() for record in caplog.records)
 
 
 def test_handle_scientist_raises_timeout_error_when_question_never_appears(

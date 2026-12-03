@@ -29,12 +29,19 @@ from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.map import Maps, MapType
 from control_switch.games.swsh.lair.readers import Legends
 from control_switch.games.swsh.lair.session import LairSession
+from control_switch.games.swsh.lair.snapshot import Choice
 from control_switch.session import Frame
 from control_switch.types import Rect
 
 module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.steps.join")
 readers: ModuleType = importlib.import_module("control_switch.games.swsh.lair.readers")
 join = module.join
+
+
+def run_plan_module() -> ModuleType:
+    """lair/run_plan.py 这个模块（用到的时候才导入，实现没做时只有用到它的用例失败）。"""
+    return importlib.import_module("control_switch.games.swsh.lair.run_plan")
+
 
 IMAGES = Path(__file__).resolve().parents[4] / "images"
 MAP_2X2 = (IMAGES / "地图类型-2x2.jpg").read_bytes()
@@ -620,6 +627,35 @@ def test_select_target_picks_first_menu_item_and_warns_when_configured_boss_is_n
     assert any("选择传说Boss选中了第 1 项" in message for message in messages)
 
 
+def test_select_target_plans_whole_run_after_lobby_menu_is_drawn_and_before_choosing_solo(
+    make_lair_session: SessionFactory,
+    fake_images: ImageFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+) -> None:
+    """等到大厅菜单画完之后、选「发起单人挑战！」之前，调一次 plan_run(sw, 首领)：调用那一刻按过的键只有
+    进传说菜单和保存的三个 A，还没按 DDOWN 和确认单人挑战的 A；调完之后才按 DDOWN、A。
+    """
+    calls: list[tuple[str | None, list[str]]] = []
+
+    def fake_plan_run(sw: LairSession, boss: str | None) -> None:
+        calls.append((boss, list(controller.pressed)))
+
+    monkeypatch.setattr(run_plan_module(), "plan_run", fake_plan_run)
+    sw = make_lair_session(
+        [
+            legend_menu(fake_images),
+            plain(fake_images),
+            black(fake_images),
+            lobby_menu(fake_images),
+            lobby_menu(fake_images, selected=1),
+        ],
+    )
+    assert module._select_target(sw) == "tapu-lele"
+    assert calls == [("tapu-lele", ["A", "A", "A"])]
+    assert controller.pressed == ["A", "A", "A", "DDOWN", "A"]
+
+
 @pytest.mark.usefixtures("skip_prepare_run")
 def test_join_raises_timeout_error_when_legend_menu_never_appears(
     make_lair_session: SessionFactory,
@@ -829,7 +865,7 @@ def test_select_starter_raises_timeout_error_when_screen_never_appears(
     """选宝可梦的界面（左上角「按顺序选择」）一直不出现：抛 TimeoutError，报错里有「选宝可梦的界面」。"""
     sw = make_lair_session([plain(fake_images)])
     with pytest.raises(TimeoutError, match="选宝可梦的界面"):
-        module._select_starter(sw, "tapu-lele")
+        module._select_starter(sw)
 
 
 def test_select_starter_reuses_locked_choice_when_boss_and_seed_match(
@@ -837,36 +873,32 @@ def test_select_starter_reuses_locked_choice_when_boss_and_seed_match(
     prepare_run: PrepareRun,
     fake_images: ImageFactory,
     controller: Any,
-    caplog: pytest.LogCaptureFixture,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """这张图锁定了（lock_path）、boss 和 seed 都对得上：返回 True，沿用上一局的首发和路线，
-    不再读选宝可梦界面上的三只（readers.read_rentals 换成一调用就报错的函数）；按 A 确认首发；日志里有「锁定了这张图」。
+    """这张图锁定了（lock_path）、整局的选择早在大厅菜单算好了（plan_run 沿用）：选宝可梦的界面上三只和
+    game.candidates 一样，沿用上一局的首发和路线，不重算；按 A 确认首发。
     """
-    caplog.set_level(logging.DEBUG)
     sw = make_lair_session([starter_screen(fake_images), cursor(fake_images, 0)])
     prepare_run(sw)
     sw.game.lock_path = True
-    no_rentals(monkeypatch)
     maps_before = sw.game.maps
-    assert module._select_starter(sw, "tapu-lele") is True
+    assert module._select_starter(sw) is True
     assert controller.pressed == ["A"]
     assert sw.game.maps is maps_before
-    assert any("锁定了这张图，沿用上一局的 starter 选择" in message for message in logged(caplog))
 
 
-def test_select_starter_assigns_new_starter_when_not_locked(
+def test_select_starter_selects_planned_starter_when_not_locked(
     make_lair_session: SessionFactory,
     starters: Starters,
     fake_images: ImageFactory,
     controller: Any,
 ) -> None:
-    """没有锁定：返回 False，调 readers.read_rentals 读三只候选，按 seed 选首发和路线（首发第 1 位流氓熊猫，路线
-    (1,1) → (2,2) → (3,1)），路线分记成改动前的代码算出来的 20.356，按 A 确认首发。
+    """没有锁定：在大厅菜单读到 seed 时 plan_run 已经选好首发和路线（首发第 1 位流氓熊猫，路线
+    (1,1) → (2,2) → (3,1)），路线分记成改动前的代码算出来的 20.356；界面上读到的三只和算的一样，按 A 确认首发。
     """
     sw = make_lair_session([starter_screen(fake_images), cursor(fake_images, 0)])
     lair = starters(sw)
-    assert module._select_starter(sw, "tapu-lele") is False
+    run_plan_module().plan_run(sw, "tapu-lele")
+    assert module._select_starter(sw) is False
     assert controller.pressed == ["A"]
     assert sw.game.lock_pokemon_index == 0
     assert sw.game.rental_pool == lair.candidates()
@@ -877,6 +909,65 @@ def test_select_starter_assigns_new_starter_when_not_locked(
     assert sw.game.stage_score == 0.0
     assert sw.game.boss_score == 0.0
     assert "pangoro" in sw.config.game_state_file.read_text(encoding="utf-8")
+
+
+def test_select_starter_does_not_replan_when_rentals_on_screen_match_the_plan(
+    make_lair_session: SessionFactory,
+    starters: Starters,
+    fake_images: ImageFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """界面上的三只（readers.read_rentals）和 game.candidates 一样：直接选首发，不再算（planned 不变，
+    日志里没有「对不上」）。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session([starter_screen(fake_images), cursor(fake_images, 0)])
+    starters(sw)
+    run_plan_module().plan_run(sw, "tapu-lele")
+    sentinel: list[Choice] = [("scientist", True)]
+    sw.game.planned = list(sentinel)
+    module._select_starter(sw)
+    assert sw.game.planned == sentinel
+    assert not any("对不上" in message for message in logged(caplog))
+
+
+def test_select_starter_replans_with_extra_random_numbers_when_rentals_on_screen_differ(
+    make_lair_session: SessionFactory,
+    starters: Starters,
+    fake_images: ImageFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    controller: Any,
+) -> None:
+    """界面上的三只（galvantula、maractus、cofagrigus）和算的（pangoro、galvantula、maractus）不一样：
+    照原来的 _matching_lair 多取 1 个随机数重算（这样算出来的前三只和界面一样），日志写明对不上，
+    game.candidates 换成界面上的，从选首发起重新算：地图是 2x3，首发第 3 位 cofagrigus，路线 (1,1) → (2,3) → (3,3)，
+    planned 换成新的（抓不换、抓不换、抓换，改动前的代码算出来的）；按 DDOWN 把光标移到第 3 位再按 A。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session(
+        [
+            starter_screen(fake_images),
+            cursor(fake_images, 0),
+            cursor(fake_images, 1),
+            cursor(fake_images, 2),
+        ]
+    )
+    starters(sw)
+    run_plan_module().plan_run(sw, "tapu-lele")
+    assert sw.game.candidates == ["pangoro", "galvantula", "maractus"]
+    shown = ["galvantula", "maractus", "cofagrigus"]
+    monkeypatch.setattr(readers, "read_rentals", lambda sw: list(shown))
+    assert module._select_starter(sw) is False
+    assert sw.game.lock_path is False
+    assert sw.game.candidates == shown
+    assert sw.game.lock_pokemon_index == 2
+    assert sw.game.maps is not None
+    assert sw.game.maps["type"] == "2x3"
+    assert sw.game.maps["route"] == [[0, 0], [1, 1], [2, 3], [3, 3], [4, 0]]
+    assert sw.game.planned == [("catch", False), ("catch", False), ("catch", True)]
+    assert any("对不上" in message for message in logged(caplog))
+    assert controller.pressed == ["DDOWN", "DDOWN", "A"]
 
 
 # ---------------------------------------------------------------- _move_starter_cursor

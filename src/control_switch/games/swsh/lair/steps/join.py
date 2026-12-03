@@ -11,11 +11,10 @@ from control_switch.actions import (
     press_until,
     wait_until,
 )
-from control_switch.games.swsh.lair import readers, upstream
+from control_switch.games.swsh.lair import readers, run_plan
 from control_switch.games.swsh.lair.lair import Lair
-from control_switch.games.swsh.lair.map import MapNode, Maps, MapType
+from control_switch.games.swsh.lair.map import Maps, MapType
 from control_switch.games.swsh.lair.map_type_reader import MapTypeReader
-from control_switch.games.swsh.lair.plan import Plan, positions
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.log import new_log
 from control_switch.verify import ImageChecker
@@ -29,7 +28,7 @@ def join(sw: LairSession) -> str:
     boss = _select_target(sw)
     sw.game.unspecified = boss is None
     sw.game.save()
-    kept = _select_starter(sw, boss)
+    kept = _select_starter(sw)
     _select_path(sw, kept)
     return "path"
 
@@ -107,7 +106,7 @@ def _select_target(sw: LairSession):
     _prepare_run 已经处理过中途退出的罚款和提醒，并关掉了对话框；这里按 A 重新开始对话：
     开场白 →「现在就出发 / 我想听讲解 / 还是先算了」→ 选「现在就出发」→
     「看来您手边有宝可梦所在位置的记录呢」→「请问您要去找哪个宝可梦呢」→ 传说菜单。
-    返回选的是哪只神兽（name_id）。
+    返回选的是哪只神兽（name_id）。大厅菜单画完之后、选「发起单人挑战！」之前调 plan_run 算好整局的选择。
 
     BOSS 不在菜单里（刷到闪光带走之后那只就不在列表里了，或者存档改过）时，改成选菜单的第一项，
     这一局就刷它。Lair note 里一只神兽都没记下时，研究员不问找哪只、没有传说菜单，
@@ -165,6 +164,8 @@ def _select_target(sw: LairSession):
         lambda screen: _lobby_menu_drawn(sw, screen, solo),
         "极巨大冒险的大厅",
     )
+    # 大厅菜单画完了、还没选「发起单人挑战！」：读 seed，把这一局要做的选择都算好
+    run_plan.plan_run(sw, boss)
     move_menu_option(
         sw,
         image,
@@ -189,11 +190,14 @@ def _lobby_menu_drawn(sw: LairSession, screen: ImageChecker, solo: str) -> bool:
     return screen.selected([rect for _, rect in options]) == 0
 
 
-def _select_starter(sw: LairSession, boss: str | None) -> bool:
-    """从内存读取三只租借宝可梦，和路线一起选总分最高的那种，返回是不是沿用了锁定的这张图。
+def _select_starter(sw: LairSession) -> bool:
+    """选首发，返回是不是沿用了锁定的这张图。
 
-    屏幕只用来看光标停在哪只上；宝可梦信息都从内存读取。队友等第一场战斗再读（见 battle._read_team），
-    选初始界面读不到队伍地址。
+    首发和路线在大厅菜单读到 seed 时已经由 plan_run 选好了。屏幕只用来看光标停在哪只上；
+    宝可梦信息都从内存读取：读到的三只和 game.candidates 一样就直接选首发，
+    不一样就多取随机数重算（见 _matching_lair），从选首发起重新算。
+    队友等第一场战斗再读（见 battle._read_team），选初始界面读不到队伍地址。
+    不能读内存时照旧抛 RuntimeError（见 readers），任务 15 再改。
     """
     # 不能用面板高亮判断界面是否出来：刚切出来时面板还在淡入，选中位置会看错
     wait_until(
@@ -202,19 +206,20 @@ def _select_starter(sw: LairSession, boss: str | None) -> bool:
         "选宝可梦的界面",
     )
 
-    seed = readers.read_seed(sw)
-    if boss is None:
-        boss = Lair(sw.data, seed).boss()
-        logging.info(
-            f"选的是不指定，按 seed 算这一局的首领是「{sw.data.boss_pokemon()[boss].name()}」"
+    shown = readers.read_rentals(sw)
+    kept = sw.game.lock_path
+    if shown != sw.game.candidates:
+        seed = sw.game.seed
+        assert seed is not None
+        logging.warning(
+            f"选宝可梦界面上的三只 {shown} 和开局算的 {sw.game.candidates} 对不上，"
+            "多取随机数重算整局的选择"
         )
-
-    # 锁定了这张图并且 boss、seed 都对得上才沿用上一局的选择，否则 check_keep 会清掉旧数据
-    kept = sw.game.check_keep(boss, seed)
-    if kept:
-        logging.info("锁定了这张图，沿用上一局的 starter 选择")
-    else:
-        _assign_new_starter(sw)
+        run_plan.assign_lair(sw, _matching_lair(sw, seed, shown))
+        sw.game.lock_path = False
+        kept = False
+    if not kept:
+        _log_map(sw)
 
     _move_starter_cursor(sw)
     sw.click("A", 0)
@@ -271,69 +276,11 @@ def _check_map_type(sw: LairSession) -> None:
 
 
 def _assign_route(sw: LairSession) -> None:
-    """首发已经定了，按现在的地图类型重新选路线。"""
+    """首发已经定了，按现在的地图类型重新选路线，整局的选择也跟着重算。"""
     seed = sw.game.seed
     assert seed is not None and sw.game.lock_pokemon_index is not None
     lair = _matching_lair(sw, seed, sw.game.candidates)
-    assert sw.game.maps is not None
-    plan = _upstream_plan(
-        sw,
-        lair,
-        cast(str, sw.game.maps["type"]),
-        sw.game.maps.get("layout"),
-        (sw.game.lock_pokemon_index,),
-    )
-    _apply_plan(sw, plan)
-
-
-def _upstream_plan(
-    sw: LairSession, lair: Lair, map_type: str, layout: int | None, starters: tuple[int, ...]
-) -> Plan:
-    """按 upstream.py 选首发和路线，再从开局推一遍预计的三关换法（只写日志，真打时每关再定）。
-
-    Plan 里 total 记路线分，stage 记首发分，boss 不用（0）。
-    """
-    names = sw.game.candidates
-    scorer = upstream.Scorer(sw.data, sw.game.boss)
-    starter = max(starters, key=lambda index: scorer.starter_score(names[index]))
-    path, route_score = upstream.best_path(scorer, lair.encounters(), map_type)
-    team = [names[starter], *lair.teammates(starter)]
-    events = sw.data.lair_events(map_type, layout)
-    walker = upstream.Walker(lair, sw.data, sw.game.boss, path, team, events)
-    swaps = upstream.plan_swaps(scorer, walker)
-    return Plan(
-        starter,
-        path,
-        tuple(walker.opponents),
-        tuple(team[1:]),
-        route_score,
-        scorer.starter_score(names[starter]),
-        0.0,
-        tuple(swaps),
-    )
-
-
-def _apply_plan(sw: LairSession, plan: Plan) -> None:
-    """把选好的首发和路线记进这一局的状态，写日志。"""
-    sw.game.lock_pokemon_index = plan.starter
-    assert sw.game.maps is not None
-    sw.game.maps["route"] = [[0, 0], *([row, col] for row, col in plan.path), [4, 0]]
-    # 战报里的「得分」记路线分；三关、首领分是旧算法的，这里不用
-    sw.game.route_score = plan.total
-    sw.game.stage_score = 0.0
-    sw.game.boss_score = 0.0
-    swaps = "、".join("换" if swap else "不换" for swap in plan.swaps)
-    logging.info(
-        f"首发 {sw.game.candidates[plan.starter]}（第 {plan.starter + 1} 位，首发分 {plan.stage:.2f}），"
-        f"队友 {', '.join(plan.teammates)}，路线分 {plan.total:.2f}，按 seed 推的三关换法：{swaps}"
-    )
-    logging.info("路线: " + " → ".join(plan.opponents))
-    known = sw.data.lair_events(sw.game.maps["type"], sw.game.maps.get("layout"))
-    seen = {position: known[position] for position in positions(plan.path) if position in known}
-    logging.info(
-        f"路上的事件（布局 {sw.game.maps.get('layout')}）：这条路线 12 个位置里知道 {len(seen)} 个，"
-        f"有事件的 { {position: events for position, events in seen.items() if events} }"
-    )
+    run_plan.plan_route(sw, lair, (sw.game.lock_pokemon_index,))
     _log_map(sw)
 
 
@@ -467,37 +414,3 @@ def _matching_lair(sw: LairSession, seed: int, shown: list[str]) -> Lair:
         f"seed {seed} 算出来的前 3 只租借和界面上的 {shown} 对不上，"
         f"多取 0 到 {sw.config.lair_extra_max} 个随机数依次算出 {tried}"
     )
-
-
-def _assign_new_starter(sw: LairSession) -> None:
-    """seed 变了时重新算这一局的候选池、遭遇、地图类型和队友，一起选首发和路线。"""
-    seed = sw.game.seed
-    assert seed is not None
-    names = readers.read_rentals(sw)
-    lair = _matching_lair(sw, seed, names)
-    sw.game.rental_pool = lair.candidates()
-    rental_pokemon = sw.data.rental_pokemon()
-    encounters = lair.encounters()
-    sw.game.maps = Maps(
-        type=cast(MapType, lair.map_type()),
-        layout=lair.layout(),
-        rows={
-            row: [
-                MapNode(
-                    col=col,
-                    type=rental_pokemon[encounter]["type_ids"][0],
-                    encounter=encounter,
-                )
-                for col, encounter in enumerate(nodes)
-            ]
-            for row, nodes in encounters.items()
-        },
-        route=[],
-        current_index=0,
-    )
-
-    sw.game.candidates = names
-    # 首发、路线按 upstream.py 选；队友一路上换不换、研究员给谁都从 seed 直接推
-    plan = _upstream_plan(sw, lair, lair.map_type(), lair.layout(), (0, 1, 2))
-    _apply_plan(sw, plan)
-    sw.game.save()
