@@ -17,6 +17,7 @@ from typing import Any, cast
 
 import pytest
 
+from control_switch.clients import PokemonRecord
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.map import Maps, MapType
@@ -119,7 +120,7 @@ def legends_from_config(sw: LairSession, monkeypatch: pytest.MonkeyPatch) -> Non
 class NoRecords:
     """读内存记录就报错的假 Pk8Reader：用来确认没有去读。"""
 
-    def read_pk8(self, addresses: list[int]) -> list[dict[str, Any]]:
+    def read(self, addresses: list[int]) -> list[PokemonRecord]:
         raise AssertionError(f"不该去读内存记录：{addresses}")
 
 
@@ -491,7 +492,7 @@ def test_select_starter_reuses_locked_choice_when_boss_and_seed_match(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """这张图锁定了（lock_path）、boss 和 seed 都对得上：返回 True，沿用上一局的首发和路线，
-    不再从内存读候选（假 pkhex 里没有记录，读了就会报错）；按 A 确认首发；日志里有「锁定了这张图」。
+    不再从内存读候选（假 pk8 里没有记录，读了就会报错）；按 A 确认首发；日志里有「锁定了这张图」。
     """
     caplog.set_level(logging.DEBUG)
     sw = make_lair_session(
@@ -499,7 +500,7 @@ def test_select_starter_reuses_locked_choice_when_boss_and_seed_match(
     )
     prepare_run(sw)
     sw.game.lock_path = True
-    monkeypatch.setattr(sw, "pkhex", NoRecords())
+    monkeypatch.setattr(sw, "pk8", NoRecords())
     maps_before = sw.game.maps
     assert module._select_starter(sw, "tapu-lele") is True
     assert controller.pressed == ["A"]

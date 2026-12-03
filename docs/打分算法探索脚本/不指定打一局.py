@@ -30,15 +30,15 @@ def select_boss(sw, target):
 def read_boss(sw):
     by_id = {boss.id_num: name_id for name_id, boss in sw.data.boss_pokemon().items()}
     try:
-        raw = sw.pointer_peek(list(sw.config.addresses.boss_pointer), sw.pkhex.PK8_SIZE)
-        record = sw.pkhex.parse_pk8_batch([raw])[0]
+        raw = sw.pointer_peek(list(sw.config.addresses.boss_pointer), sw.pk8.PK8_SIZE)
+        record = sw.pk8.parse([raw])[0]
     except Exception as error:
         logging.warning(f"不指定测试：首领没从内存读出来：{error!r}")
         return None
     logging.warning(
-        f"不指定测试：内存里的首领 species={record['species']} form={record['form']} 校验={record['checksumValid']}"
+        f"不指定测试：内存里的首领 species={record.species} form={record.form} 校验={record.checksum_valid}"
     )
-    return by_id.get(record["species"]) if record["checksumValid"] else None
+    return by_id.get(record.species) if record.checksum_valid else None
 
 
 original_starter = join._select_starter

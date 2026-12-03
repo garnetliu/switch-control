@@ -1,28 +1,30 @@
 """control_switch.games.swsh.pk8：Pk8Reader。
 
-pkhex 和 peek 都用假的：pkhex 按调用顺序返回事先给定的结果并记下调用，peek 记下地址，
-time.sleep 换成不等待。不连 PKHeX 服务。
+pkhex 和 peek 都用假的：pkhex 的 parse 按调用顺序返回事先给定的 PokemonRecord 并记下每次的
+format 和 records，peek 记下地址，time.sleep 换成不等待。不连 PKHeX 服务。
 """
 
+from collections.abc import Callable, Sequence
 from typing import Any, cast
 
 import pytest
 
+from control_switch.clients import PokemonFormat, PokemonRecord
 from control_switch.games.swsh.pk8 import Pk8Reader
 
-Record = dict[str, Any]
+MakeRecord = Callable[..., PokemonRecord]
 
 
 class FakePkhex:
-    """按调用顺序返回给定的结果，用完后抛错；记下每次传来的脚本和输入。"""
+    """parse 按调用顺序返回给定的结果；记下每次传来的 format 和 records。"""
 
-    def __init__(self, results: list[Any]) -> None:
+    def __init__(self, results: list[list[PokemonRecord]]) -> None:
         self.results = results
-        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.calls: list[tuple[PokemonFormat, Sequence[bytes]]] = []
 
-    def execute(self, script: str, data: dict[str, Any]) -> Any:
+    def parse(self, format: PokemonFormat, records: Sequence[bytes]) -> list[PokemonRecord]:
         """记下调用，返回下一个结果。"""
-        self.calls.append((script, data))
+        self.calls.append((format, records))
         return self.results[len(self.calls) - 1]
 
 
@@ -45,88 +47,58 @@ def no_sleep(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return sleeps
 
 
-def make_reader(results: list[Any]) -> tuple[Pk8Reader, FakePkhex, FakePeek]:
+def make_reader(results: list[list[PokemonRecord]]) -> tuple[Pk8Reader, FakePkhex, FakePeek]:
     pkhex = FakePkhex(results)
     peek = FakePeek()
     return Pk8Reader(cast(Any, pkhex), peek), pkhex, peek
 
 
-def test_read_pk8_returns_records_when_checksum_valid_first_time(no_sleep: list[float]) -> None:
-    """read_pk8：第一次校验和就对，直接返回，只读一轮，不等待。"""
-    good = [{"checksumValid": True, "species": 1}, {"checksumValid": True, "species": 2}]
+def test_read_returns_records_when_checksum_valid_first_time(
+    make_record: MakeRecord, no_sleep: list[float]
+) -> None:
+    """read：第一次校验和就对，直接返回，每个地址各读 0x158 字节，parse 调 1 次且 format 是 pk8，不等待。"""
+    good = [make_record(species=1), make_record(species=2)]
     reader, pkhex, peek = make_reader([good])
-    assert reader.read_pk8([0x10, 0x20]) == good
+    assert reader.read([0x10, 0x20]) == good
     assert peek.calls == [(0x10, 0x158), (0x20, 0x158)]
     assert len(pkhex.calls) == 1
+    assert pkhex.calls[0][0] == "pk8"
+    assert pkhex.calls[0][1] == [bytes([0x10]) * 2, bytes([0x20]) * 2]
     assert no_sleep == []
 
 
-def test_read_pk8_rereads_when_checksum_invalid_then_returns_second(
-    no_sleep: list[float],
+def test_read_rereads_when_checksum_invalid_then_returns_second(
+    make_record: MakeRecord, no_sleep: list[float]
 ) -> None:
-    """read_pk8：第一次有一条 checksumValid 为 False，第二次都为 True，返回第二次的结果，peek 读了两轮。"""
-    bad = [{"checksumValid": True, "species": 1}, {"checksumValid": False, "species": 2}]
-    good = [{"checksumValid": True, "species": 1}, {"checksumValid": True, "species": 2}]
+    """read：第一次有一条 checksum_valid 为 False，第二次都为 True，返回第二次的结果，parse 调 2 次，中间等了 0.5 秒。"""
+    bad = [make_record(species=1), make_record(species=2, checksum_valid=False)]
+    good = [make_record(species=1), make_record(species=2)]
     reader, pkhex, peek = make_reader([bad, good])
-    assert reader.read_pk8([0x10, 0x20]) == good
+    assert reader.read([0x10, 0x20]) == good
     assert peek.calls == [(0x10, 0x158), (0x20, 0x158)] * 2
     assert len(pkhex.calls) == 2
-    assert no_sleep == [Pk8Reader.READ_INTERVAL]
+    assert no_sleep == [0.5]
 
 
-def test_read_pk8_raises_after_all_attempts_fail(no_sleep: list[float]) -> None:
-    """read_pk8：一直不对，读满 READ_ATTEMPTS（16）轮后抛 RuntimeError。"""
-    bad = [{"checksumValid": False}]
+def test_read_raises_after_all_attempts_fail(
+    make_record: MakeRecord, no_sleep: list[float]
+) -> None:
+    """read：一直不对，parse 调 16 次后抛 RuntimeError("PK8 内存记录校验失败")，最后一轮后不再等待。"""
+    bad = [make_record(checksum_valid=False)]
     reader, pkhex, peek = make_reader([bad] * 20)
-    with pytest.raises(RuntimeError, match="校验失败"):
-        reader.read_pk8([0x10])
+    with pytest.raises(RuntimeError) as error:
+        reader.read([0x10])
+    assert str(error.value) == "PK8 内存记录校验失败"
     assert Pk8Reader.READ_ATTEMPTS == 16
     assert len(pkhex.calls) == 16
     assert len(peek.calls) == 16
-    # 最后一轮后不再等待
     assert len(no_sleep) == 15
 
 
-def test_read_pk8_with_empty_addresses_returns_empty_without_calling_pkhex() -> None:
-    """read_pk8：地址列表是空的，返回空列表，没有调 pkhex，也没有读内存。"""
-    reader, pkhex, peek = make_reader([])
-    assert reader.read_pk8([]) == []
-    assert pkhex.calls == []
-    assert peek.calls == []
-
-
-def test_parse_pk8_batch_sends_hex_records_with_script() -> None:
-    """parse_pk8_batch：把每条原始记录转成十六进制字符串，连同 PK8_BATCH_SCRIPT 交给 pkhex。"""
-    reader, pkhex, _ = make_reader([[{"checksumValid": True}, {"checksumValid": True}]])
-    result = reader.parse_pk8_batch([b"\x01\xab", b"\xff\x00"])
-    assert result == [{"checksumValid": True}, {"checksumValid": True}]
-    assert pkhex.calls == [(Pk8Reader.PK8_BATCH_SCRIPT, {"records": ["01ab", "ff00"]})]
-
-
-def test_parse_pk8_batch_with_no_records_returns_empty_without_calling_pkhex() -> None:
-    """parse_pk8_batch：没有记录时返回空列表，没有调 pkhex。"""
-    reader, pkhex, _ = make_reader([])
-    assert reader.parse_pk8_batch([]) == []
-    assert pkhex.calls == []
-
-
-def test_parse_pk8_batch_raises_when_result_count_differs() -> None:
-    """parse_pk8_batch：pkhex 返回的条数和地址数（记录数）不一样，抛 RuntimeError。"""
-    reader, _, _ = make_reader([[{"checksumValid": True}]])
-    with pytest.raises(RuntimeError, match="数量不正确"):
-        reader.parse_pk8_batch([b"\x00", b"\x01"])
-
-
-def test_parse_pk8_batch_raises_when_result_is_not_a_list() -> None:
-    """parse_pk8_batch：pkhex 返回的不是列表，抛 RuntimeError。"""
-    reader, _, _ = make_reader([{"checksumValid": True}])
-    with pytest.raises(RuntimeError, match="数量不正确"):
-        reader.parse_pk8_batch([b"\x00"])
-
-
-def test_read_pk8_raises_when_record_count_differs_from_address_count() -> None:
-    """read_pk8：pkhex 返回的条数和地址数不一样，抛 RuntimeError（不重读）。"""
-    reader, pkhex, _ = make_reader([[{"checksumValid": True}]])
-    with pytest.raises(RuntimeError, match="数量不正确"):
-        reader.read_pk8([0x10, 0x20])
-    assert len(pkhex.calls) == 1
+def test_parse_passes_records_to_pkhex_parse_as_pk8(make_record: MakeRecord) -> None:
+    """parse(records)：原样转给 Pkhex.parse("pk8", records)，返回它的结果。"""
+    parsed = [make_record(species=1), make_record(species=2)]
+    reader, pkhex, _ = make_reader([parsed])
+    records = [b"\x01\xab", b"\xff\x00"]
+    assert reader.parse(records) == parsed
+    assert pkhex.calls == [("pk8", records)]

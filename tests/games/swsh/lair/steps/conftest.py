@@ -8,10 +8,10 @@ import importlib
 import json
 import time
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
 
 import pytest
 
+from control_switch.clients import PokemonRecord
 from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.session import LairSession
 
@@ -69,22 +69,22 @@ def no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(time, "monotonic", monotonic)
 
 
-class FakePkhex:
-    """假的 Pk8Reader：按地址返回事先给定的记录（字典，字段同 Pk8Reader.read_pk8 的结果），记下读过的地址。"""
+class FakePk8Reader:
+    """假的 Pk8Reader：按地址返回事先给定的 PokemonRecord，记下读过的地址。"""
 
-    def __init__(self, records: Mapping[int, dict[str, Any]]) -> None:
+    def __init__(self, records: Mapping[int, PokemonRecord]) -> None:
         self.records = dict(records)
         self.reads: list[list[int]] = []
 
-    def read_pk8(self, addresses: Sequence[int]) -> list[dict[str, Any]]:
+    def read(self, addresses: Sequence[int]) -> list[PokemonRecord]:
         self.reads.append(list(addresses))
         return [self.records[address] for address in addresses]
 
 
 @pytest.fixture
-def make_pkhex() -> Callable[[Mapping[int, dict[str, Any]]], FakePkhex]:
+def make_pk8() -> Callable[[Mapping[int, PokemonRecord]], FakePk8Reader]:
     """返回一个函数：传入 {地址: 记录}，返回假的 Pk8Reader。"""
-    return FakePkhex
+    return FakePk8Reader
 
 
 def pin_events(sw: LairSession) -> None:
@@ -93,7 +93,9 @@ def pin_events(sw: LairSession) -> None:
     (sw.config.data_dir / "lair_event_LUT.json").write_text(json.dumps(table), encoding="utf-8")
 
 
-def starter_data(sw: LairSession, seed: int) -> tuple[Lair, FakePkhex, Callable[[int, int], str]]:
+def starter_data(
+    sw: LairSession, seed: int, make_record: Callable[..., PokemonRecord]
+) -> tuple[Lair, FakePk8Reader, Callable[[int, int], str]]:
     """选初始宝可梦界面三只候选的假内存记录。
 
     返回 (这个 seed 的 Lair, 假的 Pk8Reader, 代替 GameData.name_id 的函数)。
@@ -102,7 +104,7 @@ def starter_data(sw: LairSession, seed: int) -> tuple[Lair, FakePkhex, Callable[
     lair = Lair(sw.data, seed)
     fake_species = {10001 + index: name for index, name in enumerate(lair.candidates()[:3])}
     records = {
-        address: {"species": 10001 + index, "form": 0}
+        address: make_record(species=10001 + index, form=0)
         for index, address in enumerate(sw.config.addresses.starter_candidates)
     }
     real_name_id = sw.data.name_id
@@ -110,19 +112,21 @@ def starter_data(sw: LairSession, seed: int) -> tuple[Lair, FakePkhex, Callable[
     def name_id(species: int, form: int) -> str:
         return fake_species.get(species) or real_name_id(species, form)
 
-    return lair, FakePkhex(records), name_id
+    return lair, FakePk8Reader(records), name_id
 
 
 @pytest.fixture
-def starters(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Lair]:
-    """返回一个函数：把 LairSession 的路上事件表、选初始宝可梦界面的内存记录（pkhex）、name_id 都换成假的，
+def starters(
+    monkeypatch: pytest.MonkeyPatch, make_record: Callable[..., PokemonRecord]
+) -> Callable[..., Lair]:
+    """返回一个函数：把 LairSession 的路上事件表、选初始宝可梦界面的内存记录（pk8）、name_id 都换成假的，
     返回这个 seed 的 Lair。join 里选首发时读这些。
     """
 
     def install(sw: LairSession, seed: int = SEED) -> Lair:
         pin_events(sw)
-        lair, pkhex, name_id = starter_data(sw, seed)
-        monkeypatch.setattr(sw, "pkhex", pkhex)
+        lair, pk8, name_id = starter_data(sw, seed, make_record)
+        monkeypatch.setattr(sw, "pk8", pk8)
         monkeypatch.setattr(sw.data, "name_id", name_id)
         return lair
 
@@ -130,7 +134,9 @@ def starters(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Lair]:
 
 
 @pytest.fixture
-def prepare_run(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Lair]:
+def prepare_run(
+    monkeypatch: pytest.MonkeyPatch, make_record: Callable[..., PokemonRecord]
+) -> Callable[..., Lair]:
     """返回一个函数：把 LairSession 的状态设成「选完初始宝可梦和路线」之后的样子，返回这一局的 Lair。
 
     和 join 里选首发时做的一样：读到 seed，从假的内存记录读三只候选，按 seed 算租借、遭遇、
@@ -140,8 +146,8 @@ def prepare_run(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Lair]:
     def prepare(sw: LairSession, seed: int = SEED) -> Lair:
         join = importlib.import_module("control_switch.games.swsh.lair.steps.join")
         pin_events(sw)
-        lair, pkhex, name_id = starter_data(sw, seed)
-        monkeypatch.setattr(sw, "pkhex", pkhex)
+        lair, pk8, name_id = starter_data(sw, seed, make_record)
+        monkeypatch.setattr(sw, "pk8", pk8)
         sw.game.check_keep(str(sw.game.boss), seed)
         with monkeypatch.context() as patch:
             patch.setattr(sw.data, "name_id", name_id)

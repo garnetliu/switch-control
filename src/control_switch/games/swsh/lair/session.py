@@ -12,7 +12,7 @@ from .game_state import GameState
 
 
 class LairSession(Session):
-    """步骤里用 sw.config、sw.game、sw.data、sw.pkhex 取。"""
+    """步骤里用 sw.config、sw.game、sw.data、sw.pk8 取。"""
 
     config: GameConfig
 
@@ -24,7 +24,7 @@ class LairSession(Session):
         self.config.lair_other_version = self.config.lair_version_exclusives[title_id]
         self.game = GameState(self.config, keep_path=self.config.keep_path)
         self.data = GameData(self.config)
-        self.pkhex = Pk8Reader(Pkhex(settings.pkhex_api_url), self.memory.peek)
+        self.pk8 = Pk8Reader(Pkhex(settings.pkhex_api_url), self.memory.peek)
 
     def ore_count(self) -> int:
         """从内存读极矿石的数量。"""
