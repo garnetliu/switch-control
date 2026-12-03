@@ -1,0 +1,219 @@
+"""control_switch.games.swsh.lair.readers：步骤读游戏里的数据用的函数。
+
+能读内存（sw.has_memory 是 True）时调 memory.py 里对应的函数，返回值原样给出；
+不能读内存时除 log_battle_data 外都抛 RuntimeError（任务 12～14 再做没破解的做法），log_battle_data 什么都不做。
+memory.py 里的函数换成记下收到的参数、返回给定值的假函数（readers 里用 memory.xxx(sw) 的写法调，
+换模块上的属性才有用）。
+"""
+
+import importlib
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+from control_switch.device import Devices
+from control_switch.games.swsh.lair.readers import Legends, TeamStatus
+from control_switch.games.swsh.lair.session import LairSession
+from control_switch.settings import build_settings
+
+readers: ModuleType = importlib.import_module("control_switch.games.swsh.lair.readers")
+memory: ModuleType = importlib.import_module("control_switch.games.swsh.lair.memory")
+
+SessionFactory = Callable[..., LairSession]
+
+NO_MEMORY = "没破解的机器还不能"
+
+
+@pytest.fixture
+def sw_without_memory(
+    lair_root: Path, make_screen: Callable[..., Any], controller: Any
+) -> LairSession:
+    """没有 memory 的机器（settings 里 memory 是 none）上的 LairSession，has_memory 是 False。"""
+    devices = Devices(make_screen([b"img"]), controller, None)
+    sw = LairSession(build_settings({"memory": "none"}), devices)
+    assert sw.has_memory is False
+    return sw
+
+
+class Recorder:
+    """记下一个函数每次收到的参数，返回给定的值。"""
+
+    def __init__(self, result: object = None) -> None:
+        self.result = result
+        self.calls: list[tuple[object, ...]] = []
+
+    def __call__(self, *args: object) -> object:
+        self.calls.append(args)
+        return self.result
+
+
+def forbid(name: str) -> Callable[..., object]:
+    """一调用就报错的函数：用来确认没有去读。"""
+
+    def fail(*args: object) -> object:
+        raise AssertionError(f"不该调 memory.{name}")
+
+    return fail
+
+
+def install(monkeypatch: pytest.MonkeyPatch, name: str, result: object) -> Recorder:
+    """memory 模块上的 name 换成记下参数、返回 result 的函数。"""
+    recorder = Recorder(result)
+    monkeypatch.setattr(memory, name, recorder)
+    return recorder
+
+
+def forbid_all(monkeypatch: pytest.MonkeyPatch) -> None:
+    """memory 模块上读内存的函数都换成一调用就报错的。"""
+    for name in (
+        "other_version",
+        "caught_legends",
+        "read_lair_notes",
+        "read_seed",
+        "read_rentals",
+        "read_team",
+        "read_opponent",
+        "log_battle_data",
+        "ore_count",
+        "ball_counts",
+    ):
+        monkeypatch.setattr(memory, name, forbid(name))
+
+
+# ---------------------------------------------------------------- 能读内存：调 memory.py 里对应的函数
+
+TEAM_STATUS = TeamStatus(team=[("pangoro", 1.0), ("maractus", 0.5)], own_pp=[10, 9, 8, 7])
+
+PASS_THROUGH = [
+    pytest.param("read_lair_notes", "read_lair_notes", [785, 786, 716, 0], id="read_lair_notes"),
+    pytest.param("read_seed", "read_seed", 3076008315599927110, id="read_seed"),
+    pytest.param(
+        "read_rentals", "read_rentals", ["pangoro", "galvantula", "maractus"], id="read_rentals"
+    ),
+    pytest.param("read_team", "read_team", TEAM_STATUS, id="read_team"),
+    pytest.param("read_opponent", "read_opponent", "fraxure", id="read_opponent"),
+    pytest.param("read_ore", "ore_count", 37, id="read_ore"),
+    pytest.param("read_balls", "ball_counts", {"究极球": 25}, id="read_balls"),
+]
+
+
+@pytest.mark.parametrize(("reader", "memory_function", "result"), PASS_THROUGH)
+def test_reader_calls_memory_function_with_sw_and_returns_its_result_as_is(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    reader: str,
+    memory_function: str,
+    result: object,
+) -> None:
+    """has_memory 是 True：调 memory.py 里对应的函数（只传 sw，只调一次），返回值原样给出（同一个对象）。"""
+    sw = make_lair_session()
+    assert sw.has_memory is True
+    recorder = install(monkeypatch, memory_function, result)
+    assert getattr(readers, reader)(sw) is result
+    assert recorder.calls == [(sw,)]
+
+
+def test_read_legends_combines_other_version_and_caught_legends_from_memory(
+    make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """has_memory 是 True：read_legends 返回 Legends(other_version, caught, ultra_beasts_unlocked)（error 是 None），
+    other_version 是 memory.other_version 给的，caught 和 ultra_beasts_unlocked 是 memory.caught_legends 给的
+    （神兽的元组, 究极异兽解锁了没有）；两个函数各调一次，只传 sw。
+    """
+    sw = make_lair_session()
+    other = install(monkeypatch, "other_version", ("articuno", "zapdos"))
+    caught = install(monkeypatch, "caught_legends", (("xerneas", "mewtwo"), True))
+    legends = readers.read_legends(sw)
+    assert legends == Legends(
+        other_version=("articuno", "zapdos"),
+        caught=("xerneas", "mewtwo"),
+        ultra_beasts_unlocked=True,
+    )
+    assert other.calls == [(sw,)]
+    assert caught.calls == [(sw,)]
+
+
+def test_read_legends_marks_caught_as_unreadable_when_caught_legends_raises(
+    make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """memory.caught_legends 抛 RuntimeError（读不出抓过的神兽）：不抛错，返回的 Legends 里
+    other_version 照常是 memory.other_version 给的，caught 和 ultra_beasts_unlocked 是 None，
+    error 是报错内容的文字。
+    """
+    sw = make_lair_session()
+    install(monkeypatch, "other_version", ("articuno", "zapdos"))
+
+    def fail(*args: object) -> object:
+        raise RuntimeError("读不出来")
+
+    monkeypatch.setattr(memory, "caught_legends", fail)
+    assert readers.read_legends(sw) == Legends(
+        other_version=("articuno", "zapdos"),
+        caught=None,
+        ultra_beasts_unlocked=None,
+        error="读不出来",
+    )
+
+
+def test_read_legends_raises_when_other_version_raises(
+    make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """memory.other_version 抛 RuntimeError（Title ID 不是剑或盾）：read_legends 不吞，原样抛出（报错里有原来的文字）。"""
+    sw = make_lair_session()
+
+    def fail(*args: object) -> object:
+        raise RuntimeError("不是剑或盾，Title ID 是 'X'")
+
+    monkeypatch.setattr(memory, "other_version", fail)
+    install(monkeypatch, "caught_legends", ((), False))
+    with pytest.raises(RuntimeError, match="不是剑或盾"):
+        readers.read_legends(sw)
+
+
+def test_log_battle_data_calls_memory_function_with_sw_and_names(
+    make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """has_memory 是 True：调 memory.log_battle_data(sw, names)，names 原样传过去。"""
+    sw = make_lair_session()
+    recorder = install(monkeypatch, "log_battle_data", None)
+    names = ["fraxure", "pangoro", "maractus", "galvantula", "cofagrigus"]
+    readers.log_battle_data(sw, names)
+    assert recorder.calls == [(sw, names)]
+
+
+# ---------------------------------------------------------------- 不能读内存
+
+RAISES_WITHOUT_MEMORY = [
+    pytest.param(lambda sw: readers.read_legends(sw), id="read_legends"),
+    pytest.param(lambda sw: readers.read_lair_notes(sw), id="read_lair_notes"),
+    pytest.param(lambda sw: readers.read_seed(sw), id="read_seed"),
+    pytest.param(lambda sw: readers.read_rentals(sw), id="read_rentals"),
+    pytest.param(lambda sw: readers.read_team(sw), id="read_team"),
+    pytest.param(lambda sw: readers.read_opponent(sw), id="read_opponent"),
+    pytest.param(lambda sw: readers.read_ore(sw), id="read_ore"),
+    pytest.param(lambda sw: readers.read_balls(sw), id="read_balls"),
+]
+
+
+@pytest.mark.parametrize("call", RAISES_WITHOUT_MEMORY)
+def test_reader_raises_runtime_error_when_machine_has_no_memory(
+    sw_without_memory: LairSession,
+    monkeypatch: pytest.MonkeyPatch,
+    call: Callable[[LairSession], object],
+) -> None:
+    """has_memory 是 False：抛 RuntimeError，报错里有「没破解的机器还不能」，memory.py 里的函数一个都没调。"""
+    forbid_all(monkeypatch)
+    with pytest.raises(RuntimeError, match=NO_MEMORY):
+        call(sw_without_memory)
+
+
+def test_log_battle_data_does_nothing_when_machine_has_no_memory(
+    sw_without_memory: LairSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """has_memory 是 False：log_battle_data 不报错，什么都不读（memory.py 里的函数一个都没调），返回 None。"""
+    forbid_all(monkeypatch)
+    names: Sequence[str] = ["fraxure", "pangoro", "maractus", "galvantula", "cofagrigus"]
+    assert readers.log_battle_data(sw_without_memory, names) is None

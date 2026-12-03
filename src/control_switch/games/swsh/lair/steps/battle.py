@@ -7,6 +7,7 @@ from typing import cast
 
 from control_switch.actions import capture, press_until, wait_until
 from control_switch.games.swsh.field import Field
+from control_switch.games.swsh.lair import readers
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.games.swsh.lair.war import War
 from control_switch.games.swsh.pokemon import Pokemon
@@ -83,37 +84,13 @@ def _create_war(sw: LairSession) -> War:
 
 
 def _read_team(sw: LairSession) -> list[int]:
-    """重新读队伍内存，算出每只的血量比例。返回自己 4 个招式的剩余 PP。
-
-    当前血量用内存里的值。内存记录里的最大血量不对，改用内存里的等级、个体值、努力值算；
-    数据文件里的个体值是统一写的 15，和游戏里的不一样，不能直接用。
-    """
-    records = sw.pk8.read(sw.config.addresses.party)
-    team = []
-    hps = []
-    for record in records:
-        name = sw.data.name_id(record.species, record.form)
-        pokemon = replace(
-            sw.data.pokemon_object(name),
-            level=record.level,
-            ivs=record.ivs,
-            evs=record.evs,
-        )
-        max_hp = pokemon.stats[0]
-        team.append((name, record.hp / max_hp if max_hp else 1.0))
-        hps.append(f"{pokemon.name(sw.config.language)} {record.hp}/{max_hp}")
-    _check_expected_team(sw, [name for name, _ in team])
-    sw.game.team = team
-    logging.info(f"队伍血量: {'，'.join(hps)}")
-    # 每只带着什么道具：遇到背包客之后能看出四个人各拿了哪一样
-    items = [record.item_name if record.item else "无" for record in records]
-    logging.info(f"队伍道具: {'，'.join(items)}")
-    abilities = [f"{record.ability_name}（{record.ability_number}）" for record in records]
-    logging.info(f"队伍特性: {'，'.join(abilities)}")
+    """重新读队伍，记下每只的血量比例，返回自己 4 个招式的剩余 PP。"""
+    status = readers.read_team(sw)
+    _check_expected_team(sw, [name for name, _ in status.team])
+    sw.game.team = status.team
     sw.game.save()
-    own_pp = list(records[0].pp)
-    logging.info(f"队伍: {sw.game.team}，自己的 PP: {own_pp}")
-    return own_pp
+    logging.info(f"队伍: {sw.game.team}，自己的 PP: {status.own_pp}")
+    return status.own_pp
 
 
 def _check_expected_team(sw: LairSession, actual: list[str]) -> None:
@@ -126,22 +103,8 @@ def _check_expected_team(sw: LairSession, actual: list[str]) -> None:
 
 
 def _read_opponent(sw: LairSession) -> Pokemon:
-    """第 4 场是首领，直接用这一局的首领；其他场从对手内存记录识别。
-
-    对手（首领也是）的内存记录都读一次记进日志，复盘和核对伤害用。
-    """
-    record = sw.pk8.read([sw.config.addresses.opponent])[0]
-    boss = sw.game.num_caught == 3
-    # 首领不一定在租借宝可梦的表里，名字直接用这一局的首领，另外记下内存里的种类编号
-    name = sw.game.boss if boss else sw.data.name_id(record.species, record.form)
-    # 对手的特性、性格、性别、个体值：看它们是不是 seed 定死的（同一张图每局一样）
-    logging.info(
-        f"对手 {name}（种类 {record.species}）：特性 {record.ability_name}（编号 {record.ability_number}），"
-        f"性格 {record.nature_id}，性别 {record.gender}，个体值 {list(record.ivs)}，"
-        f"等级 {record.level}，记录里的血量 {record.hp}/{record.max_hp}，"
-        f"招式 {list(record.moves)}，道具 {record.item_name or '无'}"
-    )
-    return replace(sw.data.pokemon_object(name))
+    """读对手是谁，返回对手的宝可梦数据。"""
+    return replace(sw.data.pokemon_object(readers.read_opponent(sw)))
 
 
 def _choose_move(sw: LairSession, war: War) -> None:
@@ -186,34 +149,9 @@ def _choose_move(sw: LairSession, war: War) -> None:
 
 
 def _log_turn(sw: LairSession, war: War) -> None:
-    """把这回合选招时对手和我方四只战斗里的实时数据记进日志，之后可以逐回合复盘。
-
-    每只的 PK8 记录往前 battle_data 字节起是它战斗用的数据（见 docs/实测-对手的真实血量.md）：
-    种类、最大血量、当前血量各 2 字节（最大血量是极巨化之后的）；0x232 起是攻击、防御、特攻、特防、速度；
-    0x244 起 7 字节是能力变化的等级（攻击、防御、特攻、特防、速度、命中、闪避，6 是没变）；
-    0x258 起是 4 个招式，每个 28 字节，开头 2 字节是招式编号，第 4、5 字节是剩余 PP 和 PP 上限。
-    特性、个体值、性格、道具每场开打时记过（「队伍特性」「队伍道具」「对手」那几行）。
-    """
-    addresses = sw.config.addresses
+    """把这回合选招时对手和我方四只战斗里的实时数据记进日志，之后可以逐回合复盘。"""
     names = [war.opponent.name_id, *(name for name, _ in sw.game.team)]
-    labels = ["对手", "自己", "队友1", "队友2", "队友3"]
-    for label, name, address in zip(
-        labels, names, (addresses.opponent, *addresses.party), strict=True
-    ):
-        data = sw.memory.peek(address - addresses.battle_data, 0x2C8)
-        numbers = [int.from_bytes(data[at : at + 2], "little") for at in range(0, 6, 2)]
-        stats = [int.from_bytes(data[at : at + 2], "little") for at in range(0x232, 0x23C, 2)]
-        stages = [value - 6 for value in data[0x244:0x24B]]
-        known = {move.id_num: move.name() for move in sw.data.pokemon_object(name).moves}
-        moves = []
-        for at in range(0x258, 0x2C8, 28):
-            number = int.from_bytes(data[at : at + 2], "little")
-            if number:
-                moves.append(f"{known.get(number, number)} {data[at + 4]}/{data[at + 5]}")
-        logging.info(
-            f"回合数据 {label} {name}（种类 {numbers[0]}）：血量 {numbers[2]}/{numbers[1]}，"
-            f"能力 {stats}，变化 {stages}，招式 {'、'.join(moves)}"
-        )
+    readers.log_battle_data(sw, names)
 
 
 def _move_blocked(sw: LairSession, image: ImageChecker) -> bool:

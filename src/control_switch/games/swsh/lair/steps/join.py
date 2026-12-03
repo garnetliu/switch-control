@@ -11,7 +11,7 @@ from control_switch.actions import (
     press_until,
     wait_until,
 )
-from control_switch.games.swsh.lair import upstream
+from control_switch.games.swsh.lair import readers, upstream
 from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.map import MapNode, Maps, MapType
 from control_switch.games.swsh.lair.map_type_reader import MapTypeReader
@@ -63,10 +63,10 @@ def _prepare_run(sw: LairSession) -> None:
         "对话框消失",
     )
     # 罚款在上面的对话里已经付过了，这时读到的是付完之后的数量
-    sw.game.dynite_ore = sw.ore_count()
+    sw.game.dynite_ore = readers.read_ore(sw)
     sw.game.save()
     logging.info(f"极矿石还有 {sw.game.dynite_ore} 个")
-    counts = sw.ball_counts()
+    counts = readers.read_balls(sw)
     for ball in dict.fromkeys((sw.config.base_ball, sw.config.legendary_ball)):
         if ball in counts:
             logging.info(f"抓宝可梦用的{ball}还有 {counts[ball]} 个")
@@ -80,12 +80,14 @@ def _read_legends(sw: LairSession) -> None:
     先按 Title ID 设 config.lair_other_version（这个版本遇不到的神兽）：不是剑或盾抛 RuntimeError，不吞。
     读不出抓过哪些神兽才用配置里手写的，只记一条警告。
     """
-    sw.config.lair_other_version = sw.other_version()
-    try:
-        caught, unlocked = sw.caught_legends()
-    except RuntimeError as error:
-        logging.warning(f"没读出抓过哪些神兽，用配置里写的 {sw.config.lair_caught}：{error}")
+    legends = readers.read_legends(sw)
+    sw.config.lair_other_version = legends.other_version
+    if legends.caught is None or legends.ultra_beasts_unlocked is None:
+        logging.warning(
+            f"没读出抓过哪些神兽，用配置里写的 {sw.config.lair_caught}：{legends.error}"
+        )
         return
+    caught, unlocked = legends.caught, legends.ultra_beasts_unlocked
     if set(caught) != set(sw.config.lair_caught):
         logging.info(
             f"存档里抓过的神兽 {caught} 和配置里写的 {sw.config.lair_caught} 不一样，按存档的算"
@@ -200,7 +202,7 @@ def _select_starter(sw: LairSession, boss: str | None) -> bool:
         "选宝可梦的界面",
     )
 
-    seed = _read_seed(sw)
+    seed = readers.read_seed(sw)
     if boss is None:
         boss = Lair(sw.data, seed).boss()
         logging.info(
@@ -430,10 +432,7 @@ def _select_boss(sw: LairSession, target: str | None) -> tuple[str | None, int |
     target 是 None 就选「不指定」，返回的 name_id 也是 None，首领等读到 seed 再算；
     目标 target 还在就选它，不在就选菜单第一项。
     """
-    species = [
-        int.from_bytes(sw.memory.peek(address, 2), "little")
-        for address in sw.config.addresses.lair_notes
-    ]
+    species = readers.read_lair_notes(sw)
     logging.debug(f"Lair notes: {species}")
     by_id = {boss.id_num: name_id for name_id, boss in sw.data.boss_pokemon().items()}
     menu = [by_id[number] for number in species if number in by_id]
@@ -444,16 +443,6 @@ def _select_boss(sw: LairSession, target: str | None) -> tuple[str | None, int |
     if target in menu:
         return target, menu.index(target)
     return menu[0], 0
-
-
-def _read_seed(sw: LairSession) -> int:
-    """读这一局的冒险 seed。"""
-    raw = sw.memory.peek(sw.config.addresses.seed, 8)
-    if len(raw) != 8:
-        raise RuntimeError(f"路线 seed 读取长度错误：{len(raw)}")
-    seed = int.from_bytes(raw, "little")
-    logging.info(f"读取到的 seed 是 {seed}")
-    return seed
 
 
 def _matching_lair(sw: LairSession, seed: int, shown: list[str]) -> Lair:
@@ -484,8 +473,7 @@ def _assign_new_starter(sw: LairSession) -> None:
     """seed 变了时重新算这一局的候选池、遭遇、地图类型和队友，一起选首发和路线。"""
     seed = sw.game.seed
     assert seed is not None
-    records = sw.pk8.read(sw.config.addresses.starter_candidates)
-    names = [sw.data.name_id(record.species, record.form) for record in records]
+    names = readers.read_rentals(sw)
     lair = _matching_lair(sw, seed, names)
     sw.game.rental_pool = lair.candidates()
     rental_pokemon = sw.data.rental_pokemon()

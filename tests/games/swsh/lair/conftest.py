@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from control_switch.clients import PokemonRecord
 from control_switch.config import WaitConfig
 from control_switch.device import Devices
 from control_switch.games.swsh.lair.game_config import GameConfig
@@ -258,3 +259,21 @@ def make_lair_session(
         return session
 
     return factory
+
+
+class FakePk8Reader:
+    """假的 Pk8Reader：按地址返回事先给定的 PokemonRecord，记下读过的地址。"""
+
+    def __init__(self, records: Mapping[int, PokemonRecord]) -> None:
+        self.records = dict(records)
+        self.reads: list[list[int]] = []
+
+    def read(self, addresses: Sequence[int]) -> list[PokemonRecord]:
+        self.reads.append(list(addresses))
+        return [self.records[address] for address in addresses]
+
+
+@pytest.fixture
+def make_pk8() -> Callable[[Mapping[int, PokemonRecord]], FakePk8Reader]:
+    """返回一个函数：传入 {地址: 记录}，返回假的 Pk8Reader。"""
+    return FakePk8Reader

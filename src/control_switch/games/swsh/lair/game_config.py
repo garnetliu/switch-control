@@ -48,7 +48,7 @@ class Addresses:
     # 普通道具口袋在道具块的 0x2F8，550 格
     item_pouch_offset = 0x2F8
     item_pouch_slots = 550
-    # 存档数据块的表里放神兽「抓过没有」那一段的范围（见 LairSession.caught_legends），每项 0x20 字节
+    # 存档数据块的表里放神兽「抓过没有」那一段的范围（见 memory.caught_legends），每项 0x20 字节
     caught_table = (0x4504C848, 0x4504CEA8)
     # 表里「极巨大冒险的究极异兽解锁了没有」那一项
     ultra_beasts_entry = 0x45042208
@@ -413,7 +413,7 @@ class GameConfig(BaseConfig):
             "solgaleo",
         ),
     }
-    # 这个存档遇不到的那 8 只：join 的 _read_legends 调 LairSession.other_version() 时读游戏的 Title ID，从 lair_version_exclusives 取
+    # 这个存档遇不到的那 8 只：join 的 _read_legends 经 readers.read_legends 调 memory.other_version 时读游戏的 Title ID，从 lair_version_exclusives 取
     lair_other_version: tuple[str, ...] = ()
     # 究极异兽 9 只和奈克洛兹玛：没解锁时遇不到，奈克洛兹玛是跟究极异兽一起解锁的
     lair_ultra_beasts: tuple[str, ...] = (

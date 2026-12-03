@@ -13,6 +13,7 @@ from control_switch.actions import (
     restart,
     wait_until,
 )
+from control_switch.games.swsh.lair import readers
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.verify import ImageChecker
 from control_switch.verify.text import levenshtein
@@ -225,8 +226,8 @@ def _report(
             outcome += "，重启游戏保留路线"
     lines.append(f"处理：{outcome}")
     lines.append(f"锁定：{lock}")
-    left = [f"极矿石 {sw.ore_count()} 个"]
-    left += [f"{ball} {count} 个" for ball, count in sw.ball_counts().items()]
+    left = [f"极矿石 {readers.read_ore(sw)} 个"]
+    left += [f"{ball} {count} 个" for ball, count in readers.read_balls(sw).items()]
     lines.append(f"剩余：{'，'.join(left)}")
 
     report = "\n".join(lines)
