@@ -7,7 +7,7 @@ from typing import cast
 
 from control_switch.actions import capture, press_until, wait_until
 from control_switch.games.swsh.field import Field
-from control_switch.games.swsh.lair import readers
+from control_switch.games.swsh.lair import readers, run_plan
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.games.swsh.lair.war import War
 from control_switch.games.swsh.pokemon import Pokemon
@@ -86,20 +86,34 @@ def _create_war(sw: LairSession) -> War:
 def _read_team(sw: LairSession) -> list[int]:
     """重新读队伍，记下每只的血量比例，返回自己 4 个招式的剩余 PP。"""
     status = readers.read_team(sw)
-    _check_expected_team(sw, [name for name, _ in status.team])
+    differs = _check_expected_team(sw, [name for name, _ in status.team])
     sw.game.team = status.team
+    if differs:
+        _replan_from_actual_team(sw)
     sw.game.save()
     logging.info(f"队伍: {sw.game.team}，自己的 PP: {status.own_pp}")
     return status.own_pp
 
 
-def _check_expected_team(sw: LairSession, actual: list[str]) -> None:
-    """读到队伍后，和研究员那里按 seed 预期的整个队伍比名字；对不上记警告，之后以读到的为准。
+def _check_expected_team(sw: LairSession, actual: list[str]) -> bool:
+    """读到队伍后，和研究员那里按 seed 预期的整个队伍比名字；对不上记警告，之后以读到的为准，返回 True。
     比完清掉预期。"""
     expected = sw.game.expected_team
     sw.game.expected_team = None
-    if expected is not None and expected != actual:
-        logging.warning(f"队伍和按 seed 预期的不一样，预期 {expected}，实际 {actual}，以实际为准")
+    if expected is None or expected == actual:
+        return False
+    logging.warning(f"队伍和按 seed 预期的不一样，预期 {expected}，实际 {actual}，以实际为准")
+    return True
+
+
+def _replan_from_actual_team(sw: LairSession) -> None:
+    """队伍和预期的不一样：按实际队伍从下一次抓到起重算后面的选择（sw.game.team 已经是实际的队伍）。"""
+    found = run_plan.walker_now(sw)
+    if found is None:
+        logging.warning("按实际队伍推不出后面的选择，不重算")
+        return
+    logging.info("队伍和预期的不一样，按实际队伍从下一次抓到起重算后面的选择")
+    run_plan.replan_from_now(sw, *found)
 
 
 def _read_opponent(sw: LairSession) -> Pokemon:

@@ -7,7 +7,7 @@
 
 import importlib
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
@@ -16,9 +16,11 @@ import pytest
 from control_switch.games.swsh.lair import upstream
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.session import LairSession
+from control_switch.games.swsh.lair.snapshot import Choice
 
 catch_module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.steps.catch")
 catch = catch_module.catch
+run_plan_module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.run_plan")
 
 RECTS = GameConfig.rects
 SessionFactory = Callable[..., LairSession]
@@ -80,13 +82,22 @@ def setup_first_stage(sw: LairSession, prepare_run: PrepareRun) -> None:
     assert maps is not None
     maps["current_index"] = 1
     sw.game.team = [(name, 1.0) for name in TEAM]
+    # 开局算好的选择清掉：这一关按当时的队伍算（换不换由 decide_catch 定，用例可以替换它）
+    sw.game.planned = []
 
 
 def force_decision(monkeypatch: pytest.MonkeyPatch, take: bool) -> None:
-    """upstream.decide_catch 换成固定返回 take 的函数。"""
-    monkeypatch.setattr(
-        upstream, "decide_catch", lambda scorer, walker: (take, {"不换": 1.0, "换": 2.0})
-    )
+    """upstream.decide_catch 换成固定返回 take 的函数（和真的一样可以收血量、命数）。"""
+
+    def decide(
+        scorer: upstream.Scorer,
+        walker: upstream.Walker,
+        hps: Sequence[float] | None = None,
+        lives: int = 4,
+    ) -> tuple[bool, dict[str, float]]:
+        return take, {"不换": 1.0, "换": 2.0}
+
+    monkeypatch.setattr(upstream, "decide_catch", decide)
 
 
 # ---------------------------------------------------------------- catch：整个步骤
@@ -351,7 +362,7 @@ def test_decide_returns_false_and_records_choice_when_walker_now_is_none(
     caplog.set_level(logging.DEBUG)
     sw = make_lair_session()
     setup_first_stage(sw, prepare_run)
-    monkeypatch.setattr(catch_module, "walker_now", lambda sw: None)
+    monkeypatch.setattr(run_plan_module, "walker_now", lambda sw: None)
     assert catch_module._decide(sw) is False
     assert sw.game.choices == [False]
     assert any("队伍会怎么变没算出来" in record.getMessage() for record in caplog.records)
@@ -370,8 +381,8 @@ def test_decide_skips_scientists_that_were_not_met(
     sw = make_lair_session()
     setup_first_stage(sw, prepare_run)
     walker = fake_walker(["scientist", "scientist", "catch"], [FIRST_OPPONENT])
-    monkeypatch.setattr(catch_module, "walker_now", lambda sw: (object(), walker))
-    force_decision(monkeypatch, True)
+    monkeypatch.setattr(run_plan_module, "walker_now", lambda sw: (object(), walker))
+    sw.game.planned = [("catch", True)]
     assert catch_module._decide(sw) is True
     assert walker.index == 2
     messages = [record.getMessage() for record in caplog.records]
@@ -390,15 +401,15 @@ def test_decide_only_warns_when_actual_opponent_differs_from_seed(
     sw = make_lair_session()
     setup_first_stage(sw, prepare_run)
     walker = fake_walker([], ["别的宝可梦"])
-    monkeypatch.setattr(catch_module, "walker_now", lambda sw: (object(), walker))
-    force_decision(monkeypatch, False)
+    monkeypatch.setattr(run_plan_module, "walker_now", lambda sw: (object(), walker))
+    sw.game.planned = [("catch", False)]
     assert catch_module._decide(sw) is False
     messages = [record.getMessage() for record in caplog.records]
     assert any(
         f"按 seed 推的这一只是 别的宝可梦，实际是 {FIRST_OPPONENT}" in message
         for message in messages
     )
-    assert any("抓了不换 1.00，抓了换 2.00" in message for message in messages)
+    assert any("按开局算好的不换" in message for message in messages)
 
 
 def test_decide_with_real_walker_decides_not_to_swap_for_first_stage(
@@ -418,6 +429,226 @@ def test_decide_with_real_walker_decides_not_to_swap_for_first_stage(
     )
 
 
+# ---------------------------------------------------------------- _decide：照开局算好的做
+
+# 路线 (1,1) → (2,3) → (3,1)：第一关抓完之后路上有个研究员
+SCIENTIST_ROUTE = [[0, 0], [1, 1], [2, 3], [3, 1], [4, 0]]
+# 第一关抓了不换之后的队伍（第 4 格被队友拿走了 fraxure）
+TEAM_AFTER_FIRST = ["pangoro", "maractus", "galvantula", "fraxure"]
+
+
+def fail_if_called(*args: Any, **kwargs: Any) -> Any:
+    raise AssertionError("不该重算")
+
+
+def forbid_recalculation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """upstream.decide_catch、upstream.plan_choices 换成一调用就报错的函数：用来确认照开局算好的做、没有重算。"""
+    monkeypatch.setattr(upstream, "decide_catch", fail_if_called)
+    monkeypatch.setattr(upstream, "plan_choices", fail_if_called)
+
+
+def at_catch(
+    sw: LairSession,
+    prepare_run: PrepareRun,
+    *,
+    route: list[list[int]] | None = None,
+    index: int = 1,
+    choices: list[bool] | None = None,
+    team: list[str] | None = None,
+    hps: list[float] | None = None,
+    planned: list[Choice] | None = None,
+    faints: list[int] | None = None,
+) -> None:
+    """选好首发和路线，走到第 index 个节点打完要抓：已经做过的决定是 choices，队伍名字是 team、血量是 hps（默认满血），
+    这一局已经倒下的次数是 faints，开局算好的选择是 planned。
+    """
+    prepare_run(sw)
+    maps = sw.game.maps
+    assert maps is not None
+    if route is not None:
+        maps["route"] = route
+    maps["current_index"] = index
+    sw.game.choices = list(choices or [])
+    names = team or TEAM
+    sw.game.team = list(zip(names, hps or [1.0] * 4, strict=True))
+    sw.game.planned = list(planned or [])
+    sw.game.faints = list(faints or [])
+
+
+def logged_messages(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [record.getMessage() for record in caplog.records]
+
+
+@pytest.mark.parametrize(
+    ("take", "text"), [(True, "fraxure：按开局算好的换"), (False, "fraxure：按开局算好的不换")]
+)
+def test_decide_uses_planned_catch_choice_without_recalculating_when_hp_is_full(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    take: bool,
+    text: str,
+) -> None:
+    """这一项是 ("catch", take)、队伍全部满血、命数没少：照用 take（这里故意给和现算不一样的 换），不调
+    decide_catch 和 plan_choices，决定记进 choices，planned 不变，日志是「fraxure：按开局算好的换 / 不换」。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session()
+    planned: list[Choice] = [("catch", take), ("catch", False), ("catch", False)]
+    at_catch(sw, prepare_run, planned=planned)
+    forbid_recalculation(monkeypatch)
+    assert catch_module._decide(sw) is take
+    assert sw.game.choices == [take]
+    assert sw.game.planned == planned
+    assert any(text in message for message in logged_messages(caplog))
+
+
+def test_decide_recalculates_from_now_when_planned_item_is_a_scientist(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """抓到时这一项是研究员（路上这一段没有研究员）：日志写明研究员没出现，从现在重算，planned 换成重算的
+    （基准 seed 这条路线三关都不换，改动前的代码算出来的），这一次用重算的第一项（不换）。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session()
+    at_catch(sw, prepare_run, planned=[("scientist", True), ("catch", True)])
+    assert catch_module._decide(sw) is False
+    assert sw.game.choices == [False]
+    assert sw.game.planned == [("catch", False), ("catch", False), ("catch", False)]
+    assert any("研究员" in message for message in logged_messages(caplog))
+
+
+def test_decide_skips_unmet_scientist_in_recalculation(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """路线上记着第一关之后有个研究员，实际没遇到就走到了第二关抓到：开局算好的这一项是研究员，对不上，
+    重算时那个研究员按没有算（Walker 的 index 往后推一格，不用随机数）：planned 里第 1 项留着（第一关的），
+    第 2 项起换成重算的两个 catch（不换、不换，改动前的代码算出来的），这一次不换。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session()
+    at_catch(
+        sw,
+        prepare_run,
+        route=SCIENTIST_ROUTE,
+        index=2,
+        choices=[False],
+        team=TEAM_AFTER_FIRST,
+        planned=[("catch", False), ("scientist", False), ("catch", False), ("catch", False)],
+    )
+    assert catch_module._decide(sw) is False
+    assert sw.game.choices == [False, False]
+    assert sw.game.planned == [("catch", False), ("catch", False), ("catch", False)]
+    assert any("研究员" in message for message in logged_messages(caplog))
+
+
+def test_decide_recalculates_when_planned_choices_are_used_up(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """planned 已经用完（只有第一关的一项，现在是第二关）：日志写明，从现在重算（队伍用这一场开始时读到的 game.team），
+    planned 是留着的第 1 项加上重算的两个 catch（不换、不换）。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session()
+    at_catch(
+        sw, prepare_run, index=2, choices=[False], team=TEAM_AFTER_FIRST, planned=[("catch", False)]
+    )
+    assert catch_module._decide(sw) is False
+    assert sw.game.choices == [False, False]
+    assert sw.game.planned == [("catch", False), ("catch", False), ("catch", False)]
+    assert any("重算" in message for message in logged_messages(caplog))
+
+
+def test_decide_recalculates_when_planned_is_empty(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """planned 是空的：日志写明从现在重算，planned 换成重算的三项（不换、不换、不换），这一次不换。"""
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session()
+    at_catch(sw, prepare_run, planned=[])
+    assert catch_module._decide(sw) is False
+    assert sw.game.planned == [("catch", False), ("catch", False), ("catch", False)]
+    assert any("重算" in message for message in logged_messages(caplog))
+
+
+# ---------------------------------------------------------------- _decide：血量
+
+
+def test_decide_logs_hp_and_lives_with_scores(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """抓到时的日志里写出每只的血量和剩几条命：队伍血量 0.43 / 1.0 / 0.57 / 1.0、倒下 1 次（剩 3 条命）。"""
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session()
+    at_catch(
+        sw,
+        prepare_run,
+        hps=[0.43, 1.0, 0.57, 1.0],
+        faints=[1],
+        planned=[("catch", False), ("catch", False), ("catch", False)],
+    )
+    catch_module._decide(sw)
+    assert any(
+        "抓了不换" in message
+        and "抓了换" in message
+        and "0.43 / 1.0 / 0.57 / 1.0" in message
+        and "剩 3 条命" in message
+        for message in logged_messages(caplog)
+    )
+
+
+def test_decide_keeps_planned_choice_when_recalculating_with_hp_gives_the_same(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """命数少了（倒下 1 次）、队伍满血：用当时的血量和命数重算这一项，结论和开局算的一样（不换），
+    照做，planned 不变，日志里没有「按当前血量重算」。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session()
+    planned: list[Choice] = [("catch", False), ("catch", False), ("catch", False)]
+    at_catch(sw, prepare_run, faints=[1], planned=planned)
+    assert catch_module._decide(sw) is False
+    assert sw.game.planned == planned
+    assert not any("按当前血量重算" in message for message in logged_messages(caplog))
+
+
+def test_decide_follows_recalculated_choice_and_replans_the_rest_when_hp_changes_it(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """自己只剩 0.1 血、其他满血，开局算好的是不换（满血时抓了不换 7.97、抓了换 7.71）：按当前血量重算，
+    换了之后第 1 格是满血的 fraxure，抓了换 7.71、抓了不换 7.15，结论变成换。照重算的做，日志写
+    「按当前血量重算，不换改成换」，并且重算后面的选择（后面的仍按满血算：换了之后两关都换，改动前的代码算出来的），
+    planned 是 换、换、换。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session()
+    at_catch(
+        sw,
+        prepare_run,
+        hps=[0.1, 1.0, 1.0, 1.0],
+        planned=[("catch", False), ("catch", False), ("catch", False)],
+    )
+    assert catch_module._decide(sw) is True
+    assert sw.game.choices == [True]
+    assert sw.game.planned == [("catch", True), ("catch", True), ("catch", True)]
+    assert any("按当前血量重算，不换改成换" in message for message in logged_messages(caplog))
+
+
 # ---------------------------------------------------------------- walker_now
 
 
@@ -426,7 +657,7 @@ def test_walker_now_returns_none_when_seed_is_not_known(
 ) -> None:
     """存档里还没有 seed（刚开始的状态）：walker_now 返回 None。"""
     sw = make_lair_session()
-    assert catch_module.walker_now(sw) is None
+    assert run_plan_module.walker_now(sw) is None
 
 
 def test_walker_now_returns_scorer_and_walker_with_default_team(
@@ -438,7 +669,7 @@ def test_walker_now_returns_scorer_and_walker_with_default_team(
     sw = make_lair_session()
     prepare_run(sw)
     sw.game.team = []
-    found = catch_module.walker_now(sw)
+    found = run_plan_module.walker_now(sw)
     assert found is not None
     scorer, walker = found
     assert isinstance(scorer, upstream.Scorer)
@@ -455,7 +686,7 @@ def test_walker_now_uses_actual_team_from_game_state(
     sw = make_lair_session()
     prepare_run(sw)
     sw.game.team = [("cofagrigus", 1.0), ("pangoro", 0.5), ("maractus", 1.0), ("galvantula", 1.0)]
-    found = catch_module.walker_now(sw)
+    found = run_plan_module.walker_now(sw)
     assert found is not None
     assert found[1].team == ["cofagrigus", "pangoro", "maractus", "galvantula"]
 
@@ -470,5 +701,5 @@ def test_walker_now_returns_none_and_warns_when_replay_raises(
     sw = make_lair_session()
     prepare_run(sw)
     sw.game.candidates = []
-    assert catch_module.walker_now(sw) is None
+    assert run_plan_module.walker_now(sw) is None
     assert any("按 seed 推队伍出错" in record.getMessage() for record in caplog.records)

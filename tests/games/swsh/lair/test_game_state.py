@@ -466,3 +466,57 @@ def test_old_state_file_without_unspecified_reads_false(config: GameConfig) -> N
     assert state.unspecified is False
     assert state.boss == OTHER_BOSS
     assert state.seed == 99
+
+
+# ---------------------------------------------------------------- planned：开局算好的整局选择
+
+
+def test_planned_defaults_to_empty_without_file(config: GameConfig) -> None:
+    """没有状态文件时 planned 是空的。"""
+    assert GameState(config).planned == []
+
+
+def test_planned_is_saved_as_event_and_swap_pairs_and_read_back_equal(config: GameConfig) -> None:
+    """planned 存进快照再读回来一样：每一项是（事件，换不换），读回来还是 tuple；YAML 里是 [事件, 换不换] 的列表。"""
+    state = GameState(config)
+    state.planned = [("scientist", True), ("catch", False), ("catch", True)]
+    state.save()
+    text = config.game_state_file.read_text(encoding="utf-8")
+    assert "planned:" in text
+    assert "scientist" in text
+    assert GameState(config).planned == [("scientist", True), ("catch", False), ("catch", True)]
+
+
+def test_old_state_file_without_planned_reads_empty(config: GameConfig) -> None:
+    """旧的状态文件没有 planned 这一项：读出来是空的，其余键照读。"""
+    config.game_state_file.parent.mkdir(parents=True)
+    config.game_state_file.write_text(f"boss: {OTHER_BOSS}\nseed: 99\n", encoding="utf-8")
+    state = GameState(config)
+    assert state.seed == 99
+    assert state.planned == []
+
+
+def test_check_keep_that_does_not_keep_clears_planned(config: GameConfig) -> None:
+    """check_keep：不沿用（seed 对不上）时，和路线一起清掉 planned，并存档。"""
+    state = locked_state(config)
+    state.planned = [("catch", True)]
+    assert state.check_keep(BOSS, 6) is False
+    assert state.planned == []
+    assert GameState(config).planned == []
+
+
+def test_check_keep_that_keeps_leaves_planned(config: GameConfig) -> None:
+    """check_keep：沿用（锁定、boss 和 seed 都对得上）时 planned 不动。"""
+    state = locked_state(config)
+    state.planned = [("catch", True), ("catch", False)]
+    assert state.check_keep(BOSS, 5) is True
+    assert state.planned == [("catch", True), ("catch", False)]
+
+
+def test_start_run_does_not_clear_planned(config: GameConfig) -> None:
+    """start_run 不清 planned（锁定的图下一局照用），存档里也还在。"""
+    state = GameState(config)
+    state.planned = [("catch", True)]
+    state.start_run()
+    assert state.planned == [("catch", True)]
+    assert GameState(config).planned == [("catch", True)]

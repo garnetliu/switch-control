@@ -1,6 +1,14 @@
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 from .map import Maps
+
+# 一局开始时有几条命
+MAX_LIVES = 4
+
+# 路上要做决定的事件：抓到一只，或者遇到研究员
+Event = Literal["catch", "scientist"]
+# 路上要做的一个决定：（事件，换不换）
+Choice = tuple[Event, bool]
 
 
 class Shiny(TypedDict):
@@ -33,6 +41,7 @@ class GameStateSnapshot(TypedDict):
     faints: list[int]
     fielded: list[str]
     choices: list[bool]
+    planned: list[Choice]
     route_score: float
     stage_score: float
     boss_score: float

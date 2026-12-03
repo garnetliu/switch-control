@@ -4,8 +4,7 @@ import logging
 import re
 
 from control_switch.actions import press_until, wait_until
-from control_switch.games.swsh.lair import upstream
-from control_switch.games.swsh.lair.lair import Lair
+from control_switch.games.swsh.lair import run_plan
 from control_switch.games.swsh.lair.session import LairSession
 
 
@@ -26,16 +25,16 @@ def catch(sw: LairSession) -> str:
 
 
 def _decide(sw: LairSession) -> bool:
-    """这一关抓到后自己换不换：按 upstream.decide_catch 定，决定记进 game.choices。
+    """这一关抓到后自己换不换：照开局算好的做（game.planned，见 run_plan.decide_step），决定记进 game.choices。
 
-    换和不换都按 seed 推出之后的队伍（不换时实际是哪个队友换上，或者没人换）比队伍分。
-    算不出来（存档里没有 seed 之类）按不换。
+    队伍有一只不是满血或者命数少了，就用这一场开始时读到的血量和命数重算这一项；
+    对不上开局算好的，从现在重算后面的选择。算不出来（存档里没有 seed 之类）按不换。
     """
     maps = sw.game.maps
     assert maps is not None
     row, col = maps["route"][maps["current_index"]]
     name = maps["rows"][str(row)][col]["encounter"]
-    found = walker_now(sw)
+    found = run_plan.walker_now(sw)
     if found is None:
         logging.warning("队伍会怎么变没算出来，按不换")
         take = False
@@ -49,8 +48,17 @@ def _decide(sw: LairSession) -> bool:
             logging.warning(
                 f"按 seed 推的这一只是 {walker.opponents[walker.caught]}，实际是 {name}"
             )
-        take, scores = upstream.decide_catch(scorer, walker)
-        logging.info(f"{name}：抓了不换 {scores['不换']:.2f}，抓了换 {scores['换']:.2f}")
+        hps = run_plan.current_hps(sw)
+        decision = run_plan.decide_step(sw, "catch", scorer, walker, hps)
+        take = decision.take
+        state = run_plan.hp_text(hps, sw.game.lives)
+        if decision.followed:
+            logging.info(f"{name}：按开局算好的{'换' if take else '不换'}（{state}）")
+        else:
+            scores = decision.scores
+            logging.info(
+                f"{name}：抓了不换 {scores['不换']:.2f}，抓了换 {scores['换']:.2f}（{state}）"
+            )
     sw.game.choices.append(take)
     return take
 
@@ -136,41 +144,6 @@ def _swap_pokemon(sw: LairSession, take: bool) -> None:
         ]
 
     _apply_swap(sw, caught_name, take)
-
-
-def walker_by_seed(sw: LairSession) -> tuple[upstream.Scorer, upstream.Walker] | None:
-    """按这一局已经做过的决定（game.choices）把随机数推到现在要做决定的地方，队伍是按 seed 推出来的
-    （抓完不换时被队友拿走的那只也算进去，而 game.team 要等下一场战斗开始才读到）。
-
-    算不出来返回 None。
-    """
-    game = sw.game
-    maps = game.maps
-    if game.seed is None or game.lock_pokemon_index is None or maps is None:
-        return None
-    try:
-        lair = Lair(sw.data, game.seed)
-        path = tuple((row, col) for row, col in maps["route"][1:-1])
-        events = sw.data.lair_events(maps["type"], maps.get("layout"))
-        starter = game.lock_pokemon_index
-        team = [game.candidates[starter], *lair.teammates(starter)]
-        walker = upstream.Walker(lair, sw.data, game.boss, path, team, events)
-        walker.replay(game.choices)
-    except (KeyError, IndexError, ValueError) as error:
-        logging.warning(f"按 seed 推队伍出错：{error!r}")
-        return None
-    return upstream.Scorer(sw.data, game.boss), walker
-
-
-def walker_now(sw: LairSession) -> tuple[upstream.Scorer, upstream.Walker] | None:
-    """walker_by_seed 推到现在，队伍换成内存里读到的实际队伍。算不出来返回 None。"""
-    found = walker_by_seed(sw)
-    if found is None:
-        return None
-    scorer, walker = found
-    if sw.game.team:
-        walker.team = [name for name, _ in sw.game.team]
-    return scorer, walker
 
 
 def _apply_swap(sw: LairSession, caught_name: str, take: bool) -> None:

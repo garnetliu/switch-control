@@ -20,6 +20,7 @@ from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.game_data import GameData
 from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.plan import Path as Route
+from control_switch.games.swsh.lair.snapshot import Choice
 
 BOSS = "tapu-lele"
 ROUTE: Route = ((1, 0), (2, 1), (3, 2))
@@ -513,7 +514,9 @@ def test_decide_scientist_false_when_both_team_scores_are_equal(
     """
 
     class ConstantScorer(upstream.Scorer):
-        def team_score(self, team: Sequence[str]) -> float:
+        def team_score(
+            self, team: Sequence[str], hps: Sequence[float] | None = None, lives: int = 4
+        ) -> float:
             return 5.0
 
     tied = ConstantScorer(scorer.data, BOSS)
@@ -586,34 +589,273 @@ def test_best_path_returns_highest_route_score(scorer: upstream.Scorer, lair0: L
     assert score == pytest.approx(20.355610916828724)
 
 
-def test_plan_swaps_starter_zero_follows_new_scientist_decisions(
+def catches(choices: list[Choice]) -> list[bool]:
+    """plan_choices 结果里抓到后换不换的那几项，按先后。"""
+    return [take for event, take in choices if event == "catch"]
+
+
+def test_plan_choices_starter_zero_catch_choices_match_old_plan_swaps(
     scorer: upstream.Scorer, make_walker: WalkerFactory
 ) -> None:
-    """plan_swaps：首发选界面第 0 只，第一个研究员面前新算法选换（见 decide_scientist 的例子），
-    后面队伍变了，三关是 不换、换、换（旧算法是三关都不换）。
+    """plan_choices：首发选界面第 0 只，其中 catch 的三项和改动前 plan_swaps 算出来的一样（不换、换、换；
+    第一个研究员面前选换，后面队伍变了，所以后两关换）。
     """
-    assert upstream.plan_swaps(scorer, make_walker(0)) == [False, True, True]
+    choices = upstream.plan_choices(scorer, make_walker(0))
+    assert catches(choices) == [False, True, True]
 
 
-def test_plan_swaps_starter_two_swaps_every_time(
+def test_plan_choices_starter_zero_lists_scientists_and_catches_in_order(
     scorer: upstream.Scorer, make_walker: WalkerFactory
 ) -> None:
-    """plan_swaps：首发选界面第 2 只，三关都换。"""
-    assert upstream.plan_swaps(scorer, make_walker(2)) == [True, True, True]
+    """plan_choices：首发选界面第 0 只，按路上遇到的先后记下每一个决定：研究员换、抓不换、抓换、研究员不换、抓换
+    （背包客不用决定，不在里面；期望值是改动前逐个调 decide_scientist、decide_catch 跑出来的）。
+    """
+    assert upstream.plan_choices(scorer, make_walker(0)) == [
+        ("scientist", True),
+        ("catch", False),
+        ("catch", True),
+        ("scientist", False),
+        ("catch", True),
+    ]
 
 
-def test_plan_swaps_without_events_can_differ(
+def test_plan_choices_starter_one_choices(
     scorer: upstream.Scorer, make_walker: WalkerFactory
 ) -> None:
-    """plan_swaps：路上没有研究员时，首发选界面第 2 只的结果是 [换, 换, 不换]。"""
-    assert upstream.plan_swaps(scorer, make_walker(2, {})) == [True, True, False]
+    """plan_choices：首发选界面第 1 只，catch 的三项和改动前 plan_swaps 一样（不换、换、不换）。"""
+    choices = upstream.plan_choices(scorer, make_walker(1))
+    assert catches(choices) == [False, True, False]
+    assert choices == [
+        ("scientist", True),
+        ("catch", False),
+        ("catch", True),
+        ("scientist", True),
+        ("catch", False),
+    ]
 
 
-def test_plan_swaps_does_not_change_walker(
+def test_plan_choices_starter_two_catch_choices_match_old_plan_swaps(
     scorer: upstream.Scorer, make_walker: WalkerFactory
 ) -> None:
-    """plan_swaps：在副本上推，传进去的 Walker 队伍和进度不变。"""
+    """plan_choices：首发选界面第 2 只，catch 的三项和改动前 plan_swaps 一样（三关都换）。"""
+    choices = upstream.plan_choices(scorer, make_walker(2))
+    assert catches(choices) == [True, True, True]
+    assert [take for event, take in choices if event == "scientist"] == [True, False]
+
+
+def test_plan_choices_without_events_has_only_catch_choices(
+    scorer: upstream.Scorer, make_walker: WalkerFactory
+) -> None:
+    """plan_choices：路上没有研究员时，首发选界面第 2 只的结果只有 catch 三项：[换, 换, 不换]
+    （和改动前 plan_swaps 一样）。
+    """
+    assert upstream.plan_choices(scorer, make_walker(2, {})) == [
+        ("catch", True),
+        ("catch", True),
+        ("catch", False),
+    ]
+
+
+def test_plan_choices_scientist_items_match_deciding_one_by_one(
+    scorer: upstream.Scorer, make_walker: WalkerFactory
+) -> None:
+    """plan_choices：每一项都和「把前面的决定推完，在那个地方调 decide_scientist / decide_catch」的结果一样，
+    事件的先后和 Walker 的 schedule 一致（背包客不记）。
+    """
+    walker = make_walker(0)
+    choices = upstream.plan_choices(scorer, walker)
+    replay = make_walker(0)
+    for event, take in choices:
+        while replay.next_event() == "backpacker":
+            replay.backpacker()
+        assert replay.next_event() == event
+        if event == "scientist":
+            assert take == upstream.decide_scientist(scorer, replay)[0]
+            replay.scientist(take)
+        else:
+            assert take == upstream.decide_catch(scorer, replay)[0]
+            replay.catch(take)
+    assert replay.next_event() in (None, "backpacker")
+
+
+def test_plan_choices_does_not_change_walker(
+    scorer: upstream.Scorer, make_walker: WalkerFactory
+) -> None:
+    """plan_choices：在副本上推，传进去的 Walker 队伍和进度不变。"""
     walker = make_walker(2)
-    upstream.plan_swaps(scorer, walker)
+    upstream.plan_choices(scorer, walker)
     assert (walker.index, walker.caught) == (0, 0)
     assert walker.team == ["maractus", "cofagrigus", "galvantula", "pangoro"]
+
+
+def test_plan_swaps_is_removed() -> None:
+    """plan_swaps 已经删掉（换成 plan_choices）。"""
+    assert not hasattr(upstream, "plan_swaps")
+
+
+# ---- 血量：team_score、decide_catch、decide_scientist ----
+
+PANGORO_TEAM = ["pangoro", "maractus", "galvantula", "cofagrigus"]
+
+
+def discounted_score(
+    scorer: upstream.Scorer, team: Sequence[str], hps: Sequence[float], lives: int
+) -> float:
+    """按约定自己算的队伍分：每只的相性分乘 (血量 + 命数 - 1) / 命数，再按「自己 + 0.5 × 三个队友」加起来。"""
+    return sum(
+        scorer.average_matchup(name, BOSS) * (1.0 if index == 0 else 0.5) * (hp + lives - 1) / lives
+        for index, (name, hp) in enumerate(zip(team, hps, strict=True))
+    )
+
+
+def test_team_score_without_hp_and_lives_is_unchanged(scorer: upstream.Scorer) -> None:
+    """team_score：不传血量、命数时和改动前的分一样（pangoro 首发的队伍 8.5856）；传全部满血、4 条命也一样。"""
+    assert scorer.team_score(PANGORO_TEAM) == pytest.approx(8.585583058900703)
+    assert scorer.team_score(PANGORO_TEAM, [1.0, 1.0, 1.0, 1.0], 4) == pytest.approx(
+        8.585583058900703
+    )
+
+
+def test_team_score_half_hp_with_four_lives_discounts_by_seven_eighths(
+    scorer: upstream.Scorer,
+) -> None:
+    """team_score：自己半血、4 条命，自己的那一份乘 (0.5 + 4 - 1) / 4 = 0.875。"""
+    own = scorer.average_matchup("pangoro", BOSS)
+    expected = scorer.team_score(PANGORO_TEAM) - own * (1 - 0.875)
+    assert scorer.team_score(PANGORO_TEAM, [0.5, 1.0, 1.0, 1.0], 4) == pytest.approx(expected)
+
+
+def test_team_score_half_hp_with_one_life_discounts_by_half(scorer: upstream.Scorer) -> None:
+    """team_score：自己半血、1 条命，自己的那一份乘 (0.5 + 1 - 1) / 1 = 0.5。"""
+    own = scorer.average_matchup("pangoro", BOSS)
+    expected = scorer.team_score(PANGORO_TEAM) - own * 0.5
+    assert scorer.team_score(PANGORO_TEAM, [0.5, 1.0, 1.0, 1.0], 1) == pytest.approx(expected)
+
+
+def test_team_score_discounts_teammates_before_halving(scorer: upstream.Scorer) -> None:
+    """team_score：队友半血、2 条命，队友的相性分先乘 (0.5 + 2 - 1) / 2 = 0.75，再乘队友的 0.5。"""
+    mate = scorer.average_matchup("maractus", BOSS)
+    expected = scorer.team_score(PANGORO_TEAM) - mate * 0.5 * (1 - 0.75)
+    assert scorer.team_score(PANGORO_TEAM, [1.0, 0.5, 1.0, 1.0], 2) == pytest.approx(expected)
+
+
+def test_team_score_full_hp_ignores_lives(scorer: upstream.Scorer) -> None:
+    """team_score：全部满血时，命数是多少都和满血 4 条命的分一样。"""
+    for lives in (1, 2, 3):
+        assert scorer.team_score(PANGORO_TEAM, [1.0] * 4, lives) == pytest.approx(
+            scorer.team_score(PANGORO_TEAM)
+        )
+
+
+def after_side_events(make_walker: WalkerFactory, starter: int) -> upstream.Walker:
+    """首发选界面第 starter 只，开局的研究员不换，停在第一次抓到。"""
+    walker = make_walker(starter)
+    walker.side_events(lambda w: False)
+    return walker
+
+
+def test_decide_catch_full_hp_swaps_in_case_where_npc_takes_when_not_swapping(
+    scorer: upstream.Scorer, make_walker: WalkerFactory
+) -> None:
+    """decide_catch：首发选界面第 2 只，开局研究员不换，队伍是 maractus、cofagrigus、galvantula、emolga，
+    抓到 swoobat。自己不换时第 2 格的 cofagrigus 会被队友拿走换成 swoobat。传全部满血、4 条命：换 7.420、
+    不换 7.147，换（和不传一样）。
+    """
+    walker = after_side_events(make_walker, 2)
+    take, scores = upstream.decide_catch(scorer, walker, [1.0, 1.0, 1.0, 1.0], 4)
+    assert take is True
+    assert scores["换"] == pytest.approx(7.420420152770807)
+    assert scores["不换"] == pytest.approx(7.14671473429535)
+
+
+def test_decide_catch_does_not_swap_when_the_npc_who_takes_it_is_hurt(
+    scorer: upstream.Scorer,
+    make_walker: WalkerFactory,
+) -> None:
+    """decide_catch：同上，被队友拿走的第 2 格 cofagrigus 只剩 0.1 血：自己换的话它还是残血留在队里，
+    自己不换的话它被换成满血的 swoobat。换 6.972、不换 7.147，不换（满血时是换）。
+    拿走的那一格血量记成 1：不换的分里第 2 格按满血算。
+    """
+    walker = after_side_events(make_walker, 2)
+    hps = [1.0, 0.1, 1.0, 1.0]
+    take, scores = upstream.decide_catch(scorer, walker, hps, 4)
+    assert take is False
+    swap = walker.copy()
+    swap.catch(True)
+    keep = walker.copy()
+    keep.catch(False)
+    assert keep.team[1] == "swoobat"
+    assert scores["换"] == pytest.approx(
+        discounted_score(scorer, swap.team, [1.0, 0.1, 1.0, 1.0], 4)
+    )
+    assert scores["不换"] == pytest.approx(
+        discounted_score(scorer, keep.team, [1.0, 1.0, 1.0, 1.0], 4)
+    )
+    assert scores["换"] == pytest.approx(6.971804420483234)
+    assert scores["不换"] == pytest.approx(7.14671473429535)
+
+
+def test_decide_catch_swapped_in_own_slot_counts_as_full_hp(
+    scorer: upstream.Scorer, make_walker: WalkerFactory
+) -> None:
+    """decide_catch：自己只剩 0.3 血时，换成抓到的 swoobat 之后第 1 格是满血（换的分里第 1 格按满血算），
+    不换的话自己还是 0.3 血（被拿走的第 2 格本来就是满血）。
+    """
+    walker = after_side_events(make_walker, 2)
+    hps = [0.3, 1.0, 1.0, 1.0]
+    _, scores = upstream.decide_catch(scorer, walker, hps, 4)
+    swap = walker.copy()
+    swap.catch(True)
+    keep = walker.copy()
+    keep.catch(False)
+    assert scores["换"] == pytest.approx(scorer.team_score(swap.team))
+    assert scores["不换"] == pytest.approx(discounted_score(scorer, keep.team, hps, 4))
+
+
+def test_decide_catch_uses_lives_to_discount_hurt_pokemon(
+    scorer: upstream.Scorer, make_walker: WalkerFactory
+) -> None:
+    """decide_catch：命数少了，残血的折扣更重：同样第 2 格 0.1 血，只剩 1 条命时不换的分里第 2 格是满血的 swoobat，
+    换的分里残血的 cofagrigus 只算 0.1。不换 7.147，不换。
+    """
+    walker = after_side_events(make_walker, 2)
+    take, scores = upstream.decide_catch(scorer, walker, [1.0, 0.1, 1.0, 1.0], 1)
+    swap = walker.copy()
+    swap.catch(True)
+    assert take is False
+    assert scores["换"] == pytest.approx(
+        discounted_score(scorer, swap.team, [1.0, 0.1, 1.0, 1.0], 1)
+    )
+
+
+def test_decide_scientist_flips_to_not_swap_when_the_npc_slot_is_hurt(
+    scorer: upstream.Scorer, make_walker: WalkerFactory
+) -> None:
+    """decide_scientist：首发选界面第 0 只，第一个研究员面前（pangoro、maractus、galvantula、cofagrigus）。
+    满血时换 8.228、不换 7.885，换；自己不换时第 4 格的 cofagrigus 会被 NPC 换成满血的 emolga，
+    cofagrigus 只剩 0.1 血时：换 7.779（残血的 cofagrigus 还留在队里）、不换 7.885，不换。
+    """
+    walker = make_walker(0)
+    full_take, _ = upstream.decide_scientist(scorer, walker, [1.0] * 4, 4)
+    assert full_take is True
+    take, scores = upstream.decide_scientist(scorer, walker, [1.0, 1.0, 1.0, 0.1], 4)
+    assert take is False
+    assert scores["换"] == pytest.approx(7.779206669738697)
+    assert scores["不换"] == pytest.approx(7.885399255865283)
+
+
+def test_decide_scientist_swapped_in_own_slot_counts_as_full_hp(
+    scorer: upstream.Scorer, make_walker: WalkerFactory
+) -> None:
+    """decide_scientist：自己只剩 0.3 血，研究员换成 sandslash 之后第 1 格是满血：换的分用满血的第 1 格算，
+    不换的分里自己仍是 0.3 血、第 4 格（被 NPC 换成 emolga）是满血。
+    """
+    walker = make_walker(0)
+    hps = [0.3, 1.0, 1.0, 1.0]
+    _, scores = upstream.decide_scientist(scorer, walker, hps, 4)
+    swap = walker.copy()
+    swap.scientist(True)
+    keep = walker.copy()
+    keep.scientist(False)
+    assert scores["换"] == pytest.approx(scorer.team_score(swap.team))
+    assert scores["不换"] == pytest.approx(discounted_score(scorer, keep.team, hps, 4))
