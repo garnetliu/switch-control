@@ -5,7 +5,7 @@
 - 存档块表 BlockStore：照 SaveBlocks 找块的办法摆好（48 字节一项，按 key 排序，项的开头是 key，偏移 8 是数据的地址）。
   PKHeX 的加解密在假的 PKHeX 服务里是原样返回，所以内存里放的就是明文。
 - 假 PKHeX 服务 FakePkhex：替换 Pkhex 上的 parse、set_ball、crypt_block、sv_species 四个方法；
-  parse 按假宝可梦数据（pk_bytes 的格式）里的内容返回 PokemonRecord；有人调 execute 抛 AssertionError。
+  parse 按假宝可梦数据（pk_bytes 的格式）里的内容返回 PokemonRecord。
 - 动作、步骤里调用的别的操作（存档、重启游戏……）用 ob.stub(名字) 换成假的：按函数名在所有已加载的
   control_switch 模块里找到原函数，把每个模块里引用它的地方都换掉（所以拆文件、改 import 的别名都不影响）。
 
@@ -318,9 +318,6 @@ class FakePkhex:
         self.crypt_calls: list[tuple[int, bytes]] = []
         self.set_ball_result: bytes | None = None
 
-    def execute(self, code: str, data: dict[str, Any]) -> Any:
-        raise AssertionError(f"outbreak 不该再用 execute：{code.strip()[:80]!r}")
-
     def parse(self, format: PokemonFormat, records: Sequence[bytes]) -> list[PokemonRecord]:
         self.calls.append("parse")
         self.parse_calls.append((format, list(records)))
@@ -485,7 +482,6 @@ def ob(stage: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ObStage:
 
     clock = stage.clock
     fake_pkhex = FakePkhex()
-    monkeypatch.setattr(Pkhex, "execute", lambda self, code, data: fake_pkhex.execute(code, data))
     monkeypatch.setattr(
         Pkhex, "parse", lambda self, format, records: fake_pkhex.parse(format, records)
     )

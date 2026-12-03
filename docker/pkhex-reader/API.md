@@ -1,6 +1,6 @@
 # PKHeX.Core HTTP API
 
-容器里跑着 `PKHeX.Core`，对外有 4 个固定接口，另有一个能执行任意 C# 脚本的 `execute`，只给人临时测试用。
+容器里跑着 `PKHeX.Core`，对外有 4 个固定接口，另有一个能执行任意 C# 脚本的 `execute`。项目只用固定接口，`execute` 只给人临时测试用，`src/` 里不允许调（`tests/test_package.py` 会检查）。
 
 ## 启动
 
@@ -94,9 +94,31 @@ uv run python scripts/check_pkhex_api.py [服务地址]
 
 改了接口或加了新接口，用 `--record` 重新生成 `samples.json`（要服务在运行）。
 
+## 加新接口怎么做
+
+项目要用 PKHeX 的新功能时，在这个目录里加固定接口，不要在 `src/` 里用 `execute` 传 C# 脚本。
+
+1. 写 C#：在 `*Endpoints.cs` 里加接口。按功能放：宝可梦相关放 `PokemonEndpoints.cs`，字节块放 `BlockEndpoints.cs`，朱紫的数据放 `SvEndpoints.cs`；都不合适就新建一个 `XxxEndpoints.cs`，写一个 `MapXxxEndpoints` 方法，在 `ApiProgram.cs` 末尾和其他 `Map...Endpoints()` 一起调用。请求、响应的类型加在 `Models.cs`，接口用 `ApiEndpoint.HandleAsync<请求类型>` 包起来（参照 `SvEndpoints.cs`）。
+2. 加样本：在 `scripts/check_pkhex_api.py` 里写一个 `xxx_samples(url)` 函数，用 `execute` 跑一段独立写的脚本得到标准答案，返回样本列表，加进 `SAMPLE_BUILDERS`。
+3. 重建容器：
+
+   ```sh
+   docker compose -f docker/pkhex-reader/compose.yaml up -d --build
+   ```
+
+4. 往 `samples.json` 里加样本（要服务在运行）：
+
+   ```sh
+   uv run python scripts/check_pkhex_api.py --record
+   ```
+
+   它会重新生成整个 `samples.json`。
+5. 核对：`uv run python scripts/check_pkhex_api.py` 以 0 退出。
+6. 在上面的接口列表里补这个接口的说明，再在 `src/control_switch/clients/pkhex.py` 里加对应的方法。
+
 ## `POST /api/v1/execute`
 
-**只给临时测试用，`src/` 里不允许调。** 提交 C# 脚本，在容器里直接引用 `PKHeX.Core` 的公共类和方法执行。
+**只给人临时测试用，`src/` 里不允许调。** 提交 C# 脚本，在容器里直接引用 `PKHeX.Core` 的公共类和方法执行。
 
 - `GET /api/v1/capabilities`：脚本的引用、导入的命名空间和输入变量。
 

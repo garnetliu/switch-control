@@ -15,7 +15,6 @@ import pytest
 from control_switch.clients import Pkhex, PokemonRecord, SvSpecies
 
 API_URL = "http://example.invalid"
-EXECUTE_URL = f"{API_URL}/api/v1/execute"
 
 Outcome = dict[str, Any] | BaseException
 
@@ -69,79 +68,10 @@ def install(monkeypatch: pytest.MonkeyPatch, outcomes: list[Outcome]) -> FakeNet
     return network
 
 
-def test_execute_returns_result_and_posts_code_and_input(monkeypatch: pytest.MonkeyPatch) -> None:
-    """响应是 {"result": 1}：返回 1，请求是发往 api_url 的 POST，内容里有 code 和 input。"""
-    network = install(monkeypatch, [{"result": 1}])
-
-    result = Pkhex(API_URL).execute("return 1;", {"a": 2})
-
-    assert result == 1
-    assert len(network.requests) == 1
-    request = network.requests[0]
-    assert request.get_method() == "POST"
-    assert request.full_url == EXECUTE_URL
-    assert isinstance(request.data, bytes)
-    assert json.loads(request.data) == {"code": "return 1;", "input": {"a": 2}}
-
-
-def test_execute_missing_result_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    """响应里既没有 error 也没有 result：返回 None。"""
-    install(monkeypatch, [{}])
-
-    assert Pkhex(API_URL).execute("code", {}) is None
-
-
-def test_execute_error_payload_raises_runtime_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """响应是 {"error": "x"}：抛 RuntimeError，报错里有 x。"""
-    install(monkeypatch, [{"error": "x"}])
-
-    with pytest.raises(RuntimeError, match="x"):
-        Pkhex(API_URL).execute("code", {})
-
-
-def test_execute_http_error_does_not_retry_and_includes_body(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """服务返回 HTTPError：只调一次 urlopen，抛 RuntimeError，报错里有响应内容。"""
-    error = urllib.error.HTTPError(
-        EXECUTE_URL,
-        400,
-        "Bad Request",
-        email.message.Message(),
-        io.BytesIO(b"compile failed: CS1002"),
-    )
-    network = install(monkeypatch, [error])
-
-    with pytest.raises(RuntimeError, match="compile failed: CS1002"):
-        Pkhex(API_URL).execute("code", {})
-
-    assert len(network.requests) == 1
-    assert network.sleeps == []
-
-
-def test_execute_url_error_always_retries_five_times_then_raises(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """一直抛 URLError：调 5 次 urlopen，sleep 依次 1、2、4、8，最后抛 RuntimeError，报错里有地址。"""
-    network = install(monkeypatch, [urllib.error.URLError("refused") for _ in range(5)])
-
-    with pytest.raises(RuntimeError, match=API_URL):
-        Pkhex(API_URL).execute("code", {})
-
-    assert len(network.requests) == 5
-    assert network.sleeps == [1, 2, 4, 8]
-
-
-def test_execute_succeeds_after_two_url_errors(monkeypatch: pytest.MonkeyPatch) -> None:
-    """前两次 URLError、第 3 次正常：返回结果，sleep 是 1、2。"""
-    network = install(
-        monkeypatch,
-        [urllib.error.URLError("a"), urllib.error.URLError("b"), {"result": "ok"}],
-    )
-
-    assert Pkhex(API_URL).execute("code", {}) == "ok"
-    assert len(network.requests) == 3
-    assert network.sleeps == [1, 2]
+def test_pkhex_has_no_execute_attribute() -> None:
+    """Pkhex 没有 execute 这个属性：项目里不允许用脚本执行。"""
+    assert not hasattr(Pkhex, "execute")
+    assert not hasattr(Pkhex(API_URL), "execute")
 
 
 def test_api_url_defaults_when_not_passed_even_if_env_is_set(
@@ -149,12 +79,12 @@ def test_api_url_defaults_when_not_passed_even_if_env_is_set(
 ) -> None:
     """不传 api_url：用 DEFAULT_API_URL；设置了 PKHEX_API_URL 也不用它。"""
     monkeypatch.setenv("PKHEX_API_URL", "http://env.invalid/x")
-    network = install(monkeypatch, [{"result": 1}])
+    network = install(monkeypatch, [{"data": "01"}])
 
-    Pkhex().execute("code", {})
+    Pkhex().crypt_block(1, b"\x00")
 
     assert Pkhex.DEFAULT_API_URL == "http://127.0.0.1:8787"
-    assert network.requests[0].full_url == "http://127.0.0.1:8787/api/v1/execute"
+    assert network.requests[0].full_url == "http://127.0.0.1:8787/api/v1/block/crypt"
 
 
 @pytest.mark.parametrize(
@@ -169,12 +99,12 @@ def test_api_url_defaults_when_not_passed_even_if_env_is_set(
 def test_api_url_is_normalized_to_service_root(
     monkeypatch: pytest.MonkeyPatch, api_url: str
 ) -> None:
-    """传 http://x:1、带末尾 /、带 /api/v1/execute 的地址：请求都发往 http://x:1 下的路径。"""
-    network = install(monkeypatch, [{"result": 1}])
+    """传 http://x:1、带末尾 /、带旧写法 /api/v1/execute 的地址：请求都发往 http://x:1 下的路径。"""
+    network = install(monkeypatch, [{"data": "01"}])
 
-    Pkhex(api_url).execute("code", {})
+    Pkhex(api_url).crypt_block(1, b"\x00")
 
-    assert network.requests[0].full_url == "http://x:1/api/v1/execute"
+    assert network.requests[0].full_url == "http://x:1/api/v1/block/crypt"
 
 
 @pytest.mark.parametrize(
@@ -492,7 +422,7 @@ def test_sv_species_needs_exactly_one_argument(
     assert network.requests == []
 
 
-def test_new_method_url_error_retries_with_same_delays_as_execute(
+def test_new_method_url_error_retries_with_1_2_4_8_delays(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """新方法一直连不上：调 5 次 urlopen，sleep 是 1、2、4、8，抛 RuntimeError，报错里有地址和容器名。"""
@@ -538,22 +468,57 @@ def test_new_method_http_400_does_not_retry_and_includes_path_and_detail(
     assert network.sleeps == []
 
 
-def test_execute_http_error_without_detail_uses_raw_body(
+def test_new_method_http_error_without_detail_uses_raw_body(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """execute 编译失败，服务回 400 JSON 但没有 detail：不重试，报错里有响应原文（含 compilation_failed 和诊断内容 CS1002-diag）。"""
-    body = json.dumps(
-        {"error": "compilation_failed", "diagnostics": [{"message": "CS1002-diag", "line": 1}]}
-    ).encode()
+    """服务回 400 JSON 但没有 detail：不重试，报错里有接口路径和响应原文（含 bad_request 和 diag-text）。"""
+    body = json.dumps({"error": "bad_request", "diagnostics": [{"message": "diag-text"}]}).encode()
     error = urllib.error.HTTPError(
-        EXECUTE_URL, 400, "Bad Request", email.message.Message(), io.BytesIO(body)
+        f"{API_URL}/api/v1/block/crypt",
+        400,
+        "Bad Request",
+        email.message.Message(),
+        io.BytesIO(body),
     )
     network = install(monkeypatch, [error])
 
     with pytest.raises(RuntimeError) as exc_info:
-        Pkhex(API_URL).execute("bad code", {})
+        Pkhex(API_URL).crypt_block(1, b"\x01")
 
-    assert "compilation_failed" in str(exc_info.value)
-    assert "CS1002-diag" in str(exc_info.value)
+    assert "block/crypt" in str(exc_info.value)
+    assert "bad_request" in str(exc_info.value)
+    assert "diag-text" in str(exc_info.value)
     assert len(network.requests) == 1
     assert network.sleeps == []
+
+
+def test_new_method_http_error_with_non_json_body_includes_raw_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """服务回 500 但响应体不是 JSON：不重试，抛 RuntimeError，报错里有响应原文。"""
+    error = urllib.error.HTTPError(
+        f"{API_URL}/api/v1/block/crypt",
+        500,
+        "Server Error",
+        email.message.Message(),
+        io.BytesIO(b"plain failure text"),
+    )
+    network = install(monkeypatch, [error])
+
+    with pytest.raises(RuntimeError, match="plain failure text"):
+        Pkhex(API_URL).crypt_block(1, b"\x01")
+
+    assert len(network.requests) == 1
+    assert network.sleeps == []
+
+
+def test_new_method_succeeds_after_two_url_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    """前两次 URLError、第 3 次正常：返回结果，请求 3 次，sleep 是 1、2。"""
+    network = install(
+        monkeypatch,
+        [urllib.error.URLError("a"), urllib.error.URLError("b"), {"data": "01"}],
+    )
+
+    assert Pkhex(API_URL).crypt_block(1, b"\x00") == b"\x01"
+    assert len(network.requests) == 3
+    assert network.sleeps == [1, 2]
