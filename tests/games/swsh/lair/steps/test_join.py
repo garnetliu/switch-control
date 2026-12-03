@@ -24,6 +24,7 @@ import pytest
 
 from control_switch.clients import PokemonRecord
 from control_switch.games.swsh.lair.game_config import GameConfig
+from control_switch.games.swsh.lair.game_state import GameState
 from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.map import Maps, MapType
 from control_switch.games.swsh.lair.session import LairSession
@@ -524,6 +525,56 @@ def test_join_without_lair_notes_skips_legend_menu_and_uses_boss_computed_from_s
         "Lair note 里一只神兽都没有" in message and "改成不指定" in message for message in messages
     )
     assert not any("选择传说Boss选中了" in message for message in messages)
+
+
+@pytest.mark.usefixtures("skip_prepare_run")
+@pytest.mark.parametrize(
+    ("boss", "notes", "unspecified"),
+    [
+        pytest.param(None, NOTES, True, id="配置boss是None，菜单里选不指定"),
+        pytest.param("tapu-lele", [0, 0, 0, 0], True, id="Lair note是空的，没有传说菜单"),
+        pytest.param("tapu-lele", NOTES, False, id="指定了首领并且在菜单里"),
+    ],
+)
+def test_join_records_whether_this_run_is_unspecified_and_saves_it(
+    make_lair_session: SessionFactory,
+    starters: Starters,
+    fake_images: ImageFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    boss: str | None,
+    notes: list[int],
+    unspecified: bool,
+) -> None:
+    """sw.game.unspecified 在 join 之后：配置 boss 是 None 时是 True；Lair note 是空的（配置 boss 是 tapu-lele
+    也改成不指定）时是 True；指定了首领并且在菜单里时是 False（进来时先设成 True，确认这一局会把它改回去）。
+    值也存进了状态文件。
+    """
+    monkeypatch.setattr(GameConfig, "boss", boss)
+    monkeypatch.setattr(module, "MapTypeReader", FakeReader)
+    menu = [legend_menu(fake_images, selected=3 if boss is None else 1)] if any(notes) else []
+    sw = make_lair_session(
+        [
+            *menu,
+            plain(fake_images),
+            black(fake_images),
+            lobby_menu(fake_images),
+            lobby_menu(fake_images, selected=1),
+            starter_screen(fake_images),
+            cursor(fake_images, 0),
+            cursor(fake_images, 1),
+            plain(fake_images),
+            plain(fake_images),
+            fork_text(fake_images),
+        ],
+        data=notes_memory(notes),
+    )
+    starters(sw)
+    legends_from_config(sw, monkeypatch)
+    long_map_timeout(sw, monkeypatch)
+    sw.game.unspecified = True
+    join(sw)
+    assert sw.game.unspecified is unspecified
+    assert GameState(sw.config).unspecified is unspecified
 
 
 def test_select_target_picks_first_menu_item_and_warns_when_configured_boss_is_not_in_menu(

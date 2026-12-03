@@ -43,6 +43,7 @@ class GameState:
                 boss_score=0.0,
                 balls={},
                 started=0.0,
+                unspecified=False,
             )
         self.boss: str = state.get("boss", self._config.boss)  # boss 可能在 config 里没设置
         # 锁定了这张图（keep path）：select_pokemon 决定锁定时设成 True，解锁或带走闪光时设回 False。
@@ -91,6 +92,8 @@ class GameState:
         self.balls: dict[str, int] = state.get("balls", {})
         # 这一局开始的时间（time.time()），join 一开始记下
         self.started: float = state.get("started", 0.0)
+        # 这一局选的是不是「不指定」：join 设，select_pokemon 看到就只打这一局
+        self.unspecified: bool = state.get("unspecified", False)
 
     @property
     def lives(self) -> int:
@@ -242,4 +245,5 @@ class GameState:
             boss_score=self.boss_score,
             balls=self.balls,
             started=self.started,
+            unspecified=self.unspecified,
         )

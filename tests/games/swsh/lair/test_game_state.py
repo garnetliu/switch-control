@@ -440,3 +440,29 @@ def test_should_unlock_after_window_uses_win_rate(config: GameConfig) -> None:
     assert state._should_unlock() is False
     state.path_results = [True] * 8 + [False] * 2
     assert state._should_unlock() is True
+
+
+def test_unspecified_defaults_to_false_without_file(config: GameConfig) -> None:
+    """没有状态文件时 unspecified 是 False。"""
+    assert GameState(config).unspecified is False
+
+
+def test_unspecified_is_saved_and_read_back(config: GameConfig) -> None:
+    """unspecified 设成 True 后 save，再建一个 GameState 读回来还是 True；设成 False 再存读回来是 False。"""
+    state = GameState(config)
+    state.unspecified = True
+    state.save()
+    assert GameState(config).unspecified is True
+    state.unspecified = False
+    state.save()
+    assert GameState(config).unspecified is False
+
+
+def test_old_state_file_without_unspecified_reads_false(config: GameConfig) -> None:
+    """旧的状态文件里没有 unspecified 这一项，读出来是 False，其余键照读。"""
+    config.game_state_file.parent.mkdir(parents=True)
+    config.game_state_file.write_text(f"boss: {OTHER_BOSS}\nseed: 99\n", encoding="utf-8")
+    state = GameState(config)
+    assert state.unspecified is False
+    assert state.boss == OTHER_BOSS
+    assert state.seed == 99

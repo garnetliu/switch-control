@@ -9,4 +9,4 @@
 | path | `steps/path.py` | 处理路线上的岔路口、背包客、研究员、树果，直到进入战斗 |
 | battle | `steps/battle.py` | 选招式、决定要不要极巨化、记录天气场地和倒下次数 |
 | catch | `steps/catch.py` | 抓宝可梦，普通关决定换不换 |
-| select_pokemon | `steps/select_pokemon.py` | 查闪光，有闪光就带走，没有就不带走或重启保留路线 |
+| select_pokemon | `steps/select_pokemon.py` | 查闪光，有闪光就带走，没有就不带走或重启保留路线；这一局选的是「不指定」时只打这一局，打完停止 |
