@@ -122,6 +122,8 @@ class FakeMemory:
         # 写过的：(地址, 数据)，按顺序
         self.writes: list[tuple[int, bytes]] = []
         self.close_calls = 0
+        # title_id() 被调了几次
+        self.title_calls = 0
 
     def _read(self, method: str, address: int, size: int) -> bytes:
         self.reads.append((method, address, size))
@@ -130,7 +132,8 @@ class FakeMemory:
         return self.data[address]
 
     def title_id(self) -> str:
-        """返回事先给定的值。"""
+        """返回事先给定的值，记下调用次数。"""
+        self.title_calls += 1
         return self.title
 
     def peek(self, offset: int, size: int) -> bytes:

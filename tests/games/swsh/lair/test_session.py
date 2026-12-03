@@ -261,13 +261,54 @@ def test_session_has_pk8_and_no_pkhex_attribute(make_lair_session: SessionFactor
     assert not hasattr(sw, "pkhex")
 
 
-# ---------------------------------------------------------------- MEMORY=none
+# ---------------------------------------------------------------- 创建时不读内存
+
+NOT_SWSH = "0100000000000000"
+SWORD = "0100ABF008968000"
+SHIELD = "01008DB008C2C000"
 
 
-def test_memory_none_error_names_memory_setting(
+def test_creating_session_does_not_read_memory(make_lair_session: SessionFactory) -> None:
+    """创建 LairSession：假内存的 title_id、peek、peek_absolute 一次都没调（Title ID 要到 other_version() 才读）。"""
+    sw = make_lair_session()
+    memory: Any = sw.memory
+    assert memory.reads == []
+    assert memory.title_calls == 0
+
+
+def test_session_can_be_created_without_memory_and_reading_pk8_then_raises(
     lair_root: Path, make_screen: Callable[..., Any], controller: Any
 ) -> None:
-    """机器的 memory 是 none 时建 LairSession：报错里要写出 memory，使用者才知道是哪一项配置让它跑不了。"""
+    """机器的 memory 是 none：LairSession 能创建；真的去读 PK8 时才抛 RuntimeError，报错里有「memory 不能是 none」。"""
     devices = Devices(make_screen([b"img"]), controller, None)
-    with pytest.raises(RuntimeError, match="memory"):
-        LairSession(build_settings({"memory": "none"}), devices)
+    sw = LairSession(build_settings({"memory": "none"}), devices)
+    assert sw.has_memory is False
+    with pytest.raises(RuntimeError, match="memory 不能是 none"):
+        sw.pk8.read([0x1000])
+
+
+@pytest.mark.parametrize(
+    ("title_id", "own_title_id"),
+    [(SWORD, SHIELD), (SHIELD, SWORD)],
+    ids=["sword", "shield"],
+)
+def test_other_version_returns_exclusives_of_the_other_game(
+    make_lair_session: SessionFactory, title_id: str, own_title_id: str
+) -> None:
+    """Title ID 是剑（盾）：other_version() 是 lair_version_exclusives 里这个 Title ID 对应的 8 只，
+    和另一个版本的那 8 只不一样。
+    """
+    sw = make_lair_session(title_id=title_id)
+    result = sw.other_version()
+    assert result == GameConfig.lair_version_exclusives[title_id]
+    assert len(result) == 8
+    assert result != GameConfig.lair_version_exclusives[own_title_id]
+
+
+def test_other_version_raises_with_title_id_when_not_sword_or_shield(
+    make_lair_session: SessionFactory,
+) -> None:
+    """Title ID 不在 lair_version_exclusives 里：other_version() 抛 RuntimeError，报错里有「不是剑或盾」和这个 Title ID。"""
+    sw = make_lair_session(title_id=NOT_SWSH)
+    with pytest.raises(RuntimeError, match=f"不是剑或盾.*{NOT_SWSH}"):
+        sw.other_version()

@@ -56,6 +56,11 @@ class Session:
             )
         return self._memory
 
+    @property
+    def has_memory(self) -> bool:
+        """这台机器配了读内存的设备吗。破解和没破解做法不一样的地方看它。"""
+        return self._memory is not None
+
     def click(self, button: str, delay: float = 0.15) -> None:
         self.controller.click(button, delay)
 

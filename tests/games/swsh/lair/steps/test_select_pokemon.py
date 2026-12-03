@@ -145,18 +145,18 @@ def files_in(directory: Path) -> list[str]:
 # ---------------------------------------------------------------- 一只都没抓到
 
 
-def test_select_pokemon_without_catch_reports_and_returns_initialize(
+def test_select_pokemon_without_catch_reports_and_returns_join(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
     controller: Any,
     restarts: list[object],
 ) -> None:
-    """一只都没抓到、不锁定：不按键，不重启，发一条战报（里面有「一只都没抓到」），返回 "initialize"，
+    """一只都没抓到、不锁定：不按键，不重启，发一条战报（里面有「一只都没抓到」），返回 "join"，
     这一局记成输。
     """
     sw = make_lair_session(data=MEMORY)
     finished_run(sw, prepare_run, [])
-    assert select_pokemon(sw) == "initialize"
+    assert select_pokemon(sw) == "join"
     assert controller.pressed == []
     assert restarts == []
     assert len(notifier_of(sw).sent) == 1
@@ -175,7 +175,7 @@ def test_select_pokemon_without_catch_restarts_game_when_path_stays_locked(
     sw.game.lock_path = True
     sw.game.path_results = [True]
     sw.game.dynite_ore = 50
-    assert select_pokemon(sw) == "initialize"
+    assert select_pokemon(sw) == "join"
     assert restarts == [sw]
     assert "处理：一只都没抓到，重启游戏保留路线\n" in notifier_of(sw).sent[0][0]
 
@@ -192,7 +192,7 @@ def test_select_pokemon_single_non_shiny_goes_back_to_scientist(
 ) -> None:
     """抓到 1 只、不是闪光、不锁定：按过的键是 A（出菜单）、DDOWN（移到查看能力）、A（进资料页）、
     B（回到列表）、B（不带走）、A（到黑屏），
-    返回 "initialize"，战报里「不带走」，战果截图存进 result_dir（一张列表），shiny_dir 里没有。
+    返回 "join"，战报里「不带走」，战果截图存进 result_dir（一张列表），shiny_dir 里没有。
     """
     sw = make_lair_session(
         [
@@ -207,13 +207,43 @@ def test_select_pokemon_single_non_shiny_goes_back_to_scientist(
         data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure"])
-    assert select_pokemon(sw) == "initialize"
+    assert select_pokemon(sw) == "join"
     assert controller.pressed == ["A", "DDOWN", "A", "B", "B", "A"]
     assert restarts == []
     assert "处理：不带走\n" in notifier_of(sw).sent[0][0]
     assert files_in(sw.config.result_dir) == ["list.jpg"]
     assert not sw.config.shiny_dir.exists()
     assert notifier_of(sw).sent_everyone == []
+
+
+def test_select_pokemon_single_non_shiny_restarts_game_when_path_stays_locked(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    screens: Screens,
+    controller: Any,
+    restarts: list[object],
+) -> None:
+    """抓到 1 只、不是闪光、这张图已经锁定、keep_path 开着、极矿石够：继续锁定，查完闪光后调一次 restart，
+    不再按 B、A 去不带走；按过的键是 A、DDOWN、A、B；返回 "join"，战报里有「重启游戏保留路线」。
+    """
+    sw = make_lair_session(
+        [
+            *screens.open_summary(),
+            screens.summary("名A"),
+            screens.summary("名A"),
+            screens.title(),
+        ],
+        data=MEMORY,
+        keep_path=True,
+    )
+    finished_run(sw, prepare_run, ["fraxure"])
+    sw.game.lock_path = True
+    sw.game.path_results = [True]
+    sw.game.dynite_ore = 50
+    assert select_pokemon(sw) == "join"
+    assert controller.pressed == ["A", "DDOWN", "A", "B"]
+    assert restarts == [sw]
+    assert "处理：不带走，重启游戏保留路线\n" in notifier_of(sw).sent[0][0]
 
 
 def test_select_pokemon_single_shiny_is_taken_away(
@@ -223,7 +253,7 @@ def test_select_pokemon_single_shiny_is_taken_away(
     controller: Any,
 ) -> None:
     """抓到 1 只、是闪光：资料页截图和列表截图都存进 shiny_dir，各按一次 CAPTURE，发 @全体 的通知（带资料页截图），
-    光标已经在这只上不用推摇杆，一直按 A 到黑屏；按过的键是 A、DDOWN、A、CAPTURE、B、CAPTURE、A，返回 "initialize"，
+    光标已经在这只上不用推摇杆，一直按 A 到黑屏；按过的键是 A、DDOWN、A、CAPTURE、B、CAPTURE、A，返回 "join"，
     战报里「带走第 1 只闪光」，闪光记进 game.shinies。
     """
     sw = make_lair_session(
@@ -240,7 +270,7 @@ def test_select_pokemon_single_shiny_is_taken_away(
         data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure"])
-    assert select_pokemon(sw) == "initialize"
+    assert select_pokemon(sw) == "join"
     assert controller.pressed == ["A", "DDOWN", "A", "CAPTURE", "B", "CAPTURE", "A"]
     assert controller.sticks == []
     assert files_in(sw.config.shiny_dir) == ["shiny-list.jpg", "shiny-summary.jpg"]

@@ -17,10 +17,12 @@ from control_switch.games.swsh.lair.map import MapNode, Maps, MapType
 from control_switch.games.swsh.lair.map_type_reader import MapTypeReader
 from control_switch.games.swsh.lair.plan import Plan, positions
 from control_switch.games.swsh.lair.session import LairSession
+from control_switch.log import new_log
 from control_switch.verify import ImageChecker
 
 
 def join(sw: LairSession) -> str:
+    _prepare_run(sw)
     # 记下开始时间，清掉上一局打到一半的数据
     sw.game.start_run()
     _read_legends(sw)
@@ -30,11 +32,53 @@ def join(sw: LairSession) -> str:
     return "path"
 
 
+def _prepare_run(sw: LairSession) -> None:
+    """每一局开始前的准备：开新日志、清截图、过掉科学家的对话、读极矿石和球。
+
+    游戏要停在科学家面前。一直按 A，把中途退出的罚款提醒（「是 / 否」光标默认在「是」上，
+    按 A 就是付）和其它提示都过掉，直到开场白的菜单「现在就出发 / 我想听讲解 / 还是先算了」出现；
+    再一直按 B，直到对话框消失。按键超时抛 TimeoutError。
+    """
+    # 每一局一个日志文件：新的一局从这里开始，换一个新文件
+    new_log(sw, "start")
+    # 上一局没出错，截图丢掉
+    sw.frames.clear()
+
+    rects = sw.config.rects
+    press_until(
+        sw,
+        lambda: sw.click("A", 0),
+        lambda screen: (
+            menu_last_item(screen, rects.menu_search, dialog=rects.white_center_line1)
+            == "还是先算了"
+        ),
+        "开场白的菜单",
+    )
+    press_until(
+        sw,
+        lambda: sw.click("B", 0),
+        lambda screen: not screen.read_text(rects.white_center_line1),
+        "对话框消失",
+    )
+    # 罚款在上面的对话里已经付过了，这时读到的是付完之后的数量
+    sw.game.dynite_ore = sw.ore_count()
+    sw.game.save()
+    logging.info(f"极矿石还有 {sw.game.dynite_ore} 个")
+    counts = sw.ball_counts()
+    for ball in dict.fromkeys((sw.config.base_ball, sw.config.legendary_ball)):
+        if ball in counts:
+            logging.info(f"抓宝可梦用的{ball}还有 {counts[ball]} 个")
+        else:
+            logging.warning(f"不知道{ball}的道具编号，没读数量")
+
+
 def _read_legends(sw: LairSession) -> None:
     """从存档读已经抓到哪些神兽、究极异兽解锁了没有，写进配置：按 seed 算租借和首领要用（见 GameData.lair_legends）。
 
-    读不出来就用配置里手写的，只记一条警告。
+    先按 Title ID 设 config.lair_other_version（这个版本遇不到的神兽）：不是剑或盾抛 RuntimeError，不吞。
+    读不出抓过哪些神兽才用配置里手写的，只记一条警告。
     """
+    sw.config.lair_other_version = sw.other_version()
     try:
         caught, unlocked = sw.caught_legends()
     except RuntimeError as error:
@@ -56,7 +100,7 @@ def _read_legends(sw: LairSession) -> None:
 def _select_target(sw: LairSession):
     """从科学家面前开始对话，在传说菜单里选中 BOSS 并确认，一直到进入选初始宝可梦的界面。
 
-    initialize 已经处理过中途退出的罚款和提醒，并关掉了对话框；这里按 A 重新开始对话：
+    _prepare_run 已经处理过中途退出的罚款和提醒，并关掉了对话框；这里按 A 重新开始对话：
     开场白 →「现在就出发 / 我想听讲解 / 还是先算了」→ 选「现在就出发」→
     「看来您手边有宝可梦所在位置的记录呢」→「请问您要去找哪个宝可梦呢」→ 传说菜单。
     返回选的是哪只神兽（name_id）。
@@ -85,7 +129,7 @@ def _select_target(sw: LairSession):
                 == "不指定"
             ),
             "传说菜单",
-            0.5
+            0.5,
         )
         wanted = "不指定" if boss is None else bosses[boss].name()
         if boss != sw.config.boss:
