@@ -1,4 +1,8 @@
-"""steps.join：从科学家面前开始，选首领、选首发和路线，返回 "path"。
+"""steps.join：从科学家面前开始，先做每一局的准备，再选首领、选首发和路线，返回 "path"。
+
+每一局的准备（_prepare_run）：按 A 到开场白的菜单，按 B 到对话框消失，开新日志、清截图、读极矿石和球。
+准备的画面判断用假截图：白色中间面板有字加上菜单，就是开场白的菜单；白色中间面板没有字，就是对话框消失。
+测整个步骤的用例把 _prepare_run 换成不做事的函数（skip_prepare_run），准备的用例单独测。
 
 读内存都走 sw.memory：假 Memory 按地址给 Lair note（四个 species）和这一局的 seed，记下读过的地址。
 菜单、选宝可梦界面这些没有截图（logs/keep 里没有），用假截图（conftest 的 fake_images）；
@@ -11,6 +15,7 @@
 import importlib
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 from typing import Any, cast
@@ -22,6 +27,7 @@ from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.map import Maps, MapType
 from control_switch.games.swsh.lair.session import LairSession
+from control_switch.session import Frame
 from control_switch.types import Rect
 
 module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.steps.join")
@@ -34,6 +40,9 @@ FORK = (IMAGES / "路线上的界面-要走哪条路.jpg").read_bytes()
 RECTS = GameConfig.rects
 ADDRESSES = GameConfig.addresses
 SEED = 3076008315599927110
+SWORD = "0100ABF008968000"
+SHIELD = "01008DB008C2C000"
+NOT_SWSH = "0100000000000000"
 SessionFactory = Callable[..., LairSession]
 PrepareRun = Callable[..., Any]
 Starters = Callable[..., Lair]
@@ -129,13 +138,260 @@ def long_map_timeout(sw: LairSession, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sw.config.wait, "timeout", 10.0)
 
 
+ITEM_POUCH = ADDRESSES.items + ADDRESSES.item_pouch_offset
+BALL_POUCH = ADDRESSES.items + ADDRESSES.ball_pouch_offset
+SCIENTIST_OPTIONS = menu_options("现在就出发", "我想听讲解", "还是先算了")
+ULTRA_BALL = GameConfig.ball_items["究极球"]
+
+
+def pouches(ore: int = 37, ball: int = 25) -> dict[int, bytes]:
+    """假 Memory 里的道具口袋：极矿石 ore 个，究极球 ball 个。"""
+
+    def pouch(slots: int, item: int, count: int) -> bytes:
+        values = [item | count << 15] + [0] * (slots - 1)
+        return b"".join(value.to_bytes(4, "little") for value in values)
+
+    return {
+        ITEM_POUCH: pouch(ADDRESSES.item_pouch_slots, GameConfig.dynite_ore_item, ore),
+        BALL_POUCH: pouch(ADDRESSES.ball_pouch_slots, ULTRA_BALL, ball),
+    }
+
+
+@pytest.fixture
+def screens(fake_images: ImageFactory) -> dict[str, bytes]:
+    """三种假截图：普通对话（有字没有菜单）、开场白的菜单、对话框消失。"""
+    return {
+        "dialog": fake_images.add(texts={RECTS.white_center_line1: "欢迎来到巢穴"}),
+        "menu": fake_images.add(
+            texts={RECTS.white_center_line1: "怎么样"},
+            menu=(RECTS.menu_search, SCIENTIST_OPTIONS),
+        ),
+        "gone": fake_images.add(),
+    }
+
+
+@pytest.fixture
+def skip_prepare_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """_prepare_run 换成不做事的函数：测整个步骤的用例不关心每一局的准备。"""
+    monkeypatch.setattr(module, "_prepare_run", lambda sw: None)
+
+
+@pytest.fixture
+def root_logger(clean_root_logger: logging.Logger) -> logging.Logger:
+    """准备会往根 logger 上挂日志文件，测试结束时清掉。"""
+    return clean_root_logger
+
+
+class StopAtStartRun(Exception):
+    """假的 start_run 抛的：准备做完、轮到开始这一局时停下来。"""
+
+
+@dataclass
+class AtStartRun:
+    """start_run 被调用的那一刻，准备已经做完的事。"""
+
+    pressed: list[str]
+    ore: int
+    frame_steps: list[str]
+    log: str
+
+
+def stop_at_start_run(
+    sw: LairSession, monkeypatch: pytest.MonkeyPatch, controller: Any
+) -> list[AtStartRun]:
+    """game.start_run 换成：记下这一刻按过的键、读到的极矿石、剩下的截图、日志内容，然后抛 StopAtStartRun。
+
+    返回的列表里有一项就说明准备做完、调到了 start_run。
+    """
+    calls: list[AtStartRun] = []
+
+    def fake_start_run() -> None:
+        calls.append(
+            AtStartRun(
+                pressed=list(controller.pressed),
+                ore=sw.game.dynite_ore,
+                frame_steps=[frame.step for frame in sw.frames],
+                log=run_log(sw),
+            )
+        )
+        raise StopAtStartRun
+
+    monkeypatch.setattr(sw.game, "start_run", fake_start_run)
+    return calls
+
+
+def run_log(sw: LairSession) -> str:
+    """这一局日志文件里的全部内容。"""
+    files = list((sw.config.log_dir / "start").glob("*.log"))
+    assert len(files) == 1
+    return files[0].read_text(encoding="utf-8")
+
+
+def prepare_run(sw: LairSession, monkeypatch: pytest.MonkeyPatch, controller: Any) -> AtStartRun:
+    """跑 join，让它停在 start_run 上，返回那一刻的状态。"""
+    calls = stop_at_start_run(sw, monkeypatch, controller)
+    with pytest.raises(StopAtStartRun):
+        join(sw)
+    assert len(calls) == 1
+    return calls[0]
+
+
 def logged(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [record.getMessage() for record in caplog.records]
+
+
+# ---------------------------------------------------------------- join：每一局的准备（_prepare_run）
+
+
+def test_join_presses_a_until_menu_then_b_until_dialog_gone_before_start_run(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    root_logger: logging.Logger,
+) -> None:
+    """先按 A 到出现开场白的菜单，再按 B 到对话框消失，这些都在 start_run 之前做完。
+
+    每按一次看一张图：按 A 看到普通对话，再按 A 看到菜单；按 B 菜单还在，再按 B 对话框消失。
+    到 start_run 时按过的键是 ["A", "A", "B", "B"]，start_run 之后 join 没有再按键。
+    """
+    sw = make_lair_session(
+        [screens["dialog"], screens["menu"], screens["menu"], screens["gone"]], data=pouches()
+    )
+    at_start_run = prepare_run(sw, monkeypatch, controller)
+    assert at_start_run.pressed == ["A", "A", "B", "B"]
+    assert controller.pressed == ["A", "A", "B", "B"]
+
+
+def test_join_records_ore_count_into_game_state_and_saves_it_before_start_run(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    root_logger: logging.Logger,
+) -> None:
+    """正常走完准备：start_run 调用时 game.dynite_ore 已经是内存里读到的极矿石数量（37），状态已经写进 game_state_file。"""
+    sw = make_lair_session([screens["menu"], screens["gone"]], data=pouches(ore=37))
+    at_start_run = prepare_run(sw, monkeypatch, controller)
+    assert at_start_run.ore == 37
+    assert sw.game.dynite_ore == 37
+    assert sw.config.game_state_file.exists()
+    assert "dynite_ore: 37" in sw.config.game_state_file.read_text(encoding="utf-8")
+
+
+def test_join_logs_ore_and_ball_counts_before_start_run(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    root_logger: logging.Logger,
+) -> None:
+    """正常走完准备：start_run 调用时日志里已经有「极矿石还有 37 个」和「抓宝可梦用的究极球还有 25 个」。"""
+    sw = make_lair_session([screens["menu"], screens["gone"]], data=pouches(ore=37, ball=25))
+    at_start_run = prepare_run(sw, monkeypatch, controller)
+    assert "极矿石还有 37 个" in at_start_run.log
+    assert "抓宝可梦用的究极球还有 25 个" in at_start_run.log
+
+
+def test_join_warns_when_ball_has_no_item_number(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    root_logger: logging.Logger,
+) -> None:
+    """配置里的球名不在 ball_items 里：日志里有「不知道…的道具编号」的警告，准备照常做完、调到 start_run。"""
+    monkeypatch.setattr(GameConfig, "base_ball", "没有这种球")
+    monkeypatch.setattr(GameConfig, "legendary_ball", "没有这种球")
+    sw = make_lair_session([screens["menu"], screens["gone"]], data=pouches())
+    at_start_run = prepare_run(sw, monkeypatch, controller)
+    assert "不知道没有这种球的道具编号" in at_start_run.log
+
+
+def test_join_raises_timeout_error_when_scientist_menu_never_appears(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    root_logger: logging.Logger,
+) -> None:
+    """开场白的菜单一直不出现：抛 TimeoutError，报错里有「开场白的菜单」，按的都是 A，没有调到 start_run。"""
+    sw = make_lair_session([screens["dialog"]], data=pouches())
+    calls = stop_at_start_run(sw, monkeypatch, controller)
+    with pytest.raises(TimeoutError, match="开场白的菜单"):
+        join(sw)
+    assert controller.pressed
+    assert set(controller.pressed) == {"A"}
+    assert calls == []
+
+
+def test_join_raises_timeout_error_when_dialog_never_disappears(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    root_logger: logging.Logger,
+) -> None:
+    """对话框一直不消失：抛 TimeoutError，报错里有「对话框消失」，按一次 A 菜单就出现了，之后按的都是 B，没有调到 start_run。"""
+    sw = make_lair_session([screens["menu"]], data=pouches())
+    calls = stop_at_start_run(sw, monkeypatch, controller)
+    with pytest.raises(TimeoutError, match="对话框消失"):
+        join(sw)
+    assert controller.pressed[0] == "A"
+    assert len(controller.pressed) > 1
+    assert set(controller.pressed[1:]) == {"B"}
+    assert calls == []
+
+
+def test_join_clears_frames_of_previous_run_before_start_run(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    root_logger: logging.Logger,
+) -> None:
+    """准备开始时清空 sw.frames：start_run 调用时，上一局留下的截图不在里面，里面只有这一次截的图。"""
+    sw = make_lair_session([screens["menu"], screens["gone"]], data=pouches())
+    sw.frames.append(Frame(0.0, "上一局", "旧截图", b"old"))
+    at_start_run = prepare_run(sw, monkeypatch, controller)
+    assert at_start_run.frame_steps
+    assert "上一局" not in at_start_run.frame_steps
+
+
+def test_join_creates_new_log_file_in_start_directory_before_start_run(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    root_logger: logging.Logger,
+) -> None:
+    """准备开始时换一个新的日志文件：log_dir/start/ 下有一个 .log 文件，start_run 调用时已经有了。"""
+    sw = make_lair_session([screens["menu"], screens["gone"]], data=pouches())
+    at_start_run = prepare_run(sw, monkeypatch, controller)
+    assert at_start_run.log
+    assert len(list((sw.config.log_dir / "start").glob("*.log"))) == 1
+
+
+def test_join_does_not_clean_log_dir(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    root_logger: logging.Logger,
+) -> None:
+    """日志目录只在脚本开始时（initialize）清一次：每一局的准备不删 results、maps 里的截图。"""
+    sw = make_lair_session([screens["menu"], screens["gone"]], data=pouches())
+    kept = sw.config.log_dir / "results" / "a.jpg"
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(b"a")
+    prepare_run(sw, monkeypatch, controller)
+    assert kept.read_bytes() == b"a"
 
 
 # ---------------------------------------------------------------- join：整个步骤
 
 
+@pytest.mark.usefixtures("skip_prepare_run")
 def test_join_selects_boss_starter_and_route_and_returns_path(
     make_lair_session: SessionFactory,
     starters: Starters,
@@ -183,6 +439,7 @@ def test_join_selects_boss_starter_and_route_and_returns_path(
     assert ("peek", ADDRESSES.seed, 8) in memory.reads
 
 
+@pytest.mark.usefixtures("skip_prepare_run")
 def test_join_with_unspecified_boss_uses_boss_computed_from_seed(
     make_lair_session: SessionFactory,
     starters: Starters,
@@ -225,6 +482,7 @@ def test_join_with_unspecified_boss_uses_boss_computed_from_seed(
     assert any("选的是不指定，按 seed 算这一局的首领是" in message for message in logged(caplog))
 
 
+@pytest.mark.usefixtures("skip_prepare_run")
 def test_join_without_lair_notes_skips_legend_menu_and_uses_boss_computed_from_seed(
     make_lair_session: SessionFactory,
     starters: Starters,
@@ -297,6 +555,7 @@ def test_select_target_picks_first_menu_item_and_warns_when_configured_boss_is_n
     assert any("选择传说Boss选中了第 1 项" in message for message in messages)
 
 
+@pytest.mark.usefixtures("skip_prepare_run")
 def test_join_raises_timeout_error_when_legend_menu_never_appears(
     make_lair_session: SessionFactory,
     starters: Starters,
@@ -313,6 +572,7 @@ def test_join_raises_timeout_error_when_legend_menu_never_appears(
     assert set(controller.pressed) == {"A"}
 
 
+@pytest.mark.usefixtures("skip_prepare_run")
 def test_join_raises_timeout_error_when_screen_never_turns_black_while_saving(
     make_lair_session: SessionFactory,
     starters: Starters,
@@ -327,6 +587,7 @@ def test_join_raises_timeout_error_when_screen_never_turns_black_while_saving(
         join(sw)
 
 
+@pytest.mark.usefixtures("skip_prepare_run")
 def test_join_raises_timeout_error_when_lobby_never_appears(
     make_lair_session: SessionFactory,
     starters: Starters,
@@ -344,6 +605,43 @@ def test_join_raises_timeout_error_when_lobby_never_appears(
 
 
 # ---------------------------------------------------------------- _read_legends
+
+
+@pytest.mark.parametrize("title_id", [SWORD, SHIELD], ids=["sword", "shield"])
+def test_read_legends_sets_other_version_from_title_id(
+    make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch, title_id: str
+) -> None:
+    """_read_legends 跑完：config.lair_other_version 是 Title ID 对应的另一个版本的 8 只。"""
+    sw = make_lair_session(title_id=title_id)
+    monkeypatch.setattr(sw.config, "lair_other_version", ())
+    monkeypatch.setattr(sw, "caught_legends", lambda: (("xerneas",), False))
+    module._read_legends(sw)
+    assert sw.config.lair_other_version == GameConfig.lair_version_exclusives[title_id]
+
+
+def test_read_legends_sets_other_version_even_when_caught_legends_raises(
+    make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """caught_legends 抛 RuntimeError（走警告分支提前返回）：不抛错，config.lair_other_version 也已经按 Title ID 设好。"""
+    sw = make_lair_session(title_id=SHIELD)
+    monkeypatch.setattr(sw.config, "lair_other_version", ())
+
+    def fail() -> tuple[tuple[str, ...], bool]:
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(sw, "caught_legends", fail)
+    module._read_legends(sw)
+    assert sw.config.lair_other_version == GameConfig.lair_version_exclusives[SHIELD]
+
+
+def test_read_legends_raises_when_title_id_is_not_sword_or_shield(
+    make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Title ID 不是剑或盾：_read_legends 抛 RuntimeError（不像读不出抓过的神兽那样吞掉），报错里有这个 Title ID。"""
+    sw = make_lair_session(title_id=NOT_SWSH)
+    monkeypatch.setattr(sw, "caught_legends", lambda: (("xerneas",), False))
+    with pytest.raises(RuntimeError, match=NOT_SWSH):
+        module._read_legends(sw)
 
 
 def test_read_legends_writes_caught_legends_into_config(

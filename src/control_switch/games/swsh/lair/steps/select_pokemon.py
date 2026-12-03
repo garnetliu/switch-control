@@ -19,18 +19,18 @@ from control_switch.verify.text import levenshtein
 
 
 def select_pokemon(sw: LairSession) -> str:
-    """查闪光，带走或留下，再决定下一局，返回 "initialize"。"""
+    """查闪光，带走或留下，再决定下一局，返回 "join"。"""
     if sw.game.num_caught == 0:
         _no_catch(sw)
-        return "initialize"
+        return "join"
     else:
         shinies, values = _check_shiny(sw)
         _decide_next_run(sw, shinies, values)
-        return "initialize"
+        return "join"
 
 
 def _no_catch(sw: LairSession) -> None:
-    """一只都没抓到：打完直接回到科学家面前。算输一局判断锁不锁定，先写战报，锁定就重启，不锁定交给 initialize。"""
+    """一只都没抓到：打完直接回到科学家面前。算输一局判断锁不锁定，先写战报，锁定就重启，不锁定交给 join。"""
     logging.info("一只都没抓到")
     keep, lock = sw.game.finish_run([])
     # 战报先发，后面收尾的按键卡住或出错也不影响
@@ -404,7 +404,7 @@ def _press_until_black(sw: LairSession) -> None:
     """一直按 A，画面变黑就停。
 
     带走和不带走之后都是：报酬页面 → 转场黑屏 → 回到科学家面前。黑屏之后科学家说什么不固定
-    （打赢了有时还会写下位置记录），这里不再等结束语，后面的对话交给 initialize。
+    （打赢了有时还会写下位置记录），这里不再等结束语，后面的对话交给 join。
     """
     press_until(
         sw,

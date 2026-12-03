@@ -191,6 +191,26 @@ def test_memory_raises_runtime_error_when_none(make_screen: ScreenFactory, contr
         _ = session.memory
 
 
+def test_has_memory_is_false_when_memory_device_is_none(
+    make_screen: ScreenFactory, controller: Any
+) -> None:
+    """Devices 的 memory 是 None：has_memory 是 False。"""
+    session = Session(
+        BaseConfig(), build_settings({}), Devices(make_screen([b"img"]), controller, None)
+    )
+    assert session.has_memory is False
+
+
+def test_has_memory_is_true_when_memory_device_is_given(
+    make_screen: ScreenFactory, make_memory: MemoryFactory, controller: Any
+) -> None:
+    """Devices 的 memory 不是 None：has_memory 是 True。"""
+    session = Session(
+        BaseConfig(), build_settings({}), Devices(make_screen([b"img"]), controller, make_memory())
+    )
+    assert session.has_memory is True
+
+
 def test_close_closes_shared_object_once() -> None:
     """三个设备是同一个对象：close() 只关一次。"""
     shared = AllInOne()

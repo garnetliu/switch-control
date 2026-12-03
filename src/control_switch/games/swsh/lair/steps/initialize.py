@@ -1,49 +1,14 @@
 import logging
 import shutil
 
-from control_switch.actions import menu_last_item, press_until
 from control_switch.games.swsh.lair.session import LairSession
-from control_switch.log import new_log
 
 
 def initialize(sw: LairSession) -> str:
-    """把游戏带到科学家面前、没有对话框的状态，返回下一步 "join"。
+    """脚本开始时清一次日志目录，返回下一步 "join"。
 
-    游戏要停在科学家面前。一直按 A，把中途退出的罚款提醒（「是 / 否」光标默认在「是」上，
-    按 A 就是付）和其它提示都过掉，直到开场白的菜单「现在就出发 / 我想听讲解 / 还是先算了」出现；
-    再一直按 B，直到对话框消失。按键超时抛 TimeoutError。
+    只在脚本开始时跑一次。每一局都要做的准备（过掉科学家的对话、读极矿石和球、开新日志）在 join 开头。
     """
-    # 每一局一个日志文件：新的一局从这里开始，换一个新文件
-    new_log(sw, "start")
-    # 上一局没出错，截图丢掉
-    sw.frames.clear()
-
-    rects = sw.config.rects
-    press_until(
-        sw,
-        lambda: sw.click("A", 0),
-        lambda screen: (
-            menu_last_item(screen, rects.menu_search, dialog=rects.white_center_line1)
-            == "还是先算了"
-        ),
-        "开场白的菜单",
-    )
-    press_until(
-        sw,
-        lambda: sw.click("B", 0),
-        lambda screen: not screen.read_text(rects.white_center_line1),
-        "对话框消失",
-    )
-    # 罚款在上面的对话里已经付过了，这时读到的是付完之后的数量
-    sw.game.dynite_ore = sw.ore_count()
-    sw.game.save()
-    logging.info(f"极矿石还有 {sw.game.dynite_ore} 个")
-    counts = sw.ball_counts()
-    for ball in dict.fromkeys((sw.config.base_ball, sw.config.legendary_ball)):
-        if ball in counts:
-            logging.info(f"抓宝可梦用的{ball}还有 {counts[ball]} 个")
-        else:
-            logging.warning(f"不知道{ball}的道具编号，没读数量")
     _clean_logs(sw)
     return "join"
 

@@ -18,13 +18,18 @@ class LairSession(Session):
 
     def __init__(self, settings: Settings, devices: Devices):
         super().__init__(GameConfig(), settings, devices)
+        self.game = GameState(self.config, keep_path=self.config.keep_path)
+        self.data = GameData(self.config)
+        self.pk8 = Pk8Reader(
+            Pkhex(settings.pkhex_api_url), lambda address, size: self.memory.peek(address, size)
+        )
+
+    def other_version(self) -> tuple[str, ...]:
+        """读 Title ID，返回这个版本遇不到的神兽。不是剑或盾抛 RuntimeError。"""
         title_id = self.memory.title_id().strip().upper()
         if title_id not in self.config.lair_version_exclusives:
             raise RuntimeError(f"不是剑或盾，Title ID 是 {title_id!r}")
-        self.config.lair_other_version = self.config.lair_version_exclusives[title_id]
-        self.game = GameState(self.config, keep_path=self.config.keep_path)
-        self.data = GameData(self.config)
-        self.pk8 = Pk8Reader(Pkhex(settings.pkhex_api_url), self.memory.peek)
+        return self.config.lair_version_exclusives[title_id]
 
     def ore_count(self) -> int:
         """从内存读极矿石的数量。"""

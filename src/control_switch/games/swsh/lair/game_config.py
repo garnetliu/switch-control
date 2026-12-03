@@ -413,7 +413,7 @@ class GameConfig(BaseConfig):
             "solgaleo",
         ),
     }
-    # 这个存档遇不到的那 8 只：LairSession 启动时读游戏的 Title ID，从 lair_version_exclusives 取
+    # 这个存档遇不到的那 8 只：join 的 _read_legends 调 LairSession.other_version() 时读游戏的 Title ID，从 lair_version_exclusives 取
     lair_other_version: tuple[str, ...] = ()
     # 究极异兽 9 只和奈克洛兹玛：没解锁时遇不到，奈克洛兹玛是跟究极异兽一起解锁的
     lair_ultra_beasts: tuple[str, ...] = (
