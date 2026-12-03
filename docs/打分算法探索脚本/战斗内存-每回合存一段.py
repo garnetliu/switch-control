@@ -34,12 +34,12 @@ def choose(sw, war):
         name = f"{OUT}/{time.strftime('%H%M%S')}_{fight}_{turns[fight]}"
         with open(name + ".bin", "wb") as f:
             f.writelines(sw.peek(START + offset, CHUNK) for offset in range(0, LENGTH, CHUNK))
-        records = sw.pkhex.parse_pk8_batch(
+        records = sw.pk8.parse(
             [sw.peek(a, 0x158) for a in (*sw.config.addresses.party, sw.config.addresses.opponent)]
         )
         with open(name + ".txt", "w") as f:
             f.writelines(
-                f"{r['species']} 等级 {r['level']} 血量 {r['hp']}/{r['maxHp']} 个体值 {r['ivs']} 性格 {r['nature']} 校验 {r['checksumValid']}\n"
+                f"{r.species} 等级 {r.level} 血量 {r.hp}/{r.max_hp} 个体值 {list(r.ivs)} 性格 {r.nature_id} 校验 {r.checksum_valid}\n"
                 for r in records
             )
         logging.info(f"存了战斗内存 {os.path.basename(name)}")

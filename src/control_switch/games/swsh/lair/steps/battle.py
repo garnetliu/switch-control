@@ -88,29 +88,29 @@ def _read_team(sw: LairSession) -> list[int]:
     当前血量用内存里的值。内存记录里的最大血量不对，改用内存里的等级、个体值、努力值算；
     数据文件里的个体值是统一写的 15，和游戏里的不一样，不能直接用。
     """
-    records = sw.pkhex.read_pk8(sw.config.addresses.party)
+    records = sw.pk8.read(sw.config.addresses.party)
     team = []
     hps = []
     for record in records:
-        name = sw.data.name_id(record["species"], record["form"])
+        name = sw.data.name_id(record.species, record.form)
         pokemon = replace(
             sw.data.pokemon_object(name),
-            level=record["level"],
-            ivs=tuple(record["ivs"]),
-            evs=tuple(record["evs"]),
+            level=record.level,
+            ivs=record.ivs,
+            evs=record.evs,
         )
         max_hp = pokemon.stats[0]
-        team.append((name, record["hp"] / max_hp if max_hp else 1.0))
-        hps.append(f"{pokemon.name(sw.config.language)} {record['hp']}/{max_hp}")
+        team.append((name, record.hp / max_hp if max_hp else 1.0))
+        hps.append(f"{pokemon.name(sw.config.language)} {record.hp}/{max_hp}")
     sw.game.team = team
     logging.info(f"队伍血量: {'，'.join(hps)}")
     # 每只带着什么道具：遇到背包客之后能看出四个人各拿了哪一样
-    items = [record["itemName"] if record["item"] else "无" for record in records]
+    items = [record.item_name if record.item else "无" for record in records]
     logging.info(f"队伍道具: {'，'.join(items)}")
-    abilities = [f"{record['abilityName']}（{record['abilityNumber']}）" for record in records]
+    abilities = [f"{record.ability_name}（{record.ability_number}）" for record in records]
     logging.info(f"队伍特性: {'，'.join(abilities)}")
     sw.game.save()
-    own_pp = list(records[0]["pp"])
+    own_pp = list(records[0].pp)
     logging.info(f"队伍: {sw.game.team}，自己的 PP: {own_pp}")
     return own_pp
 
@@ -120,16 +120,16 @@ def _read_opponent(sw: LairSession) -> Pokemon:
 
     对手（首领也是）的内存记录都读一次记进日志，复盘和核对伤害用。
     """
-    record = sw.pkhex.read_pk8([sw.config.addresses.opponent])[0]
+    record = sw.pk8.read([sw.config.addresses.opponent])[0]
     boss = sw.game.num_caught == 3
     # 首领不一定在租借宝可梦的表里，名字直接用这一局的首领，另外记下内存里的种类编号
-    name = sw.game.boss if boss else sw.data.name_id(record["species"], record["form"])
+    name = sw.game.boss if boss else sw.data.name_id(record.species, record.form)
     # 对手的特性、性格、性别、个体值：看它们是不是 seed 定死的（同一张图每局一样）
     logging.info(
-        f"对手 {name}（种类 {record['species']}）：特性 {record['abilityName']}（编号 {record['abilityNumber']}），"
-        f"性格 {record['nature']}，性别 {record['gender']}，个体值 {record['ivs']}，"
-        f"等级 {record['level']}，记录里的血量 {record['hp']}/{record['maxHp']}，"
-        f"招式 {record['moves']}，道具 {record['itemName'] or '无'}"
+        f"对手 {name}（种类 {record.species}）：特性 {record.ability_name}（编号 {record.ability_number}），"
+        f"性格 {record.nature_id}，性别 {record.gender}，个体值 {list(record.ivs)}，"
+        f"等级 {record.level}，记录里的血量 {record.hp}/{record.max_hp}，"
+        f"招式 {list(record.moves)}，道具 {record.item_name or '无'}"
     )
     return replace(sw.data.pokemon_object(name))
 

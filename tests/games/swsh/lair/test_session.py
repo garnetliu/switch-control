@@ -14,6 +14,7 @@ import pytest
 from control_switch.device import Devices
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.session import LairSession, _scramble
+from control_switch.games.swsh.pk8 import Pk8Reader
 from control_switch.settings import build_settings
 
 ADDRESSES = GameConfig.addresses
@@ -235,7 +236,7 @@ def test_caught_legends_raises_when_ultra_beasts_flag_is_neither_1_nor_2(
         sw.caught_legends()
 
 
-# ---------------------------------------------------------------- Pkhex
+# ---------------------------------------------------------------- Pkhex、pk8
 
 
 def test_pkhex_is_created_with_api_url_from_settings(
@@ -251,6 +252,13 @@ def test_pkhex_is_created_with_api_url_from_settings(
     monkeypatch.setattr("control_switch.games.swsh.lair.session.Pkhex", RecordingPkhex)
     make_lair_session(settings=build_settings({}, pkhex_api_url="http://x"))
     assert received == ["http://x"]
+
+
+def test_session_has_pk8_and_no_pkhex_attribute(make_lair_session: SessionFactory) -> None:
+    """LairSession 有 pk8（Pk8Reader），没有 pkhex（旧名字）。"""
+    sw = make_lair_session()
+    assert isinstance(sw.pk8, Pk8Reader)
+    assert not hasattr(sw, "pkhex")
 
 
 # ---------------------------------------------------------------- MEMORY=none

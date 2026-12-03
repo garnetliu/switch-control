@@ -438,8 +438,8 @@ def _assign_new_starter(sw: LairSession) -> None:
     """seed 变了时重新算这一局的候选池、遭遇、地图类型和队友，一起选首发和路线。"""
     seed = sw.game.seed
     assert seed is not None
-    records = sw.pkhex.read_pk8(sw.config.addresses.starter_candidates)
-    names = [sw.data.name_id(record["species"], record["form"]) for record in records]
+    records = sw.pk8.read(sw.config.addresses.starter_candidates)
+    names = [sw.data.name_id(record.species, record.form) for record in records]
     lair = _matching_lair(sw, seed, names)
     sw.game.rental_pool = lair.candidates()
     rental_pokemon = sw.data.rental_pokemon()
