@@ -1,19 +1,23 @@
 """outbreak 的存档块读写（sw.blocks）：用假内存里摆好的块表和假 PKHeX 服务，不连真机。
 
-假 PKHeX 的加解密是原样返回，所以内存里放的就是明文；块的格式：数值块是 1 字节类型加数值，
+假 PKHeX（FakePkhex）的加解密是原样返回，所以内存里放的就是明文；块的格式：数值块是 1 字节类型加数值，
 布尔块只有 1 字节类型（1 假 2 真），float 数组块是 1 字节类型、4 字节个数、1 字节元素类型，后面是 float。
 """
 
+import dataclasses
 import struct
 from typing import Any
 
 import pytest
 
-from control_switch.clients import Pkhex
+from control_switch.clients import Pkhex, PokemonRecord
+from control_switch.clients.pkhex import PokemonFormat
 from control_switch.games.sv.outbreak.pokemon_memory import change_ball, read_position
+from control_switch.games.sv.outbreak.types import BallChange
 
 POKEMON_SIZE = 0x158
 POKE_CHUNK = 0x100
+OVERWORLD_SLOTS = 20
 
 
 def test_blocks_find_every_key_in_a_big_table_by_binary_search(ob: Any) -> None:
@@ -117,30 +121,98 @@ def test_blocks_species_id_and_name_go_through_pkhex(ob: Any) -> None:
         ob.sw.blocks.species_id("不存在的宝可梦")
 
 
-def test_read_overworld_returns_typed_objects_not_dicts(ob: Any) -> None:
-    """读身边的宝可梦：每只是带类型的对象（属性访问），不是字典；名字、闪不闪、加密常数、证章、体型都读到。
-    （假定：属性名和 PKHeX 脚本返回的字段名一样：name、shiny、ec、marks、scale、position。）
+def test_species_id_returns_the_internal_number_of_the_name(ob: Any) -> None:
+    """species_id：有这个名字，返回的是 sv_species(name=...) 的内部编号。"""
+    assert ob.sw.blocks.species_id("百变怪") == 92
+
+
+def test_species_id_raises_value_error_with_the_name_when_there_is_no_such_species(
+    ob: Any,
+) -> None:
+    """species_id：没有这个名字（sv_species 返回 None），抛 ValueError，文案是「没有叫「名字」的宝可梦」。"""
+    with pytest.raises(ValueError) as error:
+        ob.sw.blocks.species_id("不存在的宝可梦")
+    assert str(error.value) == "没有叫「不存在的宝可梦」的宝可梦"
+
+
+def test_species_name_returns_the_name_of_the_internal_number(ob: Any) -> None:
+    """species_name：有这个编号，返回 sv_species(internal=...) 的名字。"""
+    assert ob.sw.blocks.species_name(93) == "熔岩虫"
+
+
+def test_species_name_raises_value_error_with_the_number_when_there_is_no_such_species(
+    ob: Any,
+) -> None:
+    """species_name：没有这个编号（sv_species 返回 None），抛 ValueError，报错里写明是哪个编号。"""
+    with pytest.raises(ValueError, match="9999"):
+        ob.sw.blocks.species_name(9999)
+
+
+def test_read_overworld_returns_three_pokemon_and_drops_the_empty_slots(
+    ob: Any, make_pokemon: Any
+) -> None:
+    """身边的块 20 格里有 3 只（第 0、3、17 格）、其余是空的：返回 3 只，按格子的顺序；
+    种类、坐标、个体值、闪光都对；空格子不在结果里。
     """
-    ob.pkhex.overworld = [
-        {
-            "species": 91,
-            "name": "斯魔茶",
-            "form": 1,
-            "shiny": True,
-            "nature": "固执",
-            "ec": 4242,
-            "marks": "稀有证章",
-            "scale": 255,
-            "position": [1.0, 2.0, 3.0],
-            "ivs": [31, 0, 31, 31, 31, 31],
-        }
+    first = make_pokemon("斯魔茶", ec=11, shiny=False, position=(1.0, 2.0, 3.0))
+    second = make_pokemon("百变怪", ec=22, shiny=True, position=(-4.5, 5.25, 6.0))
+    third = make_pokemon("熔岩虫", ec=33, position=(7.0, 8.0, -9.0))
+    second["ivs"] = [31, 0, 31, 1, 31, 30]
+    ob.put_overworld({0: first, 3: second, 17: third})
+    ob.sw.blocks.locate()
+    result = ob.sw.blocks.read_overworld()
+    assert [item.name for item in result] == ["斯魔茶", "百变怪", "熔岩虫"]
+    assert [item.species for item in result] == [91, 92, 93]
+    assert [item.position for item in result] == [
+        (1.0, 2.0, 3.0),
+        (-4.5, 5.25, 6.0),
+        (7.0, 8.0, -9.0),
     ]
+    assert [item.shiny for item in result] == [False, True, False]
+    assert [item.ec for item in result] == [11, 22, 33]
+    assert result[1].ivs == (31, 0, 31, 1, 31, 30)
+
+
+def test_read_overworld_returns_nothing_when_every_slot_is_empty(ob: Any) -> None:
+    """20 格都是空的：返回空列表。"""
+    ob.sw.blocks.locate()
+    assert ob.sw.blocks.read_overworld() == []
+
+
+def test_read_overworld_decrypts_the_whole_block_then_parses_every_slot_as_pk9(
+    ob: Any, make_pokemon: Any
+) -> None:
+    """读身边宝可梦：先用块的 key 把整个块（5 字节头加 20 格）交给 crypt_block，再把每一格的 PK9
+    （每格开头 0x158 字节）一起交给一次 parse("pk9", ...)，共 20 条。
+    """
+    ob.put_overworld([make_pokemon()])
+    ob.sw.blocks.locate()
+    ob.sw.blocks.read_overworld()
+    assert ob.pkhex.calls == ["crypt_block", "parse"]
+    key, data = ob.pkhex.crypt_calls[0]
+    assert key == ob.keys.OVERWORLD
+    assert data == ob.memory.raw(ob.store.address(ob.keys.OVERWORLD), 5 + OVERWORLD_SLOTS * 0x1D4)
+    format, records = ob.pkhex.parse_calls[0]
+    assert format == "pk9"
+    assert len(records) == OVERWORLD_SLOTS
+    assert all(len(record) == POKEMON_SIZE for record in records)
+    assert records[0] == data[5 : 5 + POKEMON_SIZE]
+    assert records[1] == data[5 + 0x1D4 : 5 + 0x1D4 + POKEMON_SIZE]
+
+
+def test_read_overworld_returns_typed_objects_not_dicts(ob: Any, make_pokemon: Any) -> None:
+    """读身边的宝可梦：每只是带类型的对象（属性访问），不是字典；名字、闪不闪、加密常数、奖章、体型都读到。
+    （属性名：name、shiny、ec、ribbons、scale、position。）
+    """
+    item = make_pokemon("斯魔茶", shiny=True, ec=4242, ribbons="稀有证章", scale=255)
+    item["position"] = [1.0, 2.0, 3.0]
+    ob.put_overworld([item])
     ob.sw.blocks.locate()
     result = ob.sw.blocks.read_overworld()
     assert len(result) == 1
     first = result[0]
     assert not isinstance(first, dict)
-    assert (first.name, first.shiny, first.ec, first.marks, first.scale) == (
+    assert (first.name, first.shiny, first.ec, first.ribbons, first.scale) == (
         "斯魔茶",
         True,
         4242,
@@ -150,31 +222,48 @@ def test_read_overworld_returns_typed_objects_not_dicts(ob: Any) -> None:
     assert tuple(first.position) == (1.0, 2.0, 3.0)
 
 
-def test_read_overworld_reports_a_missing_field_where_it_reads(ob: Any) -> None:
-    """PKHeX 返回的一只宝可梦少了「nature」这个字段：读的时候就报错，不是等到后面用到才出 KeyError。"""
-    broken = {
-        "species": 91,
-        "name": "斯魔茶",
-        "form": 1,
-        "shiny": False,
-        "ec": 1,
-        "marks": "",
-        "scale": 1,
-        "position": [0.0, 0.0, 0.0],
-        "ivs": [0, 0, 0, 0, 0, 0],
-    }
-    ob.pkhex.overworld = [broken]
+def test_read_overworld_raises_runtime_error_when_a_pokemon_has_no_scale(
+    ob: Any, make_pokemon: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """parse 返回的一只没有体型（scale 是 None，PK9 一定有体型，说明读到的不是 PK9）：读的时候就抛 RuntimeError。"""
+    ob.put_overworld([make_pokemon()])
+    original = ob.pkhex.parse
+
+    def without_scale(format: PokemonFormat, records: Any) -> list[PokemonRecord]:
+        return [dataclasses.replace(record, scale=None) for record in original(format, records)]
+
+    monkeypatch.setattr(ob.pkhex, "parse", without_scale)
     ob.sw.blocks.locate()
     with pytest.raises(RuntimeError):
         ob.sw.blocks.read_overworld()
 
 
-def test_read_overworld_raises_when_block_length_is_wrong(ob: Any) -> None:
-    """PKHeX 说身边宝可梦的块长度和该有的不一样（指针链可能和游戏版本对不上）：抛 RuntimeError。"""
-    ob.pkhex.overworld_size = 123
+def test_read_overworld_raises_when_block_length_is_wrong(ob: Any, make_pokemon: Any) -> None:
+    """块头里写的长度（解密后偏移 1 的 4 字节小端整数）和该有的不一样（指针链可能和游戏版本对不上）：
+    抛 RuntimeError，报错里写明读到的长度。
+    """
+    address = ob.store.address(ob.keys.OVERWORLD)
+    ob.memory.put(address + 1, (123).to_bytes(4, "little"))
     ob.sw.blocks.locate()
     with pytest.raises(RuntimeError, match="123"):
         ob.sw.blocks.read_overworld()
+
+
+def test_read_overworld_does_not_parse_when_block_length_is_wrong(ob: Any) -> None:
+    """块头里的长度不对时不用再解析宝可梦：只请求了解密，没有请求 parse。"""
+    ob.memory.put(ob.store.address(ob.keys.OVERWORLD) + 1, (123).to_bytes(4, "little"))
+    ob.sw.blocks.locate()
+    with pytest.raises(RuntimeError):
+        ob.sw.blocks.read_overworld()
+    assert "parse" not in ob.pkhex.calls
+
+
+def test_blocks_decrypt_numeric_blocks_with_crypt_block(ob: Any) -> None:
+    """读数值块：解密请求的是 crypt_block(这一块的 key, 读到的字节)；不再有别的请求。"""
+    ob.sw.blocks.locate()
+    ob.sw.blocks.read_byte(ob.keys.FORM)
+    assert ob.pkhex.calls == ["crypt_block"]
+    assert ob.pkhex.crypt_calls[0][0] == ob.keys.FORM
 
 
 def test_change_ball_in_party_changes_only_the_ball_and_returns_what_it_found(ob: Any) -> None:
@@ -224,6 +313,110 @@ def test_change_ball_checks_the_ball_name_even_when_pokemon_is_not_there(ob: Any
     ob.sw.blocks.locate()
     with pytest.raises(ValueError, match="不存在的球"):
         change_ball(ob.memory, Pkhex(), ob.party_pointer(0), 1, 222, "不存在的球")
+
+
+def test_change_ball_parses_every_slot_as_pk9_in_one_request(ob: Any) -> None:
+    """改球：读 count 只的数据，切成 count 条，一次 parse("pk9", ...)。"""
+    ob.sw.blocks.locate()
+    change_ball(ob.memory, Pkhex(), ob.box_pointer(2), 30, 901, "")
+    assert ob.pkhex.calls == ["parse"]
+    format, records = ob.pkhex.parse_calls[0]
+    assert format == "pk9"
+    assert len(records) == 30
+    assert all(len(record) == POKEMON_SIZE for record in records)
+
+
+def test_change_ball_writes_back_the_bytes_set_ball_returned_at_the_address_of_that_slot(
+    ob: Any,
+) -> None:
+    """找到并改球：set_ball("pk9", 那一只的字节, 球名) 返回什么就往内存写什么，写的地址是第 index 只的地址
+    （盒子里第 5 格，不是第 0 格）。
+    """
+    ob.put_box(2, 5, 901, "熔岩虫", "超级球")
+    slot = ob.memory.raw(ob.box_address + (2 * 30 + 5) * POKEMON_SIZE, POKEMON_SIZE)
+    returned = bytes(range(256)) + bytes(POKEMON_SIZE - 256)
+    ob.pkhex.set_ball_result = returned
+    start = ob.memory.pointers[ob.box_pointer(2)]
+    ob.sw.blocks.locate()
+    result = change_ball(ob.memory, Pkhex(), ob.box_pointer(2), 30, 901, "究极球")
+    assert result == BallChange(5, "熔岩虫", "超级球")
+    assert ob.pkhex.set_ball_calls == [("pk9", slot, "究极球")]
+    assert ob.memory.writes[0][0] == start + 5 * POKEMON_SIZE
+    assert b"".join(data for _, data in ob.memory.writes) == returned
+    assert ob.memory.raw(start + 5 * POKEMON_SIZE, POKEMON_SIZE) == returned
+    assert ob.memory.raw(start + 4 * POKEMON_SIZE, POKEMON_SIZE) == bytes(POKEMON_SIZE)
+
+
+def test_change_ball_with_empty_ball_only_reports_and_does_not_call_set_ball_or_write(
+    ob: Any,
+) -> None:
+    """ball 是空字符串：返回找到的那只（第几只、种类名、原来的球），不调 set_ball，不写内存。"""
+    ob.put_box(2, 4, 900, "熔岩虫", "超级球")
+    ob.put_box(2, 5, 901, "斯魔茶", "高级球")
+    ob.sw.blocks.locate()
+    result = change_ball(ob.memory, Pkhex(), ob.box_pointer(2), 30, 901, "")
+    assert result == BallChange(5, "斯魔茶", "高级球")
+    assert ob.pkhex.set_ball_calls == []
+    assert ob.memory.writes == []
+
+
+def test_change_ball_skips_the_slot_whose_checksum_is_wrong(ob: Any, make_pk_bytes: Any) -> None:
+    """校验和不对的跳过：第 1 格和第 3 格加密常数一样，第 1 格校验和不对，找到的是第 3 格。"""
+    ob.put_box(2, 1, 500, "熔岩虫", "超级球")
+    ob.memory.put(
+        ob.box_address + (2 * 30 + 1) * POKEMON_SIZE,
+        make_pk_bytes(500, "熔岩虫", "超级球", checksum_valid=False),
+    )
+    ob.put_box(2, 3, 500, "斯魔茶", "高级球")
+    ob.sw.blocks.locate()
+    result = change_ball(ob.memory, Pkhex(), ob.box_pointer(2), 30, 500, "")
+    assert result == BallChange(3, "斯魔茶", "高级球")
+
+
+def test_change_ball_returns_none_when_the_only_match_has_a_wrong_checksum(
+    ob: Any, make_pk_bytes: Any
+) -> None:
+    """加密常数对得上、但校验和不对的那一只不算找到：返回 None，不写内存。"""
+    ob.memory.put(
+        ob.party_addresses[0], make_pk_bytes(500, "熔岩虫", "超级球", checksum_valid=False)
+    )
+    ob.sw.blocks.locate()
+    assert change_ball(ob.memory, Pkhex(), ob.party_pointer(0), 1, 500, "究极球") is None
+    assert ob.memory.writes == []
+    assert ob.pkhex.set_ball_calls == []
+
+
+def test_change_ball_skips_the_slot_whose_species_is_zero(ob: Any, make_pk_bytes: Any) -> None:
+    """种类是 0 的跳过：第 0 格加密常数对得上但种类是 0（空格子），第 2 格才是要找的。"""
+    empty = bytearray(make_pk_bytes(600, "熔岩虫", "超级球"))
+    empty[4] = 0
+    ob.memory.put(ob.box_address + 2 * 30 * POKEMON_SIZE, bytes(empty))
+    ob.put_box(2, 2, 600, "熔岩虫", "超级球")
+    ob.sw.blocks.locate()
+    result = change_ball(ob.memory, Pkhex(), ob.box_pointer(2), 30, 600, "")
+    assert result is not None
+    assert result.index == 2
+
+
+def test_change_ball_returns_none_when_the_only_match_has_species_zero(
+    ob: Any, make_pk_bytes: Any
+) -> None:
+    """只有种类是 0 的那格对得上加密常数：返回 None。"""
+    empty = bytearray(make_pk_bytes(600, "熔岩虫", "超级球"))
+    empty[4] = 0
+    ob.memory.put(ob.party_addresses[0], bytes(empty))
+    ob.sw.blocks.locate()
+    assert change_ball(ob.memory, Pkhex(), ob.party_pointer(0), 1, 600, "究极球") is None
+
+
+def test_change_ball_with_unknown_ball_sends_no_request_at_all(ob: Any) -> None:
+    """球名不认识：抛 ValueError，一次请求都没发（没有 parse、set_ball、crypt_block、sv_species），内存也没写。"""
+    ob.put_party(0, 111, "百变怪", "精灵球")
+    ob.sw.blocks.locate()
+    with pytest.raises(ValueError, match="不存在的球"):
+        change_ball(ob.memory, Pkhex(), ob.party_pointer(0), 1, 111, "不存在的球")
+    assert ob.pkhex.calls == []
+    assert ob.memory.writes == []
 
 
 def test_change_ball_writes_in_chunks_of_at_most_256_bytes(ob: Any) -> None:

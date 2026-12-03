@@ -39,7 +39,7 @@ def start(
     ob.stub("close_picnic", set_phase("overworld"))
     ob.stub("main_menu_open", set_phase("menu"))
     ob.stub("exit_to_overworld", set_phase("overworld"))
-    ob.pkhex.overworld = found
+    ob.put_overworld(found)
     set_outbreak_as_configured(ob)
     ob.sw.sandwich_at = None if sandwich_age is None else ob.stage.clock.now - sandwich_age
     ob.sw.blocks.locate()
@@ -67,7 +67,7 @@ def test_scan_without_shiny_refreshes_and_returns_scan_with_main_menu_open(
 
 
 @pytest.mark.parametrize(
-    ("marks", "scale"),
+    ("ribbons", "scale"),
     [("稀有证章", 128), ("", 128), ("", 0), ("", 255), ("午后证章、稀有证章", 3)],
     ids=["with-mark", "no-mark", "smallest", "largest", "two-marks"],
 )
@@ -76,14 +76,14 @@ def test_scan_goes_to_capture_for_any_shiny_whatever_its_marks_and_scale(
     make_save_menu: Callable[..., Any],
     make_pokemon: PokemonFactory,
     get_field: Callable[[Any, str], Any],
-    marks: str,
+    ribbons: str,
     scale: int,
 ) -> None:
     """身边有闪光：不管有没有证章、体型是多少，都返回 "capture"，把它记成 sw.target；这时不开野餐。"""
     start(
         ob,
         make_save_menu,
-        [make_pokemon(), make_pokemon(shiny=True, ec=777, marks=marks, scale=scale)],
+        [make_pokemon(), make_pokemon(shiny=True, ec=777, ribbons=ribbons, scale=scale)],
     )
     assert scan(ob.sw) == "capture"
     assert ob.sw.target is not None
@@ -107,7 +107,7 @@ def test_scan_shiny_push_has_marks_and_scale_and_no_picture(
 ) -> None:
     """关了自动抓时刷到闪光的推送：文字里有证章的名字和体型的数值，不带图（这时停在主菜单上，画面里没有那只宝可梦）。"""
     ob.sw.config.capture = False
-    start(ob, make_save_menu, [make_pokemon("斯魔茶", shiny=True, marks="稀有证章", scale=201)])
+    start(ob, make_save_menu, [make_pokemon("斯魔茶", shiny=True, ribbons="稀有证章", scale=201)])
     scan(ob.sw)
     assert len(ob.sent) == 1
     text = ob.sent[0].text
@@ -130,12 +130,12 @@ def test_scan_shiny_sends_nothing_when_going_to_capture(
 def test_scan_shiny_push_says_no_mark_when_it_has_none(
     ob: Any, make_save_menu: Callable[..., Any], make_pokemon: PokemonFactory
 ) -> None:
-    """没有证章的闪光：推送里也写证章（没有），体型照写。"""
+    """没有奖章的闪光：推送里也写奖章（没有），体型照写。"""
     ob.sw.config.capture = False
-    start(ob, make_save_menu, [make_pokemon(shiny=True, marks="", scale=7)])
+    start(ob, make_save_menu, [make_pokemon(shiny=True, ribbons="", scale=7)])
     scan(ob.sw)
     text = ob.sent[0].text
-    assert "证章" in text
+    assert "奖章：没有" in text
     assert "体型" in text
     assert "7" in text
 
@@ -201,7 +201,7 @@ def test_scan_logs_the_scale_of_the_shiny_it_found(
     log_messages: list[str],
 ) -> None:
     """找到闪光时写的日志里有体型的数值（和证章写在一起）。"""
-    start(ob, make_save_menu, [make_pokemon(shiny=True, marks="稀有证章", scale=201)])
+    start(ob, make_save_menu, [make_pokemon(shiny=True, ribbons="稀有证章", scale=201)])
     scan(ob.sw)
     assert any("体型" in line and "201" in line and "稀有证章" in line for line in log_messages)
 

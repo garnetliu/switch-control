@@ -1,7 +1,9 @@
 """大量出现刷闪用到的类型。"""
 
 from dataclasses import dataclass
-from typing import Any, NamedTuple
+from typing import NamedTuple
+
+from control_switch.clients import PokemonRecord
 
 
 class Outbreak(NamedTuple):
@@ -44,8 +46,8 @@ class Pokemon:
     nature: str
     # 加密常数：抓到之后还是这个数，用它认是不是同一只
     ec: int
-    # 证章的名字，用「、」隔开，没有是空的
-    marks: str
+    # 全部证章和奖章的名字，用「、」隔开，没有是空的
+    ribbons: str
     # 体型（PK9 的 Scale，0~255）
     scale: int
     # 存档时它所在的 x、y、z
@@ -54,24 +56,22 @@ class Pokemon:
     ivs: tuple[int, ...]
 
     @classmethod
-    def parse(cls, data: dict[str, Any]) -> "Pokemon":
-        """把 PKHeX 脚本返回的一只宝可梦转成 Pokemon，缺了字段抛 RuntimeError，写明缺的是哪个。"""
-        try:
-            x, y, z = data["position"]
-            return cls(
-                species=data["species"],
-                name=data["name"],
-                form=data["form"],
-                shiny=data["shiny"],
-                nature=data["nature"],
-                ec=data["ec"],
-                marks=data["marks"],
-                scale=data["scale"],
-                position=(x, y, z),
-                ivs=tuple(data["ivs"]),
-            )
-        except KeyError as error:
-            raise RuntimeError(f"PKHeX 读身边的宝可梦，返回的少了字段 {error}：{data}") from error
+    def from_record(cls, record: PokemonRecord, position: tuple[float, float, float]) -> "Pokemon":
+        """PKHeX 解析出的一只 PK9 加上它的坐标，转成 Pokemon。没有体型（不是 PK9）抛 RuntimeError。"""
+        if record.scale is None:
+            raise RuntimeError(f"PK9 应该有体型，PKHeX 返回的没有：{record}")
+        return cls(
+            species=record.species,
+            name=record.name,
+            form=record.form,
+            shiny=record.shiny,
+            nature=record.nature,
+            ec=record.ec,
+            ribbons=record.ribbons,
+            scale=record.scale,
+            position=position,
+            ivs=record.ivs,
+        )
 
 
 @dataclass(frozen=True)
@@ -84,9 +84,9 @@ class BallChange:
 
 
 def describe(pokemon: Pokemon) -> str:
-    """一只宝可梦写成一句话，推送和日志用：闪光、种类、形态、性格、个体、证章、体型。"""
+    """一只宝可梦写成一句话，推送和日志用：闪光、种类、形态、性格、个体、奖章、体型。"""
     return (
         f"{'闪光' if pokemon.shiny else ''}{pokemon.name}（形态 {pokemon.form}，{pokemon.nature}，"
-        f"个体 {'/'.join(map(str, pokemon.ivs))}，证章：{pokemon.marks or '没有'}，"
+        f"个体 {'/'.join(map(str, pokemon.ivs))}，奖章：{pokemon.ribbons or '没有'}，"
         f"体型：{pokemon.scale}）"
     )

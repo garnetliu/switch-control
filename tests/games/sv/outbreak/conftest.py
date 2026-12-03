@@ -4,7 +4,8 @@
   （真机上读一次内存要时间；不走的话「一直读内存等它变」的循环在假时钟下永远出不来）。
 - 存档块表 BlockStore：照 SaveBlocks 找块的办法摆好（48 字节一项，按 key 排序，项的开头是 key，偏移 8 是数据的地址）。
   PKHeX 的加解密在假的 PKHeX 服务里是原样返回，所以内存里放的就是明文。
-- 假 PKHeX 服务 FakePkhex：在 Pkhex.execute 上替换，按脚本里的特征字串认是哪个脚本，认不出就抛 AssertionError。
+- 假 PKHeX 服务 FakePkhex：替换 Pkhex 上的 parse、set_ball、crypt_block、sv_species 四个方法；
+  parse 按假宝可梦数据（pk_bytes 的格式）里的内容返回 PokemonRecord；有人调 execute 抛 AssertionError。
 - 动作、步骤里调用的别的操作（存档、重启游戏……）用 ob.stub(名字) 换成假的：按函数名在所有已加载的
   control_switch 模块里找到原函数，把每个模块里引用它的地方都换掉（所以拆文件、改 import 的别名都不影响）。
 
@@ -17,7 +18,7 @@ import logging
 import struct
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,7 +26,8 @@ from typing import Any
 
 import pytest
 
-from control_switch.clients import Pkhex
+from control_switch.clients import Pkhex, PokemonRecord, SvSpecies
+from control_switch.clients.pkhex import PokemonFormat
 from control_switch.device import Devices
 from control_switch.settings import build_settings
 
@@ -51,17 +53,49 @@ CENTER = 0x411A0C07
 
 # 假的种类编号（游戏内部编号，一个字节放得下）
 SPECIES_IDS = {"斯魔茶": 91, "百变怪": 92, "熔岩虫": 93, "鸭嘴火兽": 94, "麒麟奇": 95}
+SPECIES_NAMES = {value: key for key, value in SPECIES_IDS.items()}
 # 球的编号（0 是没有）
 BALLS = ("", "大师球", "超级球", "高级球", "精灵球", "究极球")
+# 性格的编号
+NATURES = ("勤奋", "固执", "胆小")
+# 假宝可梦数据里奖章名字开始的位置，见 pk_bytes
+_RIBBONS_AT = 18
+# 一格身边宝可梦里 PK9 和坐标之后剩下的空地，测试拿它放「存档次数」（见 SaveMenu）
+SAVE_COUNTER_OFFSET = 5 + POKEMON_SIZE + 12
 
 
-def pk_bytes(ec: int, species: str, ball: str) -> bytes:
-    """假的一只宝可梦数据：开头 4 字节加密常数，第 5 字节种类，第 6 字节球；种类是空字符串就是空格子。"""
+def pk_bytes(
+    ec: int,
+    species: str,
+    ball: str,
+    *,
+    form: int = 0,
+    shiny: bool = False,
+    nature: str = "固执",
+    ribbons: str = "",
+    scale: int = 128,
+    ivs: Sequence[int] = (31, 31, 31, 31, 31, 31),
+    checksum_valid: bool = True,
+) -> bytes:
+    """假的一只宝可梦数据，假的 parse 照这个格式读。species 是空字符串就是空格子（全 0）。
+
+    0~3 加密常数（小端）、4 种类、5 球、6 形态、7 闪不闪、8 体型、9~14 个体值、15 性格、
+    16 校验和错了为 1、17 奖章名字的字节数、18 起是奖章名字（UTF-8）。
+    """
     data = bytearray(POKEMON_SIZE)
     if species:
+        encoded = ribbons.encode()
         data[:4] = ec.to_bytes(4, "little")
         data[4] = SPECIES_IDS[species]
         data[5] = BALLS.index(ball)
+        data[6] = form
+        data[7] = int(shiny)
+        data[8] = scale
+        data[9:15] = bytes(ivs)
+        data[15] = NATURES.index(nature)
+        data[16] = int(not checksum_valid)
+        data[17] = len(encoded)
+        data[_RIBBONS_AT : _RIBBONS_AT + len(encoded)] = encoded
     return bytes(data)
 
 
@@ -69,11 +103,11 @@ def pokemon(
     name: str = "斯魔茶",
     shiny: bool = False,
     ec: int = 1234,
-    marks: str = "",
+    ribbons: str = "",
     scale: int = 128,
     position: tuple[float, float, float] = (1554.0, 107.0, -657.0),
 ) -> dict[str, Any]:
-    """PKHeX 脚本读身边的宝可梦时返回的一只（和 C# 脚本里 new { ... } 的字段一一对应）。"""
+    """身边宝可梦块里的一只，put_overworld 把它摆进块里；读出来之后 Pokemon 的字段就是这些。"""
     return {
         "species": SPECIES_IDS[name],
         "name": name,
@@ -81,11 +115,34 @@ def pokemon(
         "shiny": shiny,
         "nature": "固执",
         "ec": ec,
-        "marks": marks,
+        "ribbons": ribbons,
         "scale": scale,
         "position": list(position),
         "ivs": [31, 31, 31, 31, 31, 31],
     }
+
+
+def overworld_block(slots: dict[int, dict[str, Any]], length: int | None = None) -> bytes:
+    """身边宝可梦的块（明文）：slots 是 {第几格: pokemon(...) 的返回值}，别的格是空的；
+    length 是块头里写的长度，不给就是该有的长度。
+    """
+    size = OVERWORLD_SLOTS * OVERWORLD_SLOT_SIZE
+    body = bytearray(size)
+    for index, item in slots.items():
+        at = index * OVERWORLD_SLOT_SIZE
+        body[at : at + POKEMON_SIZE] = pk_bytes(
+            item["ec"],
+            item["name"],
+            "精灵球",
+            form=item["form"],
+            shiny=item["shiny"],
+            nature=item["nature"],
+            ribbons=item["ribbons"],
+            scale=item["scale"],
+            ivs=item["ivs"],
+        )
+        body[at + POKEMON_SIZE : at + POKEMON_SIZE + 12] = struct.pack("<3f", *item["position"])
+    return bytes([0x08]) + (size if length is None else length).to_bytes(4, "little") + bytes(body)
 
 
 class BlockMemory:
@@ -248,49 +305,82 @@ def default_blocks() -> dict[int, bytes]:
 
 
 class FakePkhex:
-    """假的 PKHeX 服务：按脚本里的特征字串认脚本，照 C# 脚本的输入输出回答。"""
+    """假的 PKHeX 服务：替换 Pkhex 上的 parse、set_ball、crypt_block、sv_species。
+
+    加解密原样返回；parse 照 pk_bytes 的格式读每条数据；set_ball 只改球那一个字节
+    （set_ball_result 不是 None 时，返回它）；calls 记每次请求的方法名，要看参数的看对应的 *_calls。
+    """
 
     def __init__(self) -> None:
-        self.overworld: list[dict[str, Any]] = []
-        # 身边宝可梦那个块的长度；和 SaveBlocks 要的不一样就是指针链对不上
-        self.overworld_size = OVERWORLD_SLOTS * OVERWORLD_SLOT_SIZE
-        self.scripts: list[str] = []
+        self.calls: list[str] = []
+        self.parse_calls: list[tuple[str, list[bytes]]] = []
+        self.set_ball_calls: list[tuple[str, bytes, str]] = []
+        self.crypt_calls: list[tuple[int, bytes]] = []
+        self.set_ball_result: bytes | None = None
 
     def execute(self, code: str, data: dict[str, Any]) -> Any:
-        self.scripts.append(code)
-        if '"header"' in code:
-            return {"size": self.overworld_size, "pokemon": self.overworld}
-        if "GetInternal9" in code:
-            name = data["name"]
-            return SPECIES_IDS.get(name)
-        if "GetNational9" in code:
-            names = {value: key for key, value in SPECIES_IDS.items()}
-            return names[data["id"]]
-        if "EncryptionConstant" in code and "balllist" in code:
-            return self._change_ball(data)
-        if "Crypt(" in code:
-            return data["data"]
-        raise AssertionError(f"假 PKHeX 认不出这个脚本：{code.strip()[:80]!r}")
+        raise AssertionError(f"outbreak 不该再用 execute：{code.strip()[:80]!r}")
 
-    def _change_ball(self, data: dict[str, Any]) -> dict[str, Any] | None:
-        raw = bytes.fromhex(data["data"])
-        size = data["size"]
-        for index in range(len(raw) // size):
-            slot = raw[index * size : (index + 1) * size]
-            if slot[4] == 0 or int.from_bytes(slot[:4], "little") != data["ec"]:
-                continue
-            if data["ball"] not in BALLS[1:]:
-                return {"index": index, "name": "", "ball": "", "data": ""}
-            names = {value: key for key, value in SPECIES_IDS.items()}
-            changed = bytearray(slot)
-            changed[5] = BALLS.index(data["ball"])
-            return {
-                "index": index,
-                "name": names[slot[4]],
-                "ball": BALLS[slot[5]],
-                "data": changed.hex().upper(),
-            }
-        return None
+    def parse(self, format: PokemonFormat, records: Sequence[bytes]) -> list[PokemonRecord]:
+        self.calls.append("parse")
+        self.parse_calls.append((format, list(records)))
+        return [self._record(raw) for raw in records]
+
+    def set_ball(self, format: PokemonFormat, data: bytes, ball: str) -> bytes:
+        self.calls.append("set_ball")
+        self.set_ball_calls.append((format, data, ball))
+        if self.set_ball_result is not None:
+            return self.set_ball_result
+        changed = bytearray(data)
+        changed[5] = BALLS.index(ball)
+        return bytes(changed)
+
+    def crypt_block(self, key: int, data: bytes) -> bytes:
+        self.calls.append("crypt_block")
+        self.crypt_calls.append((key, data))
+        return data
+
+    def sv_species(
+        self, *, name: str | None = None, internal: int | None = None
+    ) -> SvSpecies | None:
+        self.calls.append("sv_species")
+        if name is not None:
+            internal = SPECIES_IDS.get(name)
+        elif internal is not None:
+            name = SPECIES_NAMES.get(internal)
+        if name is None or internal is None:
+            return None
+        return SvSpecies(name=name, national=internal + 1000, internal=internal)
+
+    @staticmethod
+    def _record(raw: bytes) -> PokemonRecord:
+        ribbons = raw[_RIBBONS_AT : _RIBBONS_AT + raw[17]].decode()
+        return PokemonRecord(
+            species=raw[4],
+            name=SPECIES_NAMES.get(raw[4], ""),
+            form=raw[6],
+            shiny=bool(raw[7]),
+            ec=int.from_bytes(raw[:4], "little"),
+            level=50,
+            gender=0,
+            nature=NATURES[raw[15]],
+            nature_id=raw[15],
+            ability_number=1,
+            ability_name="",
+            item=0,
+            item_name="",
+            ball=BALLS[raw[5]],
+            moves=(0, 0, 0, 0),
+            pp=(0, 0, 0, 0),
+            hp=1,
+            max_hp=1,
+            ivs=(raw[9], raw[10], raw[11], raw[12], raw[13], raw[14]),
+            evs=(0, 0, 0, 0, 0, 0),
+            ribbons=ribbons,
+            affixed_ribbon="",
+            scale=raw[8],
+            checksum_valid=not raw[16],
+        )
 
 
 @dataclass
@@ -346,6 +436,11 @@ class ObStage:
 
         self.replace(original, fake)
 
+    def put_overworld(self, slots: Sequence[dict[str, Any]] | dict[int, dict[str, Any]]) -> None:
+        """把身边宝可梦的块摆成这些（pokemon(...) 的返回值）：给列表是从第 0 格排下去，给字典是 {第几格: 宝可梦}。"""
+        indexed = dict(enumerate(slots)) if not isinstance(slots, dict) else slots
+        self.memory.put(self.store.address(OVERWORLD), overworld_block(indexed))
+
     def party_pointer(self, slot: int) -> tuple[int, ...]:
         base = self.sw.config.party_pointer
         return (*base[:2], base[2] + 8 * slot, *base[3:])
@@ -391,6 +486,22 @@ def ob(stage: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ObStage:
     clock = stage.clock
     fake_pkhex = FakePkhex()
     monkeypatch.setattr(Pkhex, "execute", lambda self, code, data: fake_pkhex.execute(code, data))
+    monkeypatch.setattr(
+        Pkhex, "parse", lambda self, format, records: fake_pkhex.parse(format, records)
+    )
+    monkeypatch.setattr(
+        Pkhex, "set_ball", lambda self, format, data, ball: fake_pkhex.set_ball(format, data, ball)
+    )
+    monkeypatch.setattr(
+        Pkhex, "crypt_block", lambda self, key, data: fake_pkhex.crypt_block(key, data)
+    )
+    monkeypatch.setattr(
+        Pkhex,
+        "sv_species",
+        lambda self, *, name=None, internal=None: fake_pkhex.sv_species(
+            name=name, internal=internal
+        ),
+    )
     memory = BlockMemory(stage.log.append, lambda: clock.sleep(0.05))
     old = stage.sw
     sw = OutbreakSession(build_settings({}), Devices(old.screen, old.controller, memory))
@@ -488,7 +599,8 @@ class SaveMenu:
             self.block_at = None
             self.saves += 1
             self.ob.memory.put(
-                self.ob.store.address(self.ob.keys.OVERWORLD) + 5, self.saves.to_bytes(4, "little")
+                self.ob.store.address(self.ob.keys.OVERWORLD) + SAVE_COUNTER_OFFSET,
+                self.saves.to_bytes(4, "little"),
             )
         if self.phase == "saving" and self.dialog_at is not None and now >= self.dialog_at:
             self.phase = "dialog"
@@ -525,8 +637,14 @@ def make_save_menu(ob: ObStage) -> Callable[..., SaveMenu]:
 
 @pytest.fixture
 def make_pokemon() -> Callable[..., dict[str, Any]]:
-    """返回 pokemon 函数：造一只 PKHeX 脚本读身边宝可梦时返回的宝可梦。"""
+    """返回 pokemon 函数：造一只要摆进身边宝可梦块里的宝可梦（ob.put_overworld）。"""
     return pokemon
+
+
+@pytest.fixture
+def make_pk_bytes() -> Callable[..., bytes]:
+    """返回 pk_bytes 函数：造一只假的宝可梦数据（放进队伍、盒子里，让假的 parse 读）。"""
+    return pk_bytes
 
 
 def field_of(item: Any, name: str) -> Any:
