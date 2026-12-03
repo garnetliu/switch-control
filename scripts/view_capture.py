@@ -20,7 +20,9 @@ MAX_FAILS = 30
 
 def main() -> None:
     if len(sys.argv) != 2:
-        sys.exit("用法：make view switch=机器，机器是 src/control_switch/switches.toml 里 [switch.名字] 的名字")
+        sys.exit(
+            "用法：make view switch=机器，机器是 src/control_switch/switches.toml 里 [switch.名字] 的名字"
+        )
     try:
         index = load_switch_settings(sys.argv[1]).capture_device
     except SettingsError as error:
