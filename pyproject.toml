@@ -27,6 +27,7 @@ dev = [
     "pyright",
     "pytest",
     "pytest-cov",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.17.3",
 ]
 
@@ -39,7 +40,7 @@ packages = ["src/control_switch"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--import-mode=importlib"
+addopts = "--import-mode=importlib -n auto"
 
 [tool.pyright]
 include = ["src/control_switch", "tests"]
