@@ -9,7 +9,8 @@
 - 路线：Σ (1, 2, 3) × m(第 i 层对手, 首领)，取最高。首发和路线互不影响，分开选。
 - 抓到后换不换：抓了换、抓了不换（按 seed 推出实际是哪个队友换上，或者没人换）比队伍分，
   队伍分 = m(自己, 首领) + 0.5 × 三个队友的 m(队友, 首领)；一样高时不换。
-- 研究员：按 seed 算出它实际会给哪只（Walker.offer），自己换成那只后队伍分更高就换。
+- 研究员：换、不换（按 seed 推出不换时可能有一个 NPC 换）两种之后的整个队伍比队伍分，换的更高才换；
+  它给的那只按 seed 算（Walker.offer），不在租借宝可梦里就不换。
   （PokemonAutomation 不知道会给谁，用的是「对首领 m 排中间的那只租借」。）
 
 随机数的用法见 Lair.fate；研究员那里自己换的话，三个队友各抽一个之后，紧接着那个数当洗牌种子，洗出来的给自己。
@@ -252,28 +253,35 @@ class Walker:
                 self.backpacker()
 
 
-def decide_scientist(scorer: Scorer, walker: Walker) -> bool:
-    """研究员：按 seed 算出它实际会给的那只，自己换成它后队伍分更高就换。"""
-    give = walker.offer()
-    if give not in scorer.rentals:
-        return False
-    trial = list(walker.team)
-    trial[0] = give
-    return scorer.team_score(trial) > scorer.team_score(walker.team)
+def _compare_choices(
+    scorer: Scorer, walker: Walker, advance: Callable[[Walker, bool], None]
+) -> tuple[bool, dict[str, float]]:
+    """walker 复制两份，advance 分别按换、不换推一步，比推完之后整个队伍的分。
+    返回 (换不换, {"换": 分, "不换": 分})，换的更高才换，一样高不换。"""
+    take = walker.copy()
+    advance(take, True)
+    leave = walker.copy()
+    advance(leave, False)
+    scores = {"换": scorer.team_score(take.team), "不换": scorer.team_score(leave.team)}
+    return scores["换"] > scores["不换"], scores
+
+
+def decide_scientist(scorer: Scorer, walker: Walker) -> tuple[bool, dict[str, float]]:
+    """walker 停在研究员的地方：返回 (换不换, {"换": 分, "不换": 分})，比法见 _compare_choices。
+
+    不换时可能有一个 NPC 换，也按 seed 推出来。它给的那只不在租借宝可梦里时不换，分是空的。
+    """
+    if walker.offer() not in scorer.rentals:
+        return False, {}
+    return _compare_choices(scorer, walker, Walker.scientist)
 
 
 def decide_catch(scorer: Scorer, walker: Walker) -> tuple[bool, dict[str, float]]:
-    """walker 停在抓到下一只的地方：返回 (换不换, {"换": 分, "不换": 分})。
+    """walker 停在抓到下一只的地方：返回 (换不换, {"换": 分, "不换": 分})，比法见 _compare_choices。
 
-    两种都按 seed 推出之后的实际队伍比队伍分，一样高时不换。
     不抓和抓了不换完全一样（2026-11-22 实测三局：自己不抓，队友照样拿走），所以不算这一种。
     """
-    take = walker.copy()
-    take.catch(True)
-    leave = walker.copy()
-    leave.catch(False)
-    scores = {"换": scorer.team_score(take.team), "不换": scorer.team_score(leave.team)}
-    return scores["换"] > scores["不换"], scores
+    return _compare_choices(scorer, walker, Walker.catch)
 
 
 def best_path(
@@ -291,11 +299,11 @@ def best_path(
 def plan_swaps(scorer: Scorer, walker: Walker) -> list[bool]:
     """从开局一路推下去，按上面的规则预计三关换不换（写日志用；真打时每关再按当时的队伍定）。"""
     walker = walker.copy()
-    walker.side_events(lambda w: decide_scientist(scorer, w))
+    walker.side_events(lambda w: decide_scientist(scorer, w)[0])
     swaps = []
     while walker.next_event() == "catch":
         take, _ = decide_catch(scorer, walker)
         swaps.append(take)
         walker.catch(take)
-        walker.side_events(lambda w: decide_scientist(scorer, w))
+        walker.side_events(lambda w: decide_scientist(scorer, w)[0])
     return swaps

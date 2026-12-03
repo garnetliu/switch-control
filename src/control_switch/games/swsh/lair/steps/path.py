@@ -9,7 +9,7 @@ from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.next_columns import next_columns
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.games.swsh.lair.steps.battle import Messages
-from control_switch.games.swsh.lair.steps.catch import walker_now
+from control_switch.games.swsh.lair.steps.catch import walker_by_seed
 from control_switch.types import Rect
 from control_switch.verify import ImageChecker
 from control_switch.verify.text import contains
@@ -225,39 +225,37 @@ def _handle_backpacker(sw: LairSession) -> None:
 
 def _handle_scientist(sw: LairSession) -> None:
     """研究员问要不要换租借宝可梦：按 seed 算出它实际会给哪只（upstream.Walker.offer），
-    换成那只后队伍分更高就换（upstream.decide_scientist），决定记进 game.choices。
+    换和不换（可能有一个 NPC 换）两种整个队伍的分，换的更高才换（upstream.decide_scientist），决定记进 game.choices。
 
-    按 A 之前核对画面上「希望交换成…」里的名字，和算的不一样（路上有没记录的事件，随机数错位了）就不换。
-    路线上没记着这个研究员的，按不换，也不记决定。
+    换之前画面上不会出现要换成哪只，所以这里不核对，算出来换就按 A，不换按 B；
+    按 seed 推出的整个队伍记进 game.expected_team，下一场战斗读到队伍后再核对（见 battle._read_team）。
+    路线上没记着这个研究员的，按不换，也不记决定和预期队伍。
     """
-    found = walker_now(sw)
+    found = walker_by_seed(sw)
     give = None
     take = False
+    scores: dict[str, float] = {}
+    expected_team = None
     if found is not None:
         scorer, walker = found
         if walker.next_event() == "scientist":
             give = walker.offer()
-            take = upstream.decide_scientist(scorer, walker)
+            take, scores = upstream.decide_scientist(scorer, walker)
+            walker.scientist(take)
+            expected_team = list(walker.team)
         else:
             logging.warning("路线上没记着这个研究员，按不换（后面按 seed 推的队伍会错位）")
             found = None
 
-    image = wait_until(
+    wait_until(
         sw,
         lambda screen: screen.has_text(sw.config.rects.black_center_line1, "希望交换成"),
         "研究员问换不换",
     )
-    offered = image.read_text(sw.config.rects.black_center_line1) + image.read_text(
-        sw.config.rects.black_center_line2
-    )
-    if take and give is not None:
-        name = sw.data.pokemon_object(give).name(sw.config.language)
-        if not contains(offered, name):
-            logging.warning(f"按 seed 算研究员给的是 {name}，画面上是「{offered}」，对不上，不换")
-            take = False
     own = sw.game.team[0][0]
+    score_text = f"（换 {scores['换']:.2f}，不换 {scores['不换']:.2f}）" if scores else ""
     logging.info(
-        f"研究员：给的是 {give}（画面上「{offered}」），{'换' if take else '不换'}，现在是 {own}"
+        f"研究员：按 seed 算给的是 {give}，{'换' if take else '不换'}{score_text}，现在是 {own}"
     )
     sw.click("A" if take else "B", 0)
     wait_until(
@@ -269,6 +267,7 @@ def _handle_scientist(sw: LairSession) -> None:
         sw.game.choices.append(take)
     if take and give is not None:
         sw.game.team[0] = (give, 1.0)
+    sw.game.expected_team = expected_team
     sw.game.save()
 
 

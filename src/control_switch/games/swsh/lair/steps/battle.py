@@ -102,6 +102,7 @@ def _read_team(sw: LairSession) -> list[int]:
         max_hp = pokemon.stats[0]
         team.append((name, record.hp / max_hp if max_hp else 1.0))
         hps.append(f"{pokemon.name(sw.config.language)} {record.hp}/{max_hp}")
+    _check_expected_team(sw, [name for name, _ in team])
     sw.game.team = team
     logging.info(f"队伍血量: {'，'.join(hps)}")
     # 每只带着什么道具：遇到背包客之后能看出四个人各拿了哪一样
@@ -113,6 +114,15 @@ def _read_team(sw: LairSession) -> list[int]:
     own_pp = list(records[0].pp)
     logging.info(f"队伍: {sw.game.team}，自己的 PP: {own_pp}")
     return own_pp
+
+
+def _check_expected_team(sw: LairSession, actual: list[str]) -> None:
+    """读到队伍后，和研究员那里按 seed 预期的整个队伍比名字；对不上记警告，之后以读到的为准。
+    比完清掉预期。"""
+    expected = sw.game.expected_team
+    sw.game.expected_team = None
+    if expected is not None and expected != actual:
+        logging.warning(f"队伍和按 seed 预期的不一样，预期 {expected}，实际 {actual}，以实际为准")
 
 
 def _read_opponent(sw: LairSession) -> Pokemon:

@@ -22,7 +22,6 @@ from control_switch.config import WaitConfig
 from control_switch.device import Controller
 from control_switch.games.swsh.lair import upstream
 from control_switch.games.swsh.lair.game_config import GameConfig
-from control_switch.games.swsh.lair.game_data import GameData
 from control_switch.games.swsh.lair.next_columns import next_columns
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.verify import ImageChecker
@@ -127,10 +126,10 @@ def test_path_handles_scientist_without_known_event_by_not_swapping(
     controller: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """遇到研究员、算不出队伍（walker_now 返回 None）：等「希望交换成」的画面，按 B 不换，等问话消失，进入战斗；
+    """遇到研究员、算不出队伍（walker_by_seed 返回 None）：等「希望交换成」的画面，按 B 不换，等问话消失，进入战斗；
     决定不记进 choices，事件表里 0-0 记的是 ["scientist"]。
     """
-    monkeypatch.setattr(module, "walker_now", lambda sw: None)
+    monkeypatch.setattr(module, "walker_by_seed", lambda sw: None)
     sw = make_lair_session([SCIENTIST, RESEARCHER_ASK, RESEARCHER_GONE, BATTLE])
     prepared(sw, prepare_run)
     sw.game.team = [("pangoro", 1.0)]
@@ -245,7 +244,7 @@ def test_handle_scientist_keeps_pokemon_and_warns_when_next_event_is_not_scienti
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """路线上没记着这个研究员（算出来下一个事件不是研究员）：日志里有警告，按 B 不换，决定不记进 choices，
-    队伍不变。
+    队伍不变，预期队伍不记（None，因为推不出来）。
     """
     caplog.set_level(logging.DEBUG)
     sw = make_lair_session([RESEARCHER_ASK, RESEARCHER_GONE])
@@ -256,61 +255,112 @@ def test_handle_scientist_keeps_pokemon_and_warns_when_next_event_is_not_scienti
     assert sw.game.choices == []
     assert sw.game.team == [("pangoro", 1.0)]
     assert any("路线上没记着这个研究员" in record.getMessage() for record in caplog.records)
+    assert sw.game.expected_team is None
 
 
 def test_handle_scientist_declines_and_records_choice_when_decision_is_not_to_swap(
     make_lair_session: SessionFactory, prepare_run: PrepareRun, controller: Any
 ) -> None:
-    """路线上记着这个研究员、按 seed 推出来不换：按 B，决定 False 记进 choices（前面还有第一关的 False），队伍不变。"""
+    """路线上记着这个研究员、按 seed 推出来不换：按 B，决定 False 记进 choices（前面还有第一关的 False），队伍不变；
+    自己不换时按 seed 会有一个队友被 NPC 换走（这个场景里第一关被 NPC 拿走的 fraxure（第 4 格）再被换成 slowbro），
+    预期队伍记的是换走之后的四只（期望值是 Walker.scientist(False) 实际跑出来的）。
+    """
     sw = make_lair_session([RESEARCHER_ASK, RESEARCHER_GONE])
     scientist_state(sw, prepare_run)
     module._handle_scientist(sw)
     assert controller.pressed == ["B"]
     assert sw.game.choices == [False, False]
     assert sw.game.team[0] == ("pangoro", 1.0)
+    assert sw.game.expected_team == ["pangoro", "maractus", "galvantula", "slowbro"]
 
 
-def test_handle_scientist_does_not_swap_when_offered_name_differs_from_expected(
+def test_handle_scientist_swaps_without_checking_screen_when_decision_is_to_swap(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
     controller: Any,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """决定换（upstream.decide_scientist 换成固定返回换），但画面上「希望交换成…」里的名字和按 seed 算的
-    oranguru 的中文名对不上：日志里有警告，不换，按 B，决定记成不换，队伍不变。
+    """决定换、画面是真实的「你希望交换成别的租用宝可梦吗？」（上面没有要换成哪只的名字）：按 A，
+    决定 True 记进 choices，自己这只换成按 seed 算的 oranguru、满血，状态存盘；
+    日志里没有「对不上」，也没有「画面上」。
+
+    预期队伍按 seed 推：第一关抓到 fraxure 后自己没换（choices 是 [False]），按 seed 是第 4 格的队友拿走了
+    fraxure，但 game.team 还是上一场战斗开始时读到的旧队伍（第 4 格是 cofagrigus）。
+    预期队伍的第 4 格要是 fraxure，不能带着 game.team 里的旧队友。
+    （期望值是 Walker 推 replay([False]) 再 scientist(True) 实际跑出来的。）
     """
     caplog.set_level(logging.DEBUG)
-    monkeypatch.setattr(upstream, "decide_scientist", lambda scorer, walker: True)
+    monkeypatch.setattr(
+        upstream, "decide_scientist", lambda scorer, walker: (True, {"不换": 1.0, "换": 2.0})
+    )
     sw = make_lair_session([RESEARCHER_ASK, RESEARCHER_GONE])
     scientist_state(sw, prepare_run)
-    module._handle_scientist(sw)
-    assert controller.pressed == ["B"]
-    assert sw.game.choices == [False, False]
-    assert sw.game.team[0] == ("pangoro", 1.0)
-    assert any("对不上，不换" in record.getMessage() for record in caplog.records)
-
-
-def test_handle_scientist_swaps_when_decision_is_to_swap_and_name_matches(
-    make_lair_session: SessionFactory,
-    prepare_run: PrepareRun,
-    controller: Any,
-    monkeypatch: pytest.MonkeyPatch,
-    fake_images: ImageFactory,
-) -> None:
-    """决定换、画面上「希望交换成」后面的名字和按 seed 算的一样：按 A，决定 True 记进 choices，
-    自己这只换成 oranguru、满血，状态存盘。
-    """
-    monkeypatch.setattr(upstream, "decide_scientist", lambda scorer, walker: True)
-    name = GameData(GameConfig()).pokemon_object("oranguru").name(GameConfig.language)
-    ask = fake_images.add(texts={RECTS.black_center_line1: f"希望交换成{name}"})
-    sw = make_lair_session([ask, plain(fake_images)])
-    scientist_state(sw, prepare_run)
+    assert sw.game.team[3] == ("cofagrigus", 1.0)
     module._handle_scientist(sw)
     assert controller.pressed == ["A"]
     assert sw.game.choices == [False, True]
     assert sw.game.team[0] == ("oranguru", 1.0)
+    assert sw.game.expected_team == ["oranguru", "maractus", "galvantula", "fraxure"]
     assert "oranguru" in sw.config.game_state_file.read_text(encoding="utf-8")
+    messages = [record.getMessage() for record in caplog.records]
+    assert not any("对不上" in message or "画面上" in message for message in messages)
+
+
+def test_handle_scientist_decides_on_seed_team_not_on_stale_game_team(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """game.team 是上一场战斗开始时读的旧队伍（第 4 格是 cofagrigus），按 seed 抓完之后那格已经被 NPC 换成 fraxure：
+    交给 upstream.decide_scientist 做决定的队伍是按 seed 推的（第 4 格 fraxure），不是 game.team。
+    """
+    seen: list[list[str]] = []
+
+    def record(scorer: upstream.Scorer, walker: upstream.Walker) -> tuple[bool, dict[str, float]]:
+        seen.append(list(walker.team))
+        return False, {"不换": 2.0, "换": 1.0}
+
+    monkeypatch.setattr(upstream, "decide_scientist", record)
+    sw = make_lair_session([RESEARCHER_ASK, RESEARCHER_GONE])
+    scientist_state(sw, prepare_run)
+    assert sw.game.team[3] == ("cofagrigus", 1.0)
+    module._handle_scientist(sw)
+    assert seen == [["pangoro", "maractus", "galvantula", "fraxure"]]
+
+
+def test_handle_scientist_logs_both_scores_from_decision(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """decide_scientist 返回的两边的分（这里换 7.25、不换 8.75）都写进日志。"""
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setattr(
+        upstream, "decide_scientist", lambda scorer, walker: (False, {"换": 7.25, "不换": 8.75})
+    )
+    sw = make_lair_session([RESEARCHER_ASK, RESEARCHER_GONE])
+    scientist_state(sw, prepare_run)
+    module._handle_scientist(sw)
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("7.25" in message and "8.75" in message for message in messages)
+
+
+def test_handle_scientist_declines_with_real_scores_in_scientist_state(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """不替换 decide_scientist，用真的算分：scientist_state 里换成 oranguru 的队伍分 6.96、
+    不换（第 4 格被换成 slowbro）的队伍分 8.02，日志里是这两个分。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session([RESEARCHER_ASK, RESEARCHER_GONE])
+    scientist_state(sw, prepare_run)
+    module._handle_scientist(sw)
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("6.96" in message and "8.02" in message for message in messages)
 
 
 def test_handle_scientist_raises_timeout_error_when_question_never_appears(

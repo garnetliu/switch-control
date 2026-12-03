@@ -57,12 +57,15 @@ def make_war(
     *,
     boss: bool = False,
     items: list[tuple[int, str]] | None = None,
+    expected_team: list[str] | None = None,
 ) -> Any:
     """选好首发和路线，换上假的内存记录（队伍满血、每个招式 10 点 PP），用 _create_war 建这一场的 War。
 
     items 是队伍四只带的道具 (编号, 名字)，不给就都没带。boss 是第 4 场（对手是首领）。
+    expected_team 是路线上按 seed 预期的队伍（game.expected_team），不给就是没有预期。
     """
     prepare_run(sw)
+    sw.game.expected_team = expected_team
     sw.game.num_caught = 3 if boss else 0
     real_name_id = sw.data.name_id
     monkeypatch.setattr(
@@ -441,6 +444,70 @@ def test_create_war_logs_team_items_abilities_and_opponent(
         "对手 fraxure（种类 10005）：特性 压迫感（编号 1），性格 3，性别 0，个体值 [31, 31, 31, 31, 31, 31]，"
         "等级 50，记录里的血量 100/100，招式 [1, 2, 3, 4]，道具 无"
     ) in messages
+
+
+def test_read_team_keeps_quiet_and_clears_expectation_when_team_matches_expected(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    make_pk8: Callable[..., Any],
+    make_record: Callable[..., PokemonRecord],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """读到的整个队伍和按 seed 预期的队伍一样：没有警告，game.team 是读到的，预期清掉（None），
+    队伍只读了一次内存（没有为了比对多读）。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session()
+    make_war(sw, prepare_run, monkeypatch, make_pk8, make_record, expected_team=list(TEAM))
+    assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
+    assert sw.game.team == [(name, 1.0) for name in TEAM]
+    assert sw.game.expected_team is None
+    pk8: Any = sw.pk8
+    assert pk8.reads.count(list(ADDRESSES.party)) == 1
+
+
+def test_read_team_warns_with_whole_expected_and_actual_team_and_keeps_actual_when_different(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    make_pk8: Callable[..., Any],
+    make_record: Callable[..., PokemonRecord],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """预期队伍和读到的不一样（自己那只和第三只队友都不同，队友被研究员换走也能对出来）：
+    记一条警告，里面有预期的整个队伍和实际读到的整个队伍的名字列表；game.team 以实际读到的为准；
+    预期清掉；队伍只读了一次内存。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session()
+    expected = ["oranguru", TEAM[1], "snorlax", TEAM[3]]
+    make_war(sw, prepare_run, monkeypatch, make_pk8, make_record, expected_team=expected)
+    warnings = [
+        record.getMessage() for record in caplog.records if record.levelno == logging.WARNING
+    ]
+    assert len(warnings) == 1
+    assert str(expected) in warnings[0]
+    assert str(TEAM) in warnings[0]
+    assert sw.game.team == [(name, 1.0) for name in TEAM]
+    assert sw.game.expected_team is None
+    pk8: Any = sw.pk8
+    assert pk8.reads.count(list(ADDRESSES.party)) == 1
+
+
+def test_read_team_does_not_warn_when_there_is_no_expected_team(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    make_pk8: Callable[..., Any],
+    make_record: Callable[..., PokemonRecord],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """没有预期队伍（None，比如路线上没记着研究员，或者没遇到研究员）：不比对，没有警告。"""
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session()
+    make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
 
 
 # ---------------------------------------------------------------- Messages
