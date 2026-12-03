@@ -65,12 +65,14 @@ class GameState:
         # 抓到 boss 的次数就是 lock_results 里赢的局数
         self.caught_total: int = state.get("caught_total", 0)
         self.shinies: list[Shiny] = state.get("shinies", [])
-        # 极矿石的数量，initialize 每一局从内存读一次
+        # 极矿石的数量，join 开头（_prepare_run）每一局从内存读一次
         self.dynite_ore = state.get("dynite_ore", 0)
         # 队伍名字和 hp，第一个是自己
         self.team: list[tuple[str, float]] = [
             cast(tuple[str, float], tuple(item)) for item in state.get("team", [])
         ]
+        # 按 seed 预期的整个队伍（名字），研究员那里记下，下一场战斗读到队伍后核对并清成 None；不存档
+        self.expected_team: list[str] | None = None
         # 已抓到的数量和顺序
         self.num_caught: int = state.get("num_caught", 0)
         self.caught: list[str] = state.get("caught", [])

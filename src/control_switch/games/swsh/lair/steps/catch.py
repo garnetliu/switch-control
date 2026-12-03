@@ -138,8 +138,9 @@ def _swap_pokemon(sw: LairSession, take: bool) -> None:
     _apply_swap(sw, caught_name, take)
 
 
-def walker_now(sw: LairSession) -> tuple[upstream.Scorer, upstream.Walker] | None:
-    """按这一局已经做过的决定（game.choices）把随机数推到现在要做决定的地方，队伍换成内存里读到的实际队伍。
+def walker_by_seed(sw: LairSession) -> tuple[upstream.Scorer, upstream.Walker] | None:
+    """按这一局已经做过的决定（game.choices）把随机数推到现在要做决定的地方，队伍是按 seed 推出来的
+    （抓完不换时被队友拿走的那只也算进去，而 game.team 要等下一场战斗开始才读到）。
 
     算不出来返回 None。
     """
@@ -158,9 +159,18 @@ def walker_now(sw: LairSession) -> tuple[upstream.Scorer, upstream.Walker] | Non
     except (KeyError, IndexError, ValueError) as error:
         logging.warning(f"按 seed 推队伍出错：{error!r}")
         return None
-    if game.team:
-        walker.team = [name for name, _ in game.team]
     return upstream.Scorer(sw.data, game.boss), walker
+
+
+def walker_now(sw: LairSession) -> tuple[upstream.Scorer, upstream.Walker] | None:
+    """walker_by_seed 推到现在，队伍换成内存里读到的实际队伍。算不出来返回 None。"""
+    found = walker_by_seed(sw)
+    if found is None:
+        return None
+    scorer, walker = found
+    if sw.game.team:
+        walker.team = [name for name, _ in sw.game.team]
+    return scorer, walker
 
 
 def _apply_swap(sw: LairSession, caught_name: str, take: bool) -> None:

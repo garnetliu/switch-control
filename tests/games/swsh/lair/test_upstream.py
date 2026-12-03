@@ -10,7 +10,7 @@
 
 import json
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
@@ -432,25 +432,105 @@ def test_walker_side_events_skips_backpacker_and_stops_at_catch(
 def test_decide_scientist_false_when_team_score_not_higher(
     scorer: upstream.Scorer, make_walker: WalkerFactory
 ) -> None:
-    """decide_scientist：首发选界面第 0 只的队伍，换成 sandslash 后队伍分不更高，不换。"""
-    assert upstream.decide_scientist(scorer, make_walker(0)) is False
+    """decide_scientist：首发选界面第 2 只，前面的决定是 不换、不换、不换，推到后面的研究员面前
+    （maractus、swoobat、galvantula、tauros）：换 7.141、不换 7.439，不换。
+    """
+    walker = make_walker(2)
+    walker.replay([False, False, False])
+    take, scores = upstream.decide_scientist(scorer, walker)
+    assert take is False
+    assert scores["换"] == pytest.approx(7.141, abs=0.001)
+    assert scores["不换"] == pytest.approx(7.439, abs=0.001)
 
 
 def test_decide_scientist_true_when_team_score_higher(
     scorer: upstream.Scorer, make_walker: WalkerFactory
 ) -> None:
-    """decide_scientist：首发选界面第 2 只的队伍，换成 sandslash 后队伍分更高，换。"""
-    assert upstream.decide_scientist(scorer, make_walker(2)) is True
+    """decide_scientist：首发选界面第 2 只，推到第一个研究员面前：换 8.507、不换 7.779，换。"""
+    take, scores = upstream.decide_scientist(scorer, make_walker(2))
+    assert take is True
+    assert scores["换"] == pytest.approx(8.507, abs=0.001)
+    assert scores["不换"] == pytest.approx(7.779, abs=0.001)
+
+
+def test_decide_scientist_compares_whole_teams_after_each_choice(
+    scorer: upstream.Scorer, make_walker: WalkerFactory
+) -> None:
+    """decide_scientist：两边的分就是 Walker 推完 scientist(True) 和 scientist(False) 之后整个队伍的队伍分
+    （自己不换时 NPC 换掉的那一格也算进去）。
+    """
+    walker = make_walker(0)
+    swap = walker.copy()
+    swap.scientist(True)
+    keep = walker.copy()
+    keep.scientist(False)
+    assert keep.team != walker.team
+    _, scores = upstream.decide_scientist(scorer, walker)
+    assert scores["换"] == pytest.approx(scorer.team_score(swap.team))
+    assert scores["不换"] == pytest.approx(scorer.team_score(keep.team))
+
+
+def test_decide_scientist_swaps_when_only_the_npc_swap_lowers_the_keep_score(
+    scorer: upstream.Scorer, make_walker: WalkerFactory
+) -> None:
+    """decide_scientist：首发选界面第 0 只，推到第一个研究员面前（pangoro、maractus、galvantula、cofagrigus）。
+    自己不换时按 seed 第 4 格的 cofagrigus 会被 NPC 换成 emolga：不换 7.885、换 8.228，换。
+    旧算法拿现在的队伍当不换的结果（cofagrigus 还在），只把第 1 格换成 sandslash 的队伍比不过它，会不换；
+    这个例子里新旧结论不同。
+    """
+    walker = make_walker(0)
+    old_swap_team = [walker.offer(), *walker.team[1:]]
+    assert scorer.team_score(old_swap_team) < scorer.team_score(walker.team)
+    take, scores = upstream.decide_scientist(scorer, walker)
+    assert take is True
+    assert scores["换"] == pytest.approx(8.228, abs=0.001)
+    assert scores["不换"] == pytest.approx(7.885, abs=0.001)
+
+
+def test_decide_scientist_swaps_at_later_scientist_where_old_rule_would_not(
+    scorer: upstream.Scorer, make_walker: WalkerFactory
+) -> None:
+    """decide_scientist：首发选界面第 1 只，前面的决定是 不换、不换、换，推到后面的研究员面前
+    （tauros、swoobat、cofagrigus、emolga，研究员给 tangela）：自己不换时 boltund 会换走第 3 格，
+    换 7.449、不换 7.241，换；旧算法只比现在的队伍，会不换。
+    """
+    walker = make_walker(1)
+    walker.replay([False, False, True])
+    assert walker.team == ["tauros", "swoobat", "cofagrigus", "emolga"]
+    old_swap_team = [walker.offer(), *walker.team[1:]]
+    assert scorer.team_score(old_swap_team) <= scorer.team_score(walker.team)
+    take, scores = upstream.decide_scientist(scorer, walker)
+    assert take is True
+    assert scores["换"] == pytest.approx(7.449, abs=0.001)
+    assert scores["不换"] == pytest.approx(7.241, abs=0.001)
+
+
+def test_decide_scientist_false_when_both_team_scores_are_equal(
+    scorer: upstream.Scorer, make_walker: WalkerFactory
+) -> None:
+    """decide_scientist：换和不换推完之后的队伍分一样高时不换（队伍分用替身，对任何队伍都返回 5.0；
+    首发选界面第 2 只，开局的研究员）。
+    """
+
+    class ConstantScorer(upstream.Scorer):
+        def team_score(self, team: Sequence[str]) -> float:
+            return 5.0
+
+    tied = ConstantScorer(scorer.data, BOSS)
+    take, scores = upstream.decide_scientist(tied, make_walker(2))
+    assert take is False
+    assert scores["换"] == scores["不换"] == 5.0
 
 
 def test_decide_scientist_does_not_change_walker(
     scorer: upstream.Scorer, make_walker: WalkerFactory
 ) -> None:
-    """decide_scientist：只是判断，Walker 的队伍和进度不变。"""
+    """decide_scientist：只是判断，两种走法都在副本上推，Walker 的队伍、进度、随机数不变。"""
     walker = make_walker(2)
     upstream.decide_scientist(scorer, walker)
     assert walker.team == ["maractus", "cofagrigus", "galvantula", "pangoro"]
     assert walker.index == 0
+    assert walker.offer() == "sandslash"
 
 
 def test_decide_scientist_false_when_offered_pokemon_is_not_a_rental(
@@ -460,7 +540,8 @@ def test_decide_scientist_false_when_offered_pokemon_is_not_a_rental(
     walker = make_walker(2)
     small = upstream.Scorer(walker.data, BOSS)
     small.rentals = [name for name in small.rentals if name != "sandslash"]
-    assert upstream.decide_scientist(small, walker) is False
+    take, _ = upstream.decide_scientist(small, walker)
+    assert take is False
 
 
 def test_decide_catch_keeps_when_not_swapping_is_better(
@@ -505,11 +586,13 @@ def test_best_path_returns_highest_route_score(scorer: upstream.Scorer, lair0: L
     assert score == pytest.approx(20.355610916828724)
 
 
-def test_plan_swaps_starter_zero_never_swaps(
+def test_plan_swaps_starter_zero_follows_new_scientist_decisions(
     scorer: upstream.Scorer, make_walker: WalkerFactory
 ) -> None:
-    """plan_swaps：首发选界面第 0 只，三关都不换。"""
-    assert upstream.plan_swaps(scorer, make_walker(0)) == [False, False, False]
+    """plan_swaps：首发选界面第 0 只，第一个研究员面前新算法选换（见 decide_scientist 的例子），
+    后面队伍变了，三关是 不换、换、换（旧算法是三关都不换）。
+    """
+    assert upstream.plan_swaps(scorer, make_walker(0)) == [False, True, True]
 
 
 def test_plan_swaps_starter_two_swaps_every_time(
