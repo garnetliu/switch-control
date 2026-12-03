@@ -1,7 +1,7 @@
 """steps.select_pokemon：一局结束，检查抓到的宝可梦是不是闪光，带走或留下，写战报。
 
 没有带走宝可梦界面的截图（logs/keep 里没有），画面判断用假截图（conftest 的 fake_images）。
-战报里的极矿石和球的数量读假 Memory 的道具口袋（极矿石 37 个、究极球 25 个）。
+战报里的极矿石和球的数量是 readers.read_ore、readers.read_balls 给的（换成假的：极矿石 37 个、究极球 25 个，conftest 的 set_counts）。
 战果截图存进临时目录的 result_dir、shiny_dir。keep_path 不开（不锁定）；要锁定的用例创建 LairSession 时传 keep_path=True。
 选好首发和路线之后的状态用 prepare_run 按 seed 算出来（基准 seed，路线 斧牙龙 → 龟足巨铠 → 狃拉，
 首领卡璞・蝶蝶，首发流氓熊猫）。期望值是改动前的代码跑出来的。
@@ -29,7 +29,6 @@ module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.ste
 select_pokemon = module.select_pokemon
 
 RECTS = GameConfig.rects
-ADDRESSES = GameConfig.addresses
 SessionFactory = Callable[..., LairSession]
 PrepareRun = Callable[..., Any]
 ImageFactory = Any
@@ -40,19 +39,10 @@ OPTIONS = [("选择", OPTION_RECT), ("查看能力", OPTION_RECT), ("取消", OP
 SHINY_RATIO = 0.2
 
 
-def pouch(slots: int, item: int, count: int) -> bytes:
-    values = [item | count << 15] + [0] * (slots - 1)
-    return b"".join(value.to_bytes(4, "little") for value in values)
-
-
-MEMORY = {
-    ADDRESSES.items + ADDRESSES.item_pouch_offset: pouch(
-        ADDRESSES.item_pouch_slots, GameConfig.dynite_ore_item, 37
-    ),
-    ADDRESSES.items + ADDRESSES.ball_pouch_offset: pouch(
-        ADDRESSES.ball_pouch_slots, GameConfig.ball_items["究极球"], 25
-    ),
-}
+@pytest.fixture(autouse=True)
+def default_counts(set_counts: Callable[..., None]) -> None:
+    """极矿石 37 个、究极球 25 个。"""
+    set_counts()
 
 
 class Screens:
@@ -156,7 +146,7 @@ def test_select_pokemon_without_catch_reports_and_returns_join(
     """一只都没抓到、不锁定：不按键，不重启，发一条战报（里面有「一只都没抓到」），返回 "join"，
     这一局记成输。
     """
-    sw = make_lair_session(data=MEMORY)
+    sw = make_lair_session()
     finished_run(sw, prepare_run, [])
     assert select_pokemon(sw) == "join"
     assert controller.pressed == []
@@ -172,7 +162,7 @@ def test_select_pokemon_without_catch_restarts_game_when_path_stays_locked(
     restarts: list[object],
 ) -> None:
     """一只都没抓到、这张图已经锁定、keep_path 开着、极矿石够：继续锁定，调了一次 restart，战报里有「重启游戏保留路线」。"""
-    sw = make_lair_session(data=MEMORY, keep_path=True)
+    sw = make_lair_session(keep_path=True)
     finished_run(sw, prepare_run, [])
     sw.game.lock_path = True
     sw.game.path_results = [True]
@@ -206,7 +196,6 @@ def test_select_pokemon_single_non_shiny_goes_back_to_scientist(
             screens.confirm(),
             screens.black(),
         ],
-        data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure"])
     assert select_pokemon(sw) == "join"
@@ -235,7 +224,6 @@ def test_select_pokemon_single_non_shiny_restarts_game_when_path_stays_locked(
             screens.summary("名A"),
             screens.title(),
         ],
-        data=MEMORY,
         keep_path=True,
     )
     finished_run(sw, prepare_run, ["fraxure"])
@@ -269,7 +257,6 @@ def test_select_pokemon_single_shiny_is_taken_away(
             screens.cursor(0),
             screens.black(),
         ],
-        data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure"])
     assert select_pokemon(sw) == "join"
@@ -315,7 +302,6 @@ def test_select_pokemon_several_shinies_notifies_everyone_and_exits(
             screens.cursor(1),
             screens.plain(),
         ],
-        data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure", "barbaracle"])
     with pytest.raises(SystemExit) as error:
@@ -356,7 +342,7 @@ def test_select_pokemon_without_catch_returns_done_when_run_is_unspecified(
     返回 "done"。
     """
     caplog.set_level(logging.INFO)
-    sw = make_lair_session(data=MEMORY)
+    sw = make_lair_session()
     finished_run(sw, prepare_run, [])
     sw.game.unspecified = True
     assert select_pokemon(sw) == "done"
@@ -386,7 +372,6 @@ def test_select_pokemon_single_non_shiny_returns_done_when_run_is_unspecified(
             screens.confirm(),
             screens.black(),
         ],
-        data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure"])
     sw.game.unspecified = True
@@ -418,7 +403,6 @@ def test_select_pokemon_single_shiny_returns_done_when_run_is_unspecified(
             screens.cursor(0),
             screens.black(),
         ],
-        data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure"])
     sw.game.unspecified = True
@@ -446,7 +430,6 @@ def test_select_pokemon_returns_done_after_restart_when_run_is_unspecified_and_p
             screens.summary("名A"),
             screens.title(),
         ],
-        data=MEMORY,
         keep_path=True,
     )
     finished_run(sw, prepare_run, ["fraxure"])
@@ -470,7 +453,7 @@ def test_select_pokemon_without_catch_returns_done_after_restart_when_run_is_uns
     restart 调了一次，返回 "done"，日志里有「选的是不指定，只打这一局，停止」，状态文件里的 unspecified 仍是 True。
     """
     caplog.set_level(logging.INFO)
-    sw = make_lair_session(data=MEMORY, keep_path=True)
+    sw = make_lair_session(keep_path=True)
     finished_run(sw, prepare_run, [])
     sw.game.lock_path = True
     sw.game.path_results = [True]
@@ -489,7 +472,7 @@ def test_select_pokemon_returns_join_and_does_not_log_stop_when_run_is_specified
 ) -> None:
     """指定了首领（unspecified 是 False）、一只都没抓到：返回 "join"，日志里没有「选的是不指定，只打这一局，停止」。"""
     caplog.set_level(logging.INFO)
-    sw = make_lair_session(data=MEMORY)
+    sw = make_lair_session()
     finished_run(sw, prepare_run, [])
     sw.game.unspecified = False
     assert select_pokemon(sw) == "join"
@@ -503,7 +486,7 @@ def test_select_pokemon_raises_timeout_error_when_result_screen_never_appears(
     make_lair_session: SessionFactory, prepare_run: PrepareRun, screens: Screens
 ) -> None:
     """带走宝可梦的界面一直不出现：抛 TimeoutError，报错里有「带走宝可梦的界面」。"""
-    sw = make_lair_session([screens.plain()], data=MEMORY)
+    sw = make_lair_session([screens.plain()])
     finished_run(sw, prepare_run, ["fraxure"])
     with pytest.raises(TimeoutError, match="带走宝可梦的界面"):
         select_pokemon(sw)
@@ -516,7 +499,7 @@ def test_select_pokemon_raises_timeout_error_when_option_menu_never_appears(
     controller: Any,
 ) -> None:
     """按 A 之后「选择 / 查看能力 / 取消」一直不出现：抛 TimeoutError，报错里有「查看能力」，按的都是 A。"""
-    sw = make_lair_session([screens.title()], data=MEMORY)
+    sw = make_lair_session([screens.title()])
     finished_run(sw, prepare_run, ["fraxure"])
     with pytest.raises(TimeoutError, match="查看能力"):
         select_pokemon(sw)
@@ -527,7 +510,7 @@ def test_select_pokemon_raises_timeout_error_when_summary_page_never_opens(
     make_lair_session: SessionFactory, prepare_run: PrepareRun, screens: Screens
 ) -> None:
     """选了「查看能力」之后菜单一直不消失：抛 TimeoutError，报错里有「进资料页」。"""
-    sw = make_lair_session(screens.open_summary(), data=MEMORY)
+    sw = make_lair_session(screens.open_summary())
     finished_run(sw, prepare_run, ["fraxure"])
     with pytest.raises(TimeoutError, match="进资料页"):
         select_pokemon(sw)
@@ -539,7 +522,6 @@ def test_select_pokemon_raises_timeout_error_when_summary_name_is_never_read(
     """资料页上一直读不到名字：抛 TimeoutError，报错里有「资料页上第 1 只」和它的名字（斧牙龙）。"""
     sw = make_lair_session(
         [*screens.open_summary(), screens.plain()],
-        data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure"])
     with pytest.raises(TimeoutError, match="资料页上第 1 只（斧牙龙）的名字"):
@@ -555,7 +537,6 @@ def test_select_pokemon_raises_timeout_error_when_shiny_sprite_never_appears(
             *screens.open_summary(),
             screens.summary("名A", shiny=True),
         ],
-        data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure"])
     with pytest.raises(TimeoutError, match="资料页右边的宝可梦"):
@@ -568,7 +549,6 @@ def test_select_pokemon_raises_timeout_error_when_summary_never_turns_to_next_po
     """抓到 2 只，往下翻页之后名字一直不变：抛 TimeoutError，报错里有「资料页换到下一只」。"""
     sw = make_lair_session(
         [*screens.open_summary(), screens.summary("名A")],
-        data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure", "barbaracle"])
     with pytest.raises(TimeoutError, match="资料页换到下一只"):
@@ -584,7 +564,6 @@ def test_select_pokemon_raises_timeout_error_when_list_never_comes_back(
             *screens.open_summary(),
             screens.summary("名A"),
         ],
-        data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure"])
     with pytest.raises(TimeoutError, match="回到带走宝可梦的界面"):
@@ -611,7 +590,6 @@ def test_select_pokemon_raises_timeout_error_when_list_preview_never_appears(
             screens.title(),
             covered,
         ],
-        data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure"])
     with pytest.raises(TimeoutError, match="列表左边的宝可梦"):
@@ -635,7 +613,6 @@ def test_select_pokemon_raises_timeout_error_when_list_cursor_never_moves(
             screens.plain(),
             screens.cursor(0),
         ],
-        data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure", "barbaracle"])
     with pytest.raises(TimeoutError, match="列表光标移到第 2 只"):
@@ -657,7 +634,6 @@ def test_select_pokemon_raises_timeout_error_when_confirm_never_appears(
             screens.title(),
             screens.plain(),
         ],
-        data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure"])
     with pytest.raises(TimeoutError, match="不带走的确认"):
@@ -684,7 +660,6 @@ def test_select_pokemon_raises_timeout_error_when_transition_black_never_comes(
             screens.plain(),
             screens.confirm(),
         ],
-        data=MEMORY,
     )
     finished_run(sw, prepare_run, ["fraxure"])
     monkeypatch.setattr(sw.config.wait, "timeout", 5.0)
@@ -705,7 +680,7 @@ def test_decide_next_run_restarts_game_when_no_shiny_and_path_is_locked(
     """没有闪光、打赢、倒下次数和用时都在范围内、keep_path 开着、极矿石够：锁定这张图，调一次 restart，不按键；
     战报里有「锁定这张图」和「重启游戏保留路线」。
     """
-    sw = make_lair_session(data=MEMORY, keep_path=True)
+    sw = make_lair_session(keep_path=True)
     finished_run(sw, prepare_run, ["fraxure", "barbaracle", "sneasel", "tapu-lele"])
     sw.game.faints = [0, 0, 0, 0]
     sw.game.dynite_ore = 50
@@ -725,7 +700,7 @@ def test_take_exits_with_notification_when_more_than_one_shiny(
     make_lair_session: SessionFactory, prepare_run: PrepareRun
 ) -> None:
     """_take 收到两只以上闪光的序号：发 @全体 的通知，抛 SystemExit，内容就是通知的文字。"""
-    sw = make_lair_session(data=MEMORY)
+    sw = make_lair_session()
     finished_run(sw, prepare_run, ["fraxure", "barbaracle", "sneasel"])
     with pytest.raises(SystemExit) as error:
         module._take(sw, [0, 2])
@@ -738,7 +713,7 @@ def test_move_list_cursor_pushes_stick_up_when_target_is_above_cursor(
     make_lair_session: SessionFactory, prepare_run: PrepareRun, screens: Screens, controller: Any
 ) -> None:
     """列表光标在第 2 只、要移到第 1 只：往上推（+Controller.STICK_MAX），推一次光标就到了。"""
-    sw = make_lair_session([screens.cursor(1), screens.cursor(0)], data=MEMORY)
+    sw = make_lair_session([screens.cursor(1), screens.cursor(0)])
     finished_run(sw, prepare_run, ["fraxure", "barbaracle"])
     module._move_list_cursor(sw, 0)
     assert controller.sticks == [("LEFT", 0, Controller.STICK_MAX, WaitConfig.stick_tick)]
@@ -748,7 +723,7 @@ def test_move_list_cursor_pushes_stick_down_when_target_is_below_cursor(
     make_lair_session: SessionFactory, prepare_run: PrepareRun, screens: Screens, controller: Any
 ) -> None:
     """列表光标在第 1 只、要移到第 2 只：往下推（-Controller.STICK_MAX）。"""
-    sw = make_lair_session([screens.cursor(0), screens.cursor(1)], data=MEMORY)
+    sw = make_lair_session([screens.cursor(0), screens.cursor(1)])
     finished_run(sw, prepare_run, ["fraxure", "barbaracle"])
     module._move_list_cursor(sw, 1)
     assert controller.sticks == [("LEFT", 0, -Controller.STICK_MAX, WaitConfig.stick_tick)]
@@ -761,7 +736,7 @@ def test_report_for_win_with_one_shiny_taken_away(
     make_lair_session: SessionFactory, prepare_run: PrepareRun, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """打赢（抓到 4/4）、第 2 关倒下 1 次、第 3 只和首领是闪光、带走第 3 只：战报整段文字。"""
-    sw = make_lair_session(data=MEMORY)
+    sw = make_lair_session()
     finished_run(sw, prepare_run, ["fraxure", "barbaracle", "sneasel", "tapu-lele"])
     sw.game.faints = [0, 1, 0, 0]
     keep, lock = sw.game.finish_run([2])
@@ -795,7 +770,7 @@ def test_report_for_overtime_loss_shows_stage_score_in_brackets(
     """输了但命没扣完：写「负（超回合）」；有 stage_score 时得分后面带括号（三关、首领的分）；
     输掉的那一关写「超回合」，后面的关卡不写。
     """
-    sw = make_lair_session(data=MEMORY)
+    sw = make_lair_session()
     finished_run(sw, prepare_run, ["fraxure", "barbaracle"])
     sw.game.faints = [0, 0]
     sw.game.stage_score = 0.5
@@ -828,7 +803,7 @@ def test_report_for_wipe_out_with_several_shinies_and_faints(
     """四次倒下（团灭）：写「负」，输掉的那一关写「团灭」；两只闪光写「有 2 只闪光（第 1、3 只），停下来等人选」；
     倒下的关卡另起一行写倒下几次。
     """
-    sw = make_lair_session(data=MEMORY)
+    sw = make_lair_session()
     finished_run(sw, prepare_run, ["fraxure", "barbaracle", "sneasel"])
     sw.game.faints = [0, 2, 2]
     sw.game.lock_results = [True, False]
@@ -860,7 +835,7 @@ def test_report_without_route_shows_question_marks(
     make_lair_session: SessionFactory,
 ) -> None:
     """还没有路线和首发的状态（刚开始、什么都没选）：路线和首发写「?」，逐关只有首领一行。"""
-    sw = make_lair_session(data=MEMORY)
+    sw = make_lair_session()
     sw.game.started = time.time()
     sw.game.faints = [0, 2, 2]
     module._report(sw, [], [], False, "不锁定")
@@ -883,7 +858,7 @@ def test_report_attaches_screenshots_saved_since_the_run_started(
     make_lair_session: SessionFactory, prepare_run: PrepareRun
 ) -> None:
     """战报附上这一局开始之后存下的战果截图（闪光目录和战果目录里的 .jpg）：开始之前的旧图不附。"""
-    sw = make_lair_session(data=MEMORY)
+    sw = make_lair_session()
     finished_run(sw, prepare_run, ["fraxure"])
     old = sw.config.result_dir / "old.jpg"
     old.parent.mkdir(parents=True)

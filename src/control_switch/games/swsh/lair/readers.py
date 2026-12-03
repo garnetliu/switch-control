@@ -1,0 +1,114 @@
+"""步骤要游戏里的数据都调这里的函数：破解和没破解怎么拿，由这里决定。
+
+能读内存（sw.has_memory）时调 memory.py 里对应的函数；不能读内存的做法还没做，抛 RuntimeError。
+用 memory.xxx(sw) 的写法调，测试里才能换掉模块上的函数。
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from . import memory
+from .session import LairSession
+
+__all__ = [
+    "Legends",
+    "TeamStatus",
+    "log_battle_data",
+    "read_balls",
+    "read_lair_notes",
+    "read_legends",
+    "read_opponent",
+    "read_ore",
+    "read_rentals",
+    "read_seed",
+    "read_team",
+]
+
+
+@dataclass(frozen=True)
+class Legends:
+    """存档里和神兽有关的数据。
+
+    other_version 是这个版本遇不到的神兽。caught（抓过的神兽）和 ultra_beasts_unlocked
+    （究极异兽解锁了没有）读不出来时是 None，原因在 error。
+    """
+
+    other_version: tuple[str, ...]
+    caught: tuple[str, ...] | None
+    ultra_beasts_unlocked: bool | None
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class TeamStatus:
+    """team 是 [(name_id, 血量比例), ...]，第一只是自己；own_pp 是自己四个招式剩的 PP。"""
+
+    team: list[tuple[str, float]]
+    own_pp: list[int]
+
+
+def _require_memory(sw: LairSession, what: str) -> None:
+    if not sw.has_memory:
+        raise RuntimeError(f"没破解的机器还不能{what}（任务 12～14 再做）")
+
+
+def read_legends(sw: LairSession) -> Legends:
+    """读剑还是盾、抓过的神兽、究极异兽解锁了没有。
+
+    不是剑或盾抛 RuntimeError；读不出抓过哪些神兽不抛错，caught 是 None、原因在 error。
+    """
+    _require_memory(sw, "读存档里的神兽")
+    other_version = memory.other_version(sw)
+    try:
+        caught, unlocked = memory.caught_legends(sw)
+    except RuntimeError as error:
+        return Legends(other_version, None, None, str(error))
+    return Legends(other_version, caught, unlocked)
+
+
+def read_lair_notes(sw: LairSession) -> list[int]:
+    """四个 Lair note 的种类编号。"""
+    _require_memory(sw, "读 Lair note")
+    return memory.read_lair_notes(sw)
+
+
+def read_seed(sw: LairSession) -> int:
+    """这一局的冒险 seed。"""
+    _require_memory(sw, "读 seed")
+    return memory.read_seed(sw)
+
+
+def read_rentals(sw: LairSession) -> list[str]:
+    """选宝可梦界面上三只租借宝可梦的 name_id，顺序和界面一样。"""
+    _require_memory(sw, "读租借的宝可梦")
+    return memory.read_rentals(sw)
+
+
+def read_team(sw: LairSession) -> TeamStatus:
+    """队伍每只的血量比例，和自己的 PP。"""
+    _require_memory(sw, "读队伍")
+    return memory.read_team(sw)
+
+
+def read_opponent(sw: LairSession) -> str:
+    """对手的 name_id。"""
+    _require_memory(sw, "读对手")
+    return memory.read_opponent(sw)
+
+
+def log_battle_data(sw: LairSession, names: Sequence[str]) -> None:
+    """记回合数据的日志。不能读内存时什么都不做：这只是复盘用的日志。"""
+    if sw.has_memory:
+        memory.log_battle_data(sw, names)
+
+
+def read_ore(sw: LairSession) -> int:
+    """极矿石的数量。"""
+    _require_memory(sw, "读极矿石的数量")
+    return memory.ore_count(sw)
+
+
+def read_balls(sw: LairSession) -> dict[str, int]:
+    """球的数量，不知道道具编号的球不在结果里。"""
+    _require_memory(sw, "读球的数量")
+    return memory.ball_counts(sw)

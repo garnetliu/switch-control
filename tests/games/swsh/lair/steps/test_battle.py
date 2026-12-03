@@ -2,7 +2,8 @@
 
 没有战斗界面的截图（logs/keep 里没有），画面判断用假截图（conftest 的 fake_images）：
 每张假截图说明各个区域上读到的文字、颜色占比（菜单光标「>」要白色和黑色的占比都够）。
-队伍和对手的内存记录用假的 Pk8Reader（conftest 的 make_pk8），战斗数据读假 Memory。
+队伍、对手和回合数据都走 readers（任务 10）：用 monkeypatch 换掉 readers 模块上的 read_team、read_opponent、
+log_battle_data（fake_readers）。读内存记录怎么算血量、认对手、打日志，在 test_memory.py 里测。
 选好首发和路线之后的状态用 prepare_run 按 seed 算出来（首发流氓熊猫，队友沙铃仙人掌、电蜘蛛、死神棺，
 第一关对手斧牙龙，首领卡璞・蝶蝶）。改动前的代码算出来，流氓熊猫对斧牙龙这回合选第 2 个招式（序号 1），
 可以极巨化时选第 3 个招式（序号 2）并且极巨化。
@@ -10,26 +11,25 @@
 
 import importlib
 import logging
-from collections.abc import Callable
-from dataclasses import replace
+from collections.abc import Callable, Sequence
 from types import ModuleType
 from typing import Any, cast
 
 import pytest
 
-from control_switch.clients import PokemonRecord
 from control_switch.config import WaitConfig
 from control_switch.device import Controller
 from control_switch.games.swsh.lair.game_config import GameConfig
+from control_switch.games.swsh.lair.readers import TeamStatus
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.types import Rect
 from control_switch.verify import ImageChecker
 
 module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.steps.battle")
+readers: ModuleType = importlib.import_module("control_switch.games.swsh.lair.readers")
 battle = module.battle
 
 RECTS = GameConfig.rects
-ADDRESSES = GameConfig.addresses
 STICK_TICK = WaitConfig.stick_tick
 SessionFactory = Callable[..., LairSession]
 PrepareRun = Callable[..., Any]
@@ -37,76 +37,56 @@ ImageFactory = Any
 
 TEAM = ["pangoro", "maractus", "galvantula", "cofagrigus"]
 OPPONENT = "fraxure"
-# 内存记录里用不会和真的重复的 species 编号（10001 起），name_id 认到它们时返回对应的宝可梦
-SPECIES = {10001 + index: name for index, name in enumerate([*TEAM, OPPONENT])}
-BATTLE_DATA_SIZE = 0x2C8
 
 
-def battle_memory() -> dict[int, bytes]:
-    """_log_turn 读的战斗数据：对手和队伍四只各 0x2C8 字节（地址是 PK8 记录的地址往前 battle_data 字节），全是 0。"""
-    addresses = [ADDRESSES.opponent, *ADDRESSES.party]
-    return {address - ADDRESSES.battle_data: bytes(BATTLE_DATA_SIZE) for address in addresses}
+class FakeReaders:
+    """代替 readers 的 read_team、read_opponent、log_battle_data：队伍是 TEAM 四只满血、自己每个招式 10 点 PP，
+    对手是 opponent；记下被调用的函数名，和 log_battle_data 收到的名字。
+    """
+
+    def __init__(self) -> None:
+        self.opponent = OPPONENT
+        self.calls: list[str] = []
+        self.battle_data_names: list[list[str]] = []
+
+    def read_team(self, sw: object) -> TeamStatus:
+        self.calls.append("read_team")
+        return TeamStatus(team=[(name, 1.0) for name in TEAM], own_pp=[10, 10, 10, 10])
+
+    def read_opponent(self, sw: object) -> str:
+        self.calls.append("read_opponent")
+        return self.opponent
+
+    def log_battle_data(self, sw: object, names: Sequence[str]) -> None:
+        self.calls.append("log_battle_data")
+        self.battle_data_names.append(list(names))
+
+
+@pytest.fixture(autouse=True)
+def fake_readers(monkeypatch: pytest.MonkeyPatch) -> FakeReaders:
+    """readers 里读队伍、对手、回合数据的函数换成 FakeReaders 的；用例要别的对手就改返回的对象上的 opponent。"""
+    fake = FakeReaders()
+    monkeypatch.setattr(readers, "read_team", fake.read_team)
+    monkeypatch.setattr(readers, "read_opponent", fake.read_opponent)
+    monkeypatch.setattr(readers, "log_battle_data", fake.log_battle_data)
+    return fake
 
 
 def make_war(
     sw: LairSession,
     prepare_run: PrepareRun,
-    monkeypatch: pytest.MonkeyPatch,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     *,
     boss: bool = False,
-    items: list[tuple[int, str]] | None = None,
     expected_team: list[str] | None = None,
 ) -> Any:
-    """选好首发和路线，换上假的内存记录（队伍满血、每个招式 10 点 PP），用 _create_war 建这一场的 War。
+    """选好首发和路线，用 _create_war 建这一场的 War（队伍、对手是 fake_readers 给的）。
 
-    items 是队伍四只带的道具 (编号, 名字)，不给就都没带。boss 是第 4 场（对手是首领）。
-    expected_team 是路线上按 seed 预期的队伍（game.expected_team），不给就是没有预期。
+    boss 是第 4 场（已经抓了 3 只）。expected_team 是路线上按 seed 预期的队伍（game.expected_team），
+    不给就是没有预期。
     """
     prepare_run(sw)
     sw.game.expected_team = expected_team
     sw.game.num_caught = 3 if boss else 0
-    real_name_id = sw.data.name_id
-    monkeypatch.setattr(
-        sw.data,
-        "name_id",
-        lambda species, form: SPECIES.get(species) or real_name_id(species, form),
-    )
-    items = items or [(0, "")] * 4
-    records: dict[int, PokemonRecord] = {}
-    for index, (address, name) in enumerate(zip(ADDRESSES.party, TEAM, strict=True)):
-        max_hp = replace(sw.data.pokemon_object(name), level=50, ivs=(31,) * 6, evs=(0,) * 6).stats[
-            0
-        ]
-        records[address] = make_record(
-            species=10001 + index,
-            form=0,
-            level=50,
-            ivs=(31,) * 6,
-            evs=(0,) * 6,
-            hp=max_hp,
-            item=items[index][0],
-            item_name=items[index][1],
-            ability_name="特性",
-            ability_number=1,
-            pp=(10, 10, 10, 10),
-        )
-    records[ADDRESSES.opponent] = make_record(
-        species=10005,
-        form=0,
-        ability_name="压迫感",
-        ability_number=1,
-        nature_id=3,
-        gender=0,
-        ivs=(31,) * 6,
-        level=50,
-        hp=100,
-        max_hp=100,
-        moves=(1, 2, 3, 4),
-        item_name="",
-    )
-    monkeypatch.setattr(sw, "pk8", make_pk8(records))
     return module._create_war(sw)
 
 
@@ -205,8 +185,6 @@ def cursor_screen(images: ImageFactory, row: int, hint: bool = False) -> bytes:
 def test_battle_picks_move_presses_keys_and_returns_catch_when_opponent_is_beaten(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     fake_images: ImageFactory,
     monkeypatch: pytest.MonkeyPatch,
     controller: Any,
@@ -225,9 +203,8 @@ def test_battle_picks_move_presses_keys_and_returns_catch_when_opponent_is_beate
             used(fake_images),
             catch_state(fake_images),
         ],
-        data=battle_memory(),
     )
-    make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    make_war(sw, prepare_run)
     assert battle(sw) == "catch"
     assert controller.pressed == ["A", "A", "A"]
     assert sw.game.faints == [0]
@@ -237,15 +214,13 @@ def test_battle_picks_move_presses_keys_and_returns_catch_when_opponent_is_beate
 def test_battle_returns_catch_when_catch_screen_is_shown(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     fake_images: ImageFactory,
     monkeypatch: pytest.MonkeyPatch,
     controller: Any,
 ) -> None:
     """第一张截图就是「使用精灵球的好机会」：返回 "catch"，不按键，game.faints 加一项 0。"""
-    sw = make_lair_session([catch_state(fake_images)], data=battle_memory())
-    make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    sw = make_lair_session([catch_state(fake_images)])
+    make_war(sw, prepare_run)
     assert battle(sw) == "catch"
     assert controller.pressed == []
     assert sw.game.faints == [0]
@@ -254,14 +229,12 @@ def test_battle_returns_catch_when_catch_screen_is_shown(
 def test_battle_returns_select_pokemon_when_loss_screen_is_shown(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     fake_images: ImageFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """「被风刮到巢穴外了」：返回 "select_pokemon"，game.faints 加一项这场倒下的次数（0）。"""
-    sw = make_lair_session([loss_state(fake_images)], data=battle_memory())
-    make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    sw = make_lair_session([loss_state(fake_images)])
+    make_war(sw, prepare_run)
     assert battle(sw) == "select_pokemon"
     assert sw.game.faints == [0]
 
@@ -269,8 +242,6 @@ def test_battle_returns_select_pokemon_when_loss_screen_is_shown(
 def test_battle_continues_after_a_faint_when_lives_remain(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     fake_images: ImageFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -279,9 +250,8 @@ def test_battle_continues_after_a_faint_when_lives_remain(
     """
     sw = make_lair_session(
         [storm_state(fake_images), plain(fake_images), catch_state(fake_images)],
-        data=battle_memory(),
     )
-    make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    make_war(sw, prepare_run)
     assert battle(sw) == "catch"
     assert sw.game.faints == [1]
 
@@ -289,16 +259,14 @@ def test_battle_continues_after_a_faint_when_lives_remain(
 def test_battle_returns_select_pokemon_when_last_life_is_lost(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     fake_images: ImageFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """前面几关已经倒下 3 次（faints 是 [2, 1]），这场又倒下 1 次，命扣到 0：返回 "select_pokemon"，
     game.faints 加一项 1。
     """
-    sw = make_lair_session([storm_state(fake_images), plain(fake_images)], data=battle_memory())
-    make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    sw = make_lair_session([storm_state(fake_images), plain(fake_images)])
+    make_war(sw, prepare_run)
     sw.game.faints = [2, 1]
     assert battle(sw) == "select_pokemon"
     assert sw.game.faints == [2, 1, 1]
@@ -307,8 +275,6 @@ def test_battle_returns_select_pokemon_when_last_life_is_lost(
 def test_battle_cheers_when_own_pokemon_has_fainted(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     fake_images: ImageFactory,
     monkeypatch: pytest.MonkeyPatch,
     controller: Any,
@@ -316,9 +282,8 @@ def test_battle_cheers_when_own_pokemon_has_fainted(
     """战斗菜单第一项是「助威」：按 A 到助威菜单消失，再继续，之后出现抓宝可梦界面返回 "catch"；按过的键是 A。"""
     sw = make_lair_session(
         [cheer(fake_images), plain(fake_images), catch_state(fake_images)],
-        data=battle_memory(),
     )
-    make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    make_war(sw, prepare_run)
     assert battle(sw) == "catch"
     assert controller.pressed == ["A"]
 
@@ -326,8 +291,6 @@ def test_battle_cheers_when_own_pokemon_has_fainted(
 def test_battle_updates_weather_from_field_text_and_ignores_unknown_screens(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     fake_images: ImageFactory,
     monkeypatch: pytest.MonkeyPatch,
     controller: Any,
@@ -343,9 +306,8 @@ def test_battle_updates_weather_from_field_text_and_ignores_unknown_screens(
             fake_images.add(texts={RECTS.black_full_line1: "开始下雨了"}),
             catch_state(fake_images),
         ],
-        data=battle_memory(),
     )
-    make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    make_war(sw, prepare_run)
     assert battle(sw) == "catch"
     assert controller.pressed == []
     assert any("天气变成 rain" in record.getMessage() for record in caplog.records)
@@ -354,14 +316,12 @@ def test_battle_updates_weather_from_field_text_and_ignores_unknown_screens(
 def test_battle_raises_timeout_error_when_faint_text_never_disappears(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     fake_images: ImageFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """「倒下了」一直不消失：抛 TimeoutError，报错里有「「倒下了」消失」。"""
-    sw = make_lair_session([storm_state(fake_images)], data=battle_memory())
-    make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    sw = make_lair_session([storm_state(fake_images)])
+    make_war(sw, prepare_run)
     with pytest.raises(TimeoutError, match="「倒下了」消失"):
         battle(sw)
 
@@ -369,35 +329,34 @@ def test_battle_raises_timeout_error_when_faint_text_never_disappears(
 def test_battle_raises_timeout_error_when_cheer_menu_never_disappears(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     fake_images: ImageFactory,
     monkeypatch: pytest.MonkeyPatch,
     controller: Any,
 ) -> None:
     """按 A 之后助威菜单一直不消失：抛 TimeoutError，报错里有「助威菜单消失」，按的都是 A。"""
-    sw = make_lair_session([cheer(fake_images)], data=battle_memory())
-    make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    sw = make_lair_session([cheer(fake_images)])
+    make_war(sw, prepare_run)
     with pytest.raises(TimeoutError, match="助威菜单消失"):
         battle(sw)
     assert set(controller.pressed) == {"A"}
 
 
-# ---------------------------------------------------------------- _create_war、_read_team、_read_opponent
+# ---------------------------------------------------------------- _create_war、读队伍后的比对
 
 
-def test_create_war_builds_own_teammates_and_opponent_from_memory_records(
+def test_create_war_builds_own_teammates_and_opponent_from_readers(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
-    monkeypatch: pytest.MonkeyPatch,
+    fake_readers: FakeReaders,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """_create_war（不是第 4 场）：自己是队伍第一只（流氓熊猫、满血，PP 是内存里读到的 10），队友是后三只，
-    对手按内存记录的种类认出来是斧牙龙；game.team 是四只的名字和血量比例；记录读的是队伍和对手的地址。
+    """_create_war（不是第 4 场）：自己是队伍第一只（流氓熊猫、满血，PP 是 readers.read_team 给的 10），队友是后三只，
+    对手是 readers.read_opponent 给的斧牙龙；game.team 是四只的名字和血量比例；队伍、对手各读一次，
+    日志里有「队伍: …，自己的 PP: …」。
     """
+    caplog.set_level(logging.DEBUG)
     sw = make_lair_session()
-    war = make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    war = make_war(sw, prepare_run)
     assert war.own.name_id == "pangoro"
     assert war.own.hp == 1.0
     assert war.own.pp == [10, 10, 10, 10]
@@ -405,84 +364,56 @@ def test_create_war_builds_own_teammates_and_opponent_from_memory_records(
     assert war.opponent.name_id == OPPONENT
     assert war.max_move_rate == sw.data.max_move_rate(OPPONENT)
     assert sw.game.team == [(name, 1.0) for name in TEAM]
-    pk8: Any = sw.pk8
-    assert pk8.reads == [list(ADDRESSES.party), [ADDRESSES.opponent]]
+    assert fake_readers.calls == ["read_team", "read_opponent"]
+    assert f"队伍: {[(name, 1.0) for name in TEAM]}，自己的 PP: [10, 10, 10, 10]" in logged(caplog)
 
 
-def test_create_war_uses_current_boss_as_opponent_in_fourth_battle(
+def test_create_war_uses_opponent_given_by_readers_in_fourth_battle(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
-    monkeypatch: pytest.MonkeyPatch,
+    fake_readers: FakeReaders,
 ) -> None:
-    """第 4 场（已经抓了 3 只）：对手直接用这一局的首领 tapu-lele，不看内存记录里的种类。"""
+    """第 4 场（已经抓了 3 只）：readers.read_opponent 给 tapu-lele（这一局的首领），对手就是它。"""
+    fake_readers.opponent = "tapu-lele"
     sw = make_lair_session()
-    war = make_war(sw, prepare_run, monkeypatch, make_pk8, make_record, boss=True)
-    assert war.opponent.name_id == sw.game.boss == "tapu-lele"
-
-
-def test_create_war_logs_team_items_abilities_and_opponent(
-    make_lair_session: SessionFactory,
-    prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """建 War 时日志里有：队伍道具（带了的写道具名，没带的写「无」）、队伍特性（名字和编号）、对手的记录
-    （种类、特性、性格、性别、个体值、等级、血量、招式、道具）。
-    """
-    caplog.set_level(logging.DEBUG)
-    sw = make_lair_session()
-    items = [(0, ""), (123, "讲究围巾"), (0, ""), (0, "")]
-    make_war(sw, prepare_run, monkeypatch, make_pk8, make_record, items=items)
-    messages = [record.getMessage() for record in caplog.records]
-    assert "队伍道具: 无，讲究围巾，无，无" in messages
-    assert "队伍特性: 特性（1），特性（1），特性（1），特性（1）" in messages
-    assert (
-        "对手 fraxure（种类 10005）：特性 压迫感（编号 1），性格 3，性别 0，个体值 [31, 31, 31, 31, 31, 31]，"
-        "等级 50，记录里的血量 100/100，招式 [1, 2, 3, 4]，道具 无"
-    ) in messages
+    war = make_war(sw, prepare_run, boss=True)
+    assert war.opponent.name_id == "tapu-lele"
 
 
 def test_read_team_keeps_quiet_and_clears_expectation_when_team_matches_expected(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    fake_readers: FakeReaders,
 ) -> None:
     """读到的整个队伍和按 seed 预期的队伍一样：没有警告，game.team 是读到的，预期清掉（None），
-    队伍只读了一次内存（没有为了比对多读）。
+    队伍只读了一次（没有为了比对多读）。
     """
     caplog.set_level(logging.DEBUG)
     sw = make_lair_session()
-    make_war(sw, prepare_run, monkeypatch, make_pk8, make_record, expected_team=list(TEAM))
+    make_war(sw, prepare_run, expected_team=list(TEAM))
     assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
     assert sw.game.team == [(name, 1.0) for name in TEAM]
     assert sw.game.expected_team is None
-    pk8: Any = sw.pk8
-    assert pk8.reads.count(list(ADDRESSES.party)) == 1
+    assert fake_readers.calls.count("read_team") == 1
 
 
 def test_read_team_warns_with_whole_expected_and_actual_team_and_keeps_actual_when_different(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    fake_readers: FakeReaders,
 ) -> None:
     """预期队伍和读到的不一样（自己那只和第三只队友都不同，队友被研究员换走也能对出来）：
     记一条警告，里面有预期的整个队伍和实际读到的整个队伍的名字列表；game.team 以实际读到的为准；
-    预期清掉；队伍只读了一次内存。
+    预期清掉；队伍只读了一次。
     """
     caplog.set_level(logging.DEBUG)
     sw = make_lair_session()
     expected = ["oranguru", TEAM[1], "snorlax", TEAM[3]]
-    make_war(sw, prepare_run, monkeypatch, make_pk8, make_record, expected_team=expected)
+    make_war(sw, prepare_run, expected_team=expected)
     warnings = [
         record.getMessage() for record in caplog.records if record.levelno == logging.WARNING
     ]
@@ -491,22 +422,19 @@ def test_read_team_warns_with_whole_expected_and_actual_team_and_keeps_actual_wh
     assert str(TEAM) in warnings[0]
     assert sw.game.team == [(name, 1.0) for name in TEAM]
     assert sw.game.expected_team is None
-    pk8: Any = sw.pk8
-    assert pk8.reads.count(list(ADDRESSES.party)) == 1
+    assert fake_readers.calls.count("read_team") == 1
 
 
 def test_read_team_does_not_warn_when_there_is_no_expected_team(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """没有预期队伍（None，比如路线上没记着研究员，或者没遇到研究员）：不比对，没有警告。"""
     caplog.set_level(logging.DEBUG)
     sw = make_lair_session()
-    make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    make_war(sw, prepare_run)
     assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
 
 
@@ -570,57 +498,30 @@ def test_messages_logs_with_given_label_and_skips_empty_first_read(
     assert logged(caplog) == ["路上的文字: 遇到了背包客"]
 
 
-# ---------------------------------------------------------------- _log_turn、_loss
+# ---------------------------------------------------------------- 回合数据、_loss
 
 
-def test_log_turn_reads_battle_data_through_memory_and_logs_each_pokemon(
+def test_choose_move_logs_battle_data_of_all_five_pokemon_once_per_turn(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
+    fake_images: ImageFactory,
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
+    fake_readers: FakeReaders,
 ) -> None:
-    """_log_turn：对手和队伍四只的战斗数据都是用 sw.memory.peek 读的（地址是 PK8 记录的地址往前 battle_data，
-    长度 0x2C8），每只一行日志：种类、血量、能力值、能力变化、招式和剩余 PP。
-    """
-    caplog.set_level(logging.DEBUG)
-    sw = make_lair_session(data=battle_memory())
-    war = make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
-    move = sw.data.pokemon_object(OPPONENT).moves[0]
-    data = bytearray(BATTLE_DATA_SIZE)
-    data[0:6] = (
-        (321).to_bytes(2, "little") + (200).to_bytes(2, "little") + (150).to_bytes(2, "little")
-    )
-    for index, stat in enumerate([11, 22, 33, 44, 55]):
-        data[0x232 + 2 * index : 0x234 + 2 * index] = stat.to_bytes(2, "little")
-    data[0x244:0x24B] = bytes([6, 7, 5, 6, 6, 6, 6])
-    data[0x258:0x25A] = move.id_num.to_bytes(2, "little")
-    data[0x25C], data[0x25D] = 9, 15
-    data[0x258 + 28 : 0x25A + 28] = (9999).to_bytes(2, "little")
-    data[0x25C + 28], data[0x25D + 28] = 3, 5
-    opponent_address = ADDRESSES.opponent - ADDRESSES.battle_data
-    memory: Any = sw.memory
-    memory.data[opponent_address] = bytes(data)
-    module._log_turn(sw, war)
-    assert memory.reads == [
-        ("peek", address - ADDRESSES.battle_data, BATTLE_DATA_SIZE)
-        for address in (ADDRESSES.opponent, *ADDRESSES.party)
-    ]
-    messages = logged(caplog)
-    assert (
-        f"回合数据 对手 {OPPONENT}（种类 321）：血量 150/200，能力 [11, 22, 33, 44, 55]，"
-        f"变化 [0, 1, -1, 0, 0, 0, 0]，招式 {move.name()} 9/15、9999 3/5"
-    ) in messages
-    assert sum(message.startswith("回合数据 ") for message in messages) == 5
-    assert any(message.startswith(f"回合数据 队友3 {TEAM[3]}（种类 0）") for message in messages)
+    """_choose_move 招式列表出来之后：调一次 readers.log_battle_data，名字依次是对手、自己、队友 1 到 3。"""
+    sw = make_lair_session([move_list(fake_images, 1)])
+    war = make_war(sw, prepare_run)
+    fake_readers.calls.clear()
+    monkeypatch.setattr(war, "best_move", fake_best_move([(1, 2.0, False)], []))
+    monkeypatch.setattr(module, "_use_move", lambda sw: True)
+    module._choose_move(sw, war)
+    assert fake_readers.battle_data_names == [[OPPONENT, *TEAM]]
+    assert fake_readers.calls == ["log_battle_data"]
 
 
 def test_loss_with_lives_left_is_logged_as_overtime(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -629,7 +530,7 @@ def test_loss_with_lives_left_is_logged_as_overtime(
     """
     caplog.set_level(logging.DEBUG)
     sw = make_lair_session()
-    war = make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    war = make_war(sw, prepare_run)
     war.faints = 2
     module._loss(sw, war)
     assert sw.game.faints == [2]
@@ -639,15 +540,13 @@ def test_loss_with_lives_left_is_logged_as_overtime(
 def test_loss_with_no_lives_left_is_logged_as_wipe_out(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """_loss：命扣到 0（前面倒下 1 次，这场倒下 3 次）就是团灭：日志里写「团灭」，这场的 3 次记进 game.faints。"""
     caplog.set_level(logging.DEBUG)
     sw = make_lair_session()
-    war = make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    war = make_war(sw, prepare_run)
     sw.game.faints = [1]
     war.faints = 3
     module._loss(sw, war)
@@ -675,8 +574,6 @@ def fake_best_move(
 def test_choose_move_switches_to_another_move_when_first_one_is_blocked(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     fake_images: ImageFactory,
     monkeypatch: pytest.MonkeyPatch,
     controller: Any,
@@ -699,9 +596,8 @@ def test_choose_move_switches_to_another_move_when_first_one_is_blocked(
             used(fake_images),
             used(fake_images),
         ],
-        data=battle_memory(),
     )
-    war = make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    war = make_war(sw, prepare_run)
     calls: list[tuple[bool, set[int]]] = []
     monkeypatch.setattr(war, "best_move", fake_best_move([(1, 2.0, False), (2, 1.5, False)], calls))
     module._choose_move(sw, war)
@@ -715,16 +611,14 @@ def test_choose_move_switches_to_another_move_when_first_one_is_blocked(
 def test_choose_move_raises_runtime_error_when_all_four_moves_are_blocked(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     fake_images: ImageFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """四个招式一个一个试，都被封住：抛 RuntimeError，报错里有「四个招式都用不了」；
     选了四次，blocked 依次是空、{0}、{0,1}、{0,1,2}。
     """
-    sw = make_lair_session([move_list(fake_images, 0)], data=battle_memory())
-    war = make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    sw = make_lair_session([move_list(fake_images, 0)])
+    war = make_war(sw, prepare_run)
     calls: list[tuple[bool, set[int]]] = []
     monkeypatch.setattr(
         war,
@@ -741,16 +635,14 @@ def test_choose_move_raises_runtime_error_when_all_four_moves_are_blocked(
 def test_choose_move_dynamaxes_when_best_move_says_so(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     fake_images: ImageFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """画面上有极巨化按钮，best_move 说要极巨化：调 _dynamax，自己进入极巨化（持续 3 回合），
     best_move 收到的 can_dynamax 是 True，用的是极巨招式。
     """
-    sw = make_lair_session([move_list(fake_images, 2, dynamax=True)], data=battle_memory())
-    war = make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    sw = make_lair_session([move_list(fake_images, 2, dynamax=True)])
+    war = make_war(sw, prepare_run)
     calls: list[tuple[bool, set[int]]] = []
     monkeypatch.setattr(war, "best_move", fake_best_move([(2, 3.0, True)], calls))
     after = cast(ImageChecker, fake_images.image(move_list(fake_images, 2)))
@@ -767,15 +659,13 @@ def test_choose_move_dynamaxes_when_best_move_says_so(
 def test_choose_move_raises_timeout_error_when_move_list_never_appears(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     fake_images: ImageFactory,
     monkeypatch: pytest.MonkeyPatch,
     controller: Any,
 ) -> None:
     """按 A 之后招式列表一直不出现（看不到光标）：抛 TimeoutError，报错里有「招式列表」，按的都是 A。"""
-    sw = make_lair_session([fight(fake_images)], data=battle_memory())
-    war = make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    sw = make_lair_session([fight(fake_images)])
+    war = make_war(sw, prepare_run)
     with pytest.raises(TimeoutError, match="招式列表"):
         module._choose_move(sw, war)
     assert set(controller.pressed) == {"A"}
@@ -784,8 +674,6 @@ def test_choose_move_raises_timeout_error_when_move_list_never_appears(
 def test_choose_move_raises_timeout_error_when_blocked_text_never_goes_away(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
-    make_pk8: Callable[..., Any],
-    make_record: Callable[..., PokemonRecord],
     fake_images: ImageFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -796,9 +684,8 @@ def test_choose_move_raises_timeout_error_when_blocked_text_never_goes_away(
             move_list(fake_images, 1),
             move_list(fake_images, None, hint=False, blocked=True),
         ],
-        data=battle_memory(),
     )
-    war = make_war(sw, prepare_run, monkeypatch, make_pk8, make_record)
+    war = make_war(sw, prepare_run)
     monkeypatch.setattr(war, "best_move", fake_best_move([(1, 1.0, False)], []))
     with pytest.raises(TimeoutError, match="回到招式列表"):
         module._choose_move(sw, war)

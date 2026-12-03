@@ -4,10 +4,11 @@
 准备的画面判断用假截图：白色中间面板有字加上菜单，就是开场白的菜单；白色中间面板没有字，就是对话框消失。
 测整个步骤的用例把 _prepare_run 换成不做事的函数（skip_prepare_run），准备的用例单独测。
 
-读内存都走 sw.memory：假 Memory 按地址给 Lair note（四个 species）和这一局的 seed，记下读过的地址。
+游戏里的数据都走 readers（任务 10）：用 monkeypatch 换掉 readers 模块上的 read_ore、read_balls、read_lair_notes、
+read_seed、read_legends、read_rentals，给极矿石和球、Lair note（四个 species）、这一局的 seed、存档里的神兽和三只租借。
 菜单、选宝可梦界面这些没有截图（logs/keep 里没有），用假截图（conftest 的 fake_images）；
 读地图类型用真机截图（tests/images 里的地图类型和路线上的界面）。
-选初始宝可梦界面的三只候选用假的内存记录（conftest 的 starters）。
+选初始宝可梦界面的三只候选用换掉 read_rentals 的 starters（conftest）。
 基准 seed 的图：2x2，布局 4，首发流氓熊猫，路线 斧牙龙 → 龟足巨铠 → 狃拉，首领按 seed 算是 moltres。
 期望值是改动前的代码跑出来的。
 """
@@ -22,16 +23,17 @@ from typing import Any, cast
 
 import pytest
 
-from control_switch.clients import PokemonRecord
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.game_state import GameState
 from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.map import Maps, MapType
+from control_switch.games.swsh.lair.readers import Legends
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.session import Frame
 from control_switch.types import Rect
 
 module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.steps.join")
+readers: ModuleType = importlib.import_module("control_switch.games.swsh.lair.readers")
 join = module.join
 
 IMAGES = Path(__file__).resolve().parents[4] / "images"
@@ -39,13 +41,12 @@ MAP_2X2 = (IMAGES / "地图类型-2x2.jpg").read_bytes()
 FORK = (IMAGES / "路线上的界面-要走哪条路.jpg").read_bytes()
 
 RECTS = GameConfig.rects
-ADDRESSES = GameConfig.addresses
 SEED = 3076008315599927110
 SWORD = "0100ABF008968000"
 SHIELD = "01008DB008C2C000"
-NOT_SWSH = "0100000000000000"
 SessionFactory = Callable[..., LairSession]
 PrepareRun = Callable[..., Any]
+SetCounts = Callable[..., None]
 Starters = Callable[..., Lair]
 ImageFactory = Any
 
@@ -55,15 +56,36 @@ OPTION_RECT: Rect = ((0.7, 0.5), (0.8, 0.55))
 ROUTE = [[0, 0], [1, 1], [2, 2], [3, 1], [4, 0]]
 
 
-def notes_memory(notes: list[int] = NOTES, seed: int | None = SEED) -> dict[int, bytes]:
-    """假 Memory：四个 Lair note 开头 2 字节的 species，和这一局的 seed（8 字节小端）。"""
-    data = {
-        address: number.to_bytes(2, "little")
-        for address, number in zip(ADDRESSES.lair_notes, notes, strict=True)
-    }
-    if seed is not None:
-        data[ADDRESSES.seed] = seed.to_bytes(8, "little")
-    return data
+class FakeNotes:
+    """代替 readers.read_lair_notes、readers.read_seed：给四个 Lair note 的 species 和这一局的 seed，记下被调用的函数名。"""
+
+    def __init__(self) -> None:
+        self.notes = list(NOTES)
+        self.seed = SEED
+        self.calls: list[str] = []
+
+    def read_lair_notes(self, sw: object) -> list[int]:
+        self.calls.append("read_lair_notes")
+        return list(self.notes)
+
+    def read_seed(self, sw: object) -> int:
+        self.calls.append("read_seed")
+        return self.seed
+
+
+@pytest.fixture(autouse=True)
+def fake_notes(monkeypatch: pytest.MonkeyPatch) -> FakeNotes:
+    """readers.read_lair_notes 给 NOTES，readers.read_seed 给基准 seed；用例要别的值就改返回的对象上的 notes、seed。"""
+    fake = FakeNotes()
+    monkeypatch.setattr(readers, "read_lair_notes", fake.read_lair_notes)
+    monkeypatch.setattr(readers, "read_seed", fake.read_seed)
+    return fake
+
+
+@pytest.fixture(autouse=True)
+def default_counts(set_counts: SetCounts) -> None:
+    """极矿石 37 个、究极球 25 个；用例要别的数量就再调一次 set_counts。"""
+    set_counts()
 
 
 def menu_options(*names: str) -> list[tuple[str, Rect]]:
@@ -121,17 +143,22 @@ class FakeReader:
 
 
 def legends_from_config(sw: LairSession, monkeypatch: pytest.MonkeyPatch) -> None:
-    """caught_legends 换成返回和配置里写的一样的结果（存档数据块的表这里不用管）。"""
-    caught = tuple(sw.config.lair_caught)
-    unlocked = sw.config.lair_ultra_beasts_unlocked
-    monkeypatch.setattr(sw, "caught_legends", lambda: (caught, unlocked))
+    """readers.read_legends 换成返回和配置里写的一样的结果（剑的存档，没有别的差别）。"""
+    legends = Legends(
+        other_version=GameConfig.lair_version_exclusives[SWORD],
+        caught=tuple(sw.config.lair_caught),
+        ultra_beasts_unlocked=sw.config.lair_ultra_beasts_unlocked,
+    )
+    monkeypatch.setattr(readers, "read_legends", lambda sw: legends)
 
 
-class NoRecords:
-    """读内存记录就报错的假 Pk8Reader：用来确认没有去读。"""
+def no_rentals(monkeypatch: pytest.MonkeyPatch) -> None:
+    """readers.read_rentals 换成一调用就报错的函数：用来确认没有去读。"""
 
-    def read(self, addresses: list[int]) -> list[PokemonRecord]:
-        raise AssertionError(f"不该去读内存记录：{addresses}")
+    def fail(sw: object) -> list[str]:
+        raise AssertionError("不该去读选宝可梦界面上的三只")
+
+    monkeypatch.setattr(readers, "read_rentals", fail)
 
 
 def long_map_timeout(sw: LairSession, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -139,23 +166,7 @@ def long_map_timeout(sw: LairSession, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sw.config.wait, "timeout", 10.0)
 
 
-ITEM_POUCH = ADDRESSES.items + ADDRESSES.item_pouch_offset
-BALL_POUCH = ADDRESSES.items + ADDRESSES.ball_pouch_offset
 SCIENTIST_OPTIONS = menu_options("现在就出发", "我想听讲解", "还是先算了")
-ULTRA_BALL = GameConfig.ball_items["究极球"]
-
-
-def pouches(ore: int = 37, ball: int = 25) -> dict[int, bytes]:
-    """假 Memory 里的道具口袋：极矿石 ore 个，究极球 ball 个。"""
-
-    def pouch(slots: int, item: int, count: int) -> bytes:
-        values = [item | count << 15] + [0] * (slots - 1)
-        return b"".join(value.to_bytes(4, "little") for value in values)
-
-    return {
-        ITEM_POUCH: pouch(ADDRESSES.item_pouch_slots, GameConfig.dynite_ore_item, ore),
-        BALL_POUCH: pouch(ADDRESSES.ball_pouch_slots, ULTRA_BALL, ball),
-    }
 
 
 @pytest.fixture
@@ -256,9 +267,7 @@ def test_join_presses_a_until_menu_then_b_until_dialog_gone_before_start_run(
     每按一次看一张图：按 A 看到普通对话，再按 A 看到菜单；按 B 菜单还在，再按 B 对话框消失。
     到 start_run 时按过的键是 ["A", "A", "B", "B"]，start_run 之后 join 没有再按键。
     """
-    sw = make_lair_session(
-        [screens["dialog"], screens["menu"], screens["menu"], screens["gone"]], data=pouches()
-    )
+    sw = make_lair_session([screens["dialog"], screens["menu"], screens["menu"], screens["gone"]])
     at_start_run = prepare_run(sw, monkeypatch, controller)
     assert at_start_run.pressed == ["A", "A", "B", "B"]
     assert controller.pressed == ["A", "A", "B", "B"]
@@ -270,9 +279,11 @@ def test_join_records_ore_count_into_game_state_and_saves_it_before_start_run(
     controller: Any,
     screens: dict[str, bytes],
     root_logger: logging.Logger,
+    set_counts: SetCounts,
 ) -> None:
-    """正常走完准备：start_run 调用时 game.dynite_ore 已经是内存里读到的极矿石数量（37），状态已经写进 game_state_file。"""
-    sw = make_lair_session([screens["menu"], screens["gone"]], data=pouches(ore=37))
+    """正常走完准备：start_run 调用时 game.dynite_ore 已经是 readers.read_ore 给的极矿石数量（37），状态已经写进 game_state_file。"""
+    set_counts(ore=37)
+    sw = make_lair_session([screens["menu"], screens["gone"]])
     at_start_run = prepare_run(sw, monkeypatch, controller)
     assert at_start_run.ore == 37
     assert sw.game.dynite_ore == 37
@@ -286,9 +297,11 @@ def test_join_logs_ore_and_ball_counts_before_start_run(
     controller: Any,
     screens: dict[str, bytes],
     root_logger: logging.Logger,
+    set_counts: SetCounts,
 ) -> None:
     """正常走完准备：start_run 调用时日志里已经有「极矿石还有 37 个」和「抓宝可梦用的究极球还有 25 个」。"""
-    sw = make_lair_session([screens["menu"], screens["gone"]], data=pouches(ore=37, ball=25))
+    set_counts(ore=37, balls={"究极球": 25})
+    sw = make_lair_session([screens["menu"], screens["gone"]])
     at_start_run = prepare_run(sw, monkeypatch, controller)
     assert "极矿石还有 37 个" in at_start_run.log
     assert "抓宝可梦用的究极球还有 25 个" in at_start_run.log
@@ -300,11 +313,15 @@ def test_join_warns_when_ball_has_no_item_number(
     controller: Any,
     screens: dict[str, bytes],
     root_logger: logging.Logger,
+    set_counts: SetCounts,
 ) -> None:
-    """配置里的球名不在 ball_items 里：日志里有「不知道…的道具编号」的警告，准备照常做完、调到 start_run。"""
+    """配置里的球名不在 ball_items 里（readers.read_balls 的结果里没有这种球）：日志里有「不知道…的道具编号」的警告，
+    准备照常做完、调到 start_run。
+    """
     monkeypatch.setattr(GameConfig, "base_ball", "没有这种球")
     monkeypatch.setattr(GameConfig, "legendary_ball", "没有这种球")
-    sw = make_lair_session([screens["menu"], screens["gone"]], data=pouches())
+    set_counts(balls={})
+    sw = make_lair_session([screens["menu"], screens["gone"]])
     at_start_run = prepare_run(sw, monkeypatch, controller)
     assert "不知道没有这种球的道具编号" in at_start_run.log
 
@@ -317,7 +334,7 @@ def test_join_raises_timeout_error_when_scientist_menu_never_appears(
     root_logger: logging.Logger,
 ) -> None:
     """开场白的菜单一直不出现：抛 TimeoutError，报错里有「开场白的菜单」，按的都是 A，没有调到 start_run。"""
-    sw = make_lair_session([screens["dialog"]], data=pouches())
+    sw = make_lair_session([screens["dialog"]])
     calls = stop_at_start_run(sw, monkeypatch, controller)
     with pytest.raises(TimeoutError, match="开场白的菜单"):
         join(sw)
@@ -334,7 +351,7 @@ def test_join_raises_timeout_error_when_dialog_never_disappears(
     root_logger: logging.Logger,
 ) -> None:
     """对话框一直不消失：抛 TimeoutError，报错里有「对话框消失」，按一次 A 菜单就出现了，之后按的都是 B，没有调到 start_run。"""
-    sw = make_lair_session([screens["menu"]], data=pouches())
+    sw = make_lair_session([screens["menu"]])
     calls = stop_at_start_run(sw, monkeypatch, controller)
     with pytest.raises(TimeoutError, match="对话框消失"):
         join(sw)
@@ -352,7 +369,7 @@ def test_join_clears_frames_of_previous_run_before_start_run(
     root_logger: logging.Logger,
 ) -> None:
     """准备开始时清空 sw.frames：start_run 调用时，上一局留下的截图不在里面，里面只有这一次截的图。"""
-    sw = make_lair_session([screens["menu"], screens["gone"]], data=pouches())
+    sw = make_lair_session([screens["menu"], screens["gone"]])
     sw.frames.append(Frame(0.0, "上一局", "旧截图", b"old"))
     at_start_run = prepare_run(sw, monkeypatch, controller)
     assert at_start_run.frame_steps
@@ -367,7 +384,7 @@ def test_join_creates_new_log_file_in_start_directory_before_start_run(
     root_logger: logging.Logger,
 ) -> None:
     """准备开始时换一个新的日志文件：log_dir/start/ 下有一个 .log 文件，start_run 调用时已经有了。"""
-    sw = make_lair_session([screens["menu"], screens["gone"]], data=pouches())
+    sw = make_lair_session([screens["menu"], screens["gone"]])
     at_start_run = prepare_run(sw, monkeypatch, controller)
     assert at_start_run.log
     assert len(list((sw.config.log_dir / "start").glob("*.log"))) == 1
@@ -381,7 +398,7 @@ def test_join_does_not_clean_log_dir(
     root_logger: logging.Logger,
 ) -> None:
     """日志目录只在脚本开始时（initialize）清一次：每一局的准备不删 results、maps 里的截图。"""
-    sw = make_lair_session([screens["menu"], screens["gone"]], data=pouches())
+    sw = make_lair_session([screens["menu"], screens["gone"]])
     kept = sw.config.log_dir / "results" / "a.jpg"
     kept.parent.mkdir(parents=True)
     kept.write_bytes(b"a")
@@ -399,10 +416,11 @@ def test_join_selects_boss_starter_and_route_and_returns_path(
     fake_images: ImageFactory,
     monkeypatch: pytest.MonkeyPatch,
     controller: Any,
+    fake_notes: FakeNotes,
 ) -> None:
     """配置里的首领是 tapu-lele（在传说菜单的第 2 项）：按过的键是 A（按出传说菜单）、A、A（保存时到黑屏）、
     DDOWN（大厅里移到单人挑战）、A（大厅里确认）、A（确认首发），返回 "path"；记下的有：这一局的 seed、首发（第 1 位）、路线、地图类型 2x2、
-    路线图存了一张。读内存读的是四个 Lair note 和 seed（都是 sw.memory）。
+    路线图存了一张。Lair note 和 seed 各调 readers 的函数读了一次。
     """
     monkeypatch.setattr(module, "MapTypeReader", FakeReader)
     sw = make_lair_session(
@@ -418,7 +436,6 @@ def test_join_selects_boss_starter_and_route_and_returns_path(
             plain(fake_images),
             fork_text(fake_images),
         ],
-        data=notes_memory(),
     )
     starters(sw)
     legends_from_config(sw, monkeypatch)
@@ -433,11 +450,8 @@ def test_join_selects_boss_starter_and_route_and_returns_path(
     assert sw.game.maps["type"] == "2x2"
     assert sw.game.maps["route"] == ROUTE
     assert (sw.config.log_dir / "maps" / "2x2-4.jpg").exists()
-    memory: Any = sw.memory
-    assert [read for read in memory.reads if read[1] in ADDRESSES.lair_notes] == [
-        ("peek", address, 2) for address in ADDRESSES.lair_notes
-    ]
-    assert ("peek", ADDRESSES.seed, 8) in memory.reads
+    assert fake_notes.calls.count("read_lair_notes") == 1
+    assert fake_notes.calls.count("read_seed") == 1
 
 
 @pytest.mark.usefixtures("skip_prepare_run")
@@ -471,7 +485,6 @@ def test_join_with_unspecified_boss_uses_boss_computed_from_seed(
             plain(fake_images),
             fork_text(fake_images),
         ],
-        data=notes_memory(),
     )
     starters(sw)
     legends_from_config(sw, monkeypatch)
@@ -491,6 +504,7 @@ def test_join_without_lair_notes_skips_legend_menu_and_uses_boss_computed_from_s
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     controller: Any,
+    fake_notes: FakeNotes,
 ) -> None:
     """四个 Lair note 都是 0（没有记下神兽的位置）：研究员不问找哪只，没有传说菜单。
     配置里的首领是 tapu-lele 也改成不指定，日志里有警告；一直按 A 到保存时黑屏，进大厅选单人挑战，
@@ -512,8 +526,8 @@ def test_join_without_lair_notes_skips_legend_menu_and_uses_boss_computed_from_s
             plain(fake_images),
             fork_text(fake_images),
         ],
-        data=notes_memory([0, 0, 0, 0]),
     )
+    fake_notes.notes = [0, 0, 0, 0]
     starters(sw)
     legends_from_config(sw, monkeypatch)
     long_map_timeout(sw, monkeypatch)
@@ -544,6 +558,7 @@ def test_join_records_whether_this_run_is_unspecified_and_saves_it(
     boss: str | None,
     notes: list[int],
     unspecified: bool,
+    fake_notes: FakeNotes,
 ) -> None:
     """sw.game.unspecified 在 join 之后：配置 boss 是 None 时是 True；Lair note 是空的（配置 boss 是 tapu-lele
     也改成不指定）时是 True；指定了首领并且在菜单里时是 False（进来时先设成 True，确认这一局会把它改回去）。
@@ -566,8 +581,8 @@ def test_join_records_whether_this_run_is_unspecified_and_saves_it(
             plain(fake_images),
             fork_text(fake_images),
         ],
-        data=notes_memory(notes),
     )
+    fake_notes.notes = notes
     starters(sw)
     legends_from_config(sw, monkeypatch)
     long_map_timeout(sw, monkeypatch)
@@ -596,7 +611,6 @@ def test_select_target_picks_first_menu_item_and_warns_when_configured_boss_is_n
             lobby_menu(fake_images),
             lobby_menu(fake_images, selected=1),
         ],
-        data=notes_memory(),
     )
     assert module._select_target(sw) == "tapu-koko"
     messages = logged(caplog)
@@ -615,7 +629,7 @@ def test_join_raises_timeout_error_when_legend_menu_never_appears(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """一直按 A 也出现不了传说菜单：抛 TimeoutError，报错里有「传说菜单」，按的都是 A。"""
-    sw = make_lair_session([plain(fake_images)], data=notes_memory())
+    sw = make_lair_session([plain(fake_images)])
     starters(sw)
     legends_from_config(sw, monkeypatch)
     with pytest.raises(TimeoutError, match="传说菜单"):
@@ -631,7 +645,7 @@ def test_join_raises_timeout_error_when_screen_never_turns_black_while_saving(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """选好传说之后一直按 A，画面一直不变黑：抛 TimeoutError，报错里有「保存时画面变黑」。"""
-    sw = make_lair_session([legend_menu(fake_images), plain(fake_images)], data=notes_memory())
+    sw = make_lair_session([legend_menu(fake_images), plain(fake_images)])
     starters(sw)
     legends_from_config(sw, monkeypatch)
     with pytest.raises(TimeoutError, match="保存时画面变黑"):
@@ -646,9 +660,7 @@ def test_join_raises_timeout_error_when_lobby_never_appears(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """保存之后大厅菜单一直不出现：抛 TimeoutError，报错里有「极巨大冒险的大厅」。"""
-    sw = make_lair_session(
-        [legend_menu(fake_images), plain(fake_images), black(fake_images)], data=notes_memory()
-    )
+    sw = make_lair_session([legend_menu(fake_images), plain(fake_images), black(fake_images)])
     starters(sw)
     legends_from_config(sw, monkeypatch)
     with pytest.raises(TimeoutError, match="极巨大冒险的大厅"):
@@ -658,41 +670,26 @@ def test_join_raises_timeout_error_when_lobby_never_appears(
 # ---------------------------------------------------------------- _read_legends
 
 
-@pytest.mark.parametrize("title_id", [SWORD, SHIELD], ids=["sword", "shield"])
-def test_read_legends_sets_other_version_from_title_id(
-    make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch, title_id: str
-) -> None:
-    """_read_legends 跑完：config.lair_other_version 是 Title ID 对应的另一个版本的 8 只。"""
-    sw = make_lair_session(title_id=title_id)
-    monkeypatch.setattr(sw.config, "lair_other_version", ())
-    monkeypatch.setattr(sw, "caught_legends", lambda: (("xerneas",), False))
-    module._read_legends(sw)
-    assert sw.config.lair_other_version == GameConfig.lair_version_exclusives[title_id]
+def legends_of(
+    other_version: tuple[str, ...] = GameConfig.lair_version_exclusives[SHIELD],
+    caught: tuple[str, ...] = ("xerneas",),
+    unlocked: bool = False,
+) -> Legends:
+    return Legends(other_version=other_version, caught=caught, ultra_beasts_unlocked=unlocked)
 
 
-def test_read_legends_sets_other_version_even_when_caught_legends_raises(
+def test_read_legends_sets_other_version_from_readers(
     make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """caught_legends 抛 RuntimeError（走警告分支提前返回）：不抛错，config.lair_other_version 也已经按 Title ID 设好。"""
-    sw = make_lair_session(title_id=SHIELD)
+    """readers.read_legends 给的 other_version（盾的存档，遇不到剑限定的 8 只）：_read_legends 跑完，
+    config.lair_other_version 就是它。
+    """
+    sw = make_lair_session()
     monkeypatch.setattr(sw.config, "lair_other_version", ())
-
-    def fail() -> tuple[tuple[str, ...], bool]:
-        raise RuntimeError("x")
-
-    monkeypatch.setattr(sw, "caught_legends", fail)
+    other_version = GameConfig.lair_version_exclusives[SWORD]
+    monkeypatch.setattr(readers, "read_legends", lambda sw: legends_of(other_version=other_version))
     module._read_legends(sw)
-    assert sw.config.lair_other_version == GameConfig.lair_version_exclusives[SHIELD]
-
-
-def test_read_legends_raises_when_title_id_is_not_sword_or_shield(
-    make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Title ID 不是剑或盾：_read_legends 抛 RuntimeError（不像读不出抓过的神兽那样吞掉），报错里有这个 Title ID。"""
-    sw = make_lair_session(title_id=NOT_SWSH)
-    monkeypatch.setattr(sw, "caught_legends", lambda: (("xerneas",), False))
-    with pytest.raises(RuntimeError, match=NOT_SWSH):
-        module._read_legends(sw)
+    assert sw.config.lair_other_version == other_version
 
 
 def test_read_legends_writes_caught_legends_into_config(
@@ -700,12 +697,13 @@ def test_read_legends_writes_caught_legends_into_config(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """caught_legends 读出抓到的神兽和究极异兽解锁了：写进 sw.config（lair_caught、
+    """readers.read_legends 读出抓到的神兽和究极异兽解锁了：写进 sw.config（lair_caught、
     lair_ultra_beasts_unlocked），和配置里写的不一样时日志里有说明。
     """
     caplog.set_level(logging.DEBUG)
     sw = make_lair_session()
-    monkeypatch.setattr(sw, "caught_legends", lambda: (("xerneas", "mewtwo"), True))
+    legends = legends_of(caught=("xerneas", "mewtwo"), unlocked=True)
+    monkeypatch.setattr(readers, "read_legends", lambda sw: legends)
     module._read_legends(sw)
     assert sw.config.lair_caught == ("xerneas", "mewtwo")
     assert sw.config.lair_ultra_beasts_unlocked is True
@@ -725,52 +723,74 @@ def test_read_legends_logs_nothing_special_when_save_matches_config(
     caplog.set_level(logging.DEBUG)
     sw = make_lair_session()
     caught = tuple(sw.config.lair_caught)
-    unlocked = sw.config.lair_ultra_beasts_unlocked
-    monkeypatch.setattr(sw, "caught_legends", lambda: (caught, unlocked))
+    legends = legends_of(caught=caught, unlocked=sw.config.lair_ultra_beasts_unlocked)
+    monkeypatch.setattr(readers, "read_legends", lambda sw: legends)
     module._read_legends(sw)
     assert not any("不一样" in message for message in logged(caplog))
     assert sw.config.lair_caught == caught
 
 
-def test_read_legends_falls_back_to_config_when_caught_legends_raises(
+def test_read_legends_falls_back_to_config_when_caught_legends_unreadable(
     make_lair_session: SessionFactory,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """caught_legends 抛 RuntimeError（读不出来）：不抛错，配置不变（还是配置里手写的），日志里有警告。"""
+    """抓过的神兽读不出来（Legends 的 caught、ultra_beasts_unlocked 是 None，error 是报错内容）：不抛错，
+    config.lair_other_version 仍设成 Legends 里的，抓过的神兽和究极异兽解锁了没有用配置里手写的（不变），
+    日志里有警告「没读出抓过哪些神兽，用配置里写的 …：读不出来」。
+    """
     caplog.set_level(logging.DEBUG)
+    sw = make_lair_session()
+    monkeypatch.setattr(sw.config, "lair_other_version", ())
+    before = (sw.config.lair_caught, sw.config.lair_ultra_beasts_unlocked)
+    other_version = GameConfig.lair_version_exclusives[SHIELD]
+    legends = Legends(
+        other_version=other_version, caught=None, ultra_beasts_unlocked=None, error="读不出来"
+    )
+    monkeypatch.setattr(readers, "read_legends", lambda sw: legends)
+    module._read_legends(sw)
+    assert sw.config.lair_other_version == other_version
+    assert (sw.config.lair_caught, sw.config.lair_ultra_beasts_unlocked) == before
+    assert f"没读出抓过哪些神兽，用配置里写的 {before[0]}：读不出来" in logged(caplog)
+
+
+def test_read_legends_does_not_swallow_runtime_error_from_readers(
+    make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """readers.read_legends 抛 RuntimeError（比如 Title ID 不是剑或盾）：_read_legends 照样抛出，
+    不当成「读不出来」走配置，配置不变。
+    """
     sw = make_lair_session()
     before = (sw.config.lair_caught, sw.config.lair_ultra_beasts_unlocked)
 
-    def fail() -> tuple[tuple[str, ...], bool]:
-        raise RuntimeError("读不出来")
+    def fail(sw: object) -> Legends:
+        raise RuntimeError("不是剑或盾，Title ID 是 '0100000000000000'")
 
-    monkeypatch.setattr(sw, "caught_legends", fail)
-    module._read_legends(sw)
+    monkeypatch.setattr(readers, "read_legends", fail)
+    with pytest.raises(RuntimeError, match="不是剑或盾"):
+        module._read_legends(sw)
     assert (sw.config.lair_caught, sw.config.lair_ultra_beasts_unlocked) == before
-    assert any("没读出抓过哪些神兽，用配置里写的" in message for message in logged(caplog))
 
 
 # ---------------------------------------------------------------- _select_boss
 
 
 def test_select_boss_returns_none_and_last_index_when_target_is_none(
-    make_lair_session: SessionFactory,
+    make_lair_session: SessionFactory, fake_notes: FakeNotes
 ) -> None:
     """target 是 None（选「不指定」）：返回 (None, 菜单里 boss 的个数)，「不指定」是菜单最后一项；
-    不是 boss 的 note（species 是 0）不进菜单。读的是四个 Lair note，每个 2 字节。
+    不是 boss 的 note（species 是 0）不进菜单。Lair note 是调 readers.read_lair_notes 读的，只读一次。
     """
-    sw = make_lair_session(data=notes_memory())
+    sw = make_lair_session()
     assert module._select_boss(sw, None) == (None, 3)
-    memory: Any = sw.memory
-    assert memory.reads == [("peek", address, 2) for address in ADDRESSES.lair_notes]
+    assert fake_notes.calls == ["read_lair_notes"]
 
 
 def test_select_boss_returns_target_and_its_index_when_in_menu(
     make_lair_session: SessionFactory,
 ) -> None:
     """target 在菜单里：返回 (target, 它在菜单里的下标)，tapu-lele 是第 2 项，下标 1。"""
-    sw = make_lair_session(data=notes_memory())
+    sw = make_lair_session()
     assert module._select_boss(sw, "tapu-lele") == ("tapu-lele", 1)
 
 
@@ -778,46 +798,26 @@ def test_select_boss_returns_first_menu_item_when_target_is_not_in_menu(
     make_lair_session: SessionFactory,
 ) -> None:
     """target 不在菜单里（那只已经带走了）：选菜单第一项，返回 (tapu-koko, 0)。"""
-    sw = make_lair_session(data=notes_memory())
+    sw = make_lair_session()
     assert module._select_boss(sw, "mewtwo") == ("tapu-koko", 0)
 
 
 def test_select_boss_returns_none_and_none_when_menu_is_empty(
-    make_lair_session: SessionFactory,
+    make_lair_session: SessionFactory, fake_notes: FakeNotes
 ) -> None:
     """四个 Lair note 里没有 boss（没有传说菜单）：target 是 tapu-lele 也返回 (None, None)，不抛错。"""
-    sw = make_lair_session(data=notes_memory([0, 0, 0, 0]))
+    fake_notes.notes = [0, 0, 0, 0]
+    sw = make_lair_session()
     assert module._select_boss(sw, "tapu-lele") == (None, None)
 
 
 def test_select_boss_with_none_target_and_empty_menu_returns_none_and_none(
-    make_lair_session: SessionFactory,
+    make_lair_session: SessionFactory, fake_notes: FakeNotes
 ) -> None:
     """target 是 None、菜单是空的：返回 (None, None)。"""
-    sw = make_lair_session(data=notes_memory([0, 0, 0, 0]))
+    fake_notes.notes = [0, 0, 0, 0]
+    sw = make_lair_session()
     assert module._select_boss(sw, None) == (None, None)
-
-
-# ---------------------------------------------------------------- _read_seed
-
-
-def test_read_seed_reads_eight_bytes_little_endian_through_memory(
-    make_lair_session: SessionFactory,
-) -> None:
-    """_read_seed：读 seed 地址的 8 个字节，按小端转成整数。"""
-    sw = make_lair_session(data=notes_memory())
-    assert module._read_seed(sw) == SEED
-    memory: Any = sw.memory
-    assert memory.reads == [("peek", ADDRESSES.seed, 8)]
-
-
-def test_read_seed_raises_runtime_error_when_length_is_wrong(
-    make_lair_session: SessionFactory,
-) -> None:
-    """读到的不是 8 个字节：抛 RuntimeError，报错里有「路线 seed 读取长度错误」和读到的长度。"""
-    sw = make_lair_session(data={ADDRESSES.seed: b"\x01\x02\x03"})
-    with pytest.raises(RuntimeError, match="路线 seed 读取长度错误：3"):
-        module._read_seed(sw)
 
 
 # ---------------------------------------------------------------- _select_starter
@@ -827,7 +827,7 @@ def test_select_starter_raises_timeout_error_when_screen_never_appears(
     make_lair_session: SessionFactory, fake_images: ImageFactory
 ) -> None:
     """选宝可梦的界面（左上角「按顺序选择」）一直不出现：抛 TimeoutError，报错里有「选宝可梦的界面」。"""
-    sw = make_lair_session([plain(fake_images)], data=notes_memory())
+    sw = make_lair_session([plain(fake_images)])
     with pytest.raises(TimeoutError, match="选宝可梦的界面"):
         module._select_starter(sw, "tapu-lele")
 
@@ -841,15 +841,13 @@ def test_select_starter_reuses_locked_choice_when_boss_and_seed_match(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """这张图锁定了（lock_path）、boss 和 seed 都对得上：返回 True，沿用上一局的首发和路线，
-    不再从内存读候选（假 pk8 里没有记录，读了就会报错）；按 A 确认首发；日志里有「锁定了这张图」。
+    不再读选宝可梦界面上的三只（readers.read_rentals 换成一调用就报错的函数）；按 A 确认首发；日志里有「锁定了这张图」。
     """
     caplog.set_level(logging.DEBUG)
-    sw = make_lair_session(
-        [starter_screen(fake_images), cursor(fake_images, 0)], data=notes_memory()
-    )
+    sw = make_lair_session([starter_screen(fake_images), cursor(fake_images, 0)])
     prepare_run(sw)
     sw.game.lock_path = True
-    monkeypatch.setattr(sw, "pk8", NoRecords())
+    no_rentals(monkeypatch)
     maps_before = sw.game.maps
     assert module._select_starter(sw, "tapu-lele") is True
     assert controller.pressed == ["A"]
@@ -863,12 +861,10 @@ def test_select_starter_assigns_new_starter_when_not_locked(
     fake_images: ImageFactory,
     controller: Any,
 ) -> None:
-    """没有锁定：返回 False，从内存读三只候选，按 seed 选首发和路线（首发第 1 位流氓熊猫，路线
+    """没有锁定：返回 False，调 readers.read_rentals 读三只候选，按 seed 选首发和路线（首发第 1 位流氓熊猫，路线
     (1,1) → (2,2) → (3,1)），路线分记成改动前的代码算出来的 20.356，按 A 确认首发。
     """
-    sw = make_lair_session(
-        [starter_screen(fake_images), cursor(fake_images, 0)], data=notes_memory()
-    )
+    sw = make_lair_session([starter_screen(fake_images), cursor(fake_images, 0)])
     lair = starters(sw)
     assert module._select_starter(sw, "tapu-lele") is False
     assert controller.pressed == ["A"]

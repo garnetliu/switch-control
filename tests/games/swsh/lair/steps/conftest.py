@@ -1,5 +1,8 @@
 """极巨大冒险各个步骤的测试共用的 fixture。
 
+步骤要游戏里的数据都调 lair/readers.py 的函数，测试里用 monkeypatch 换掉 readers 模块上的函数给数据
+（步骤里用 readers.read_xxx(sw) 的写法调，换模块上的属性才有用）。
+
 等待都不真的等：time.sleep 换成不等待的函数（步骤模块里的 time 就是标准库的 time 模块，
 替换 time.sleep 和替换步骤模块上的 time.sleep 是同一件事）。
 """
@@ -7,11 +10,11 @@
 import importlib
 import json
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
+from types import ModuleType
 
 import pytest
 
-from control_switch.clients import PokemonRecord
 from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.session import LairSession
 
@@ -69,22 +72,23 @@ def no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(time, "monotonic", monotonic)
 
 
-class FakePk8Reader:
-    """假的 Pk8Reader：按地址返回事先给定的 PokemonRecord，记下读过的地址。"""
-
-    def __init__(self, records: Mapping[int, PokemonRecord]) -> None:
-        self.records = dict(records)
-        self.reads: list[list[int]] = []
-
-    def read(self, addresses: Sequence[int]) -> list[PokemonRecord]:
-        self.reads.append(list(addresses))
-        return [self.records[address] for address in addresses]
+def readers_module() -> ModuleType:
+    """lair/readers.py 这个模块（用到的时候才导入，实现没做时只有用到它的用例失败）。"""
+    return importlib.import_module("control_switch.games.swsh.lair.readers")
 
 
 @pytest.fixture
-def make_pk8() -> Callable[[Mapping[int, PokemonRecord]], FakePk8Reader]:
-    """返回一个函数：传入 {地址: 记录}，返回假的 Pk8Reader。"""
-    return FakePk8Reader
+def set_counts(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """返回一个函数：把 readers.read_ore、readers.read_balls 换成返回给定数量的函数。
+    ore 不给是 37；balls 是 {球名: 数量}，不给是 {"究极球": 25}。
+    """
+
+    def install(ore: int = 37, balls: Mapping[str, int] | None = None) -> None:
+        counts = {"究极球": 25} if balls is None else dict(balls)
+        monkeypatch.setattr(readers_module(), "read_ore", lambda sw: ore)
+        monkeypatch.setattr(readers_module(), "read_balls", lambda sw: dict(counts))
+
+    return install
 
 
 def pin_events(sw: LairSession) -> None:
@@ -93,65 +97,41 @@ def pin_events(sw: LairSession) -> None:
     (sw.config.data_dir / "lair_event_LUT.json").write_text(json.dumps(table), encoding="utf-8")
 
 
-def starter_data(
-    sw: LairSession, seed: int, make_record: Callable[..., PokemonRecord]
-) -> tuple[Lair, FakePk8Reader, Callable[[int, int], str]]:
-    """选初始宝可梦界面三只候选的假内存记录。
-
-    返回 (这个 seed 的 Lair, 假的 Pk8Reader, 代替 GameData.name_id 的函数)。
-    内存记录里的 species 用不会和真的重复的编号（10001 起），代替的 name_id 认到它们时返回对应的候选。
-    """
+def install_rentals(monkeypatch: pytest.MonkeyPatch, sw: LairSession, seed: int) -> Lair:
+    """readers.read_rentals 换成返回这个 seed 的前三只租借（选初始宝可梦界面上的三只），返回这个 seed 的 Lair。"""
     lair = Lair(sw.data, seed)
-    fake_species = {10001 + index: name for index, name in enumerate(lair.candidates()[:3])}
-    records = {
-        address: make_record(species=10001 + index, form=0)
-        for index, address in enumerate(sw.config.addresses.starter_candidates)
-    }
-    real_name_id = sw.data.name_id
-
-    def name_id(species: int, form: int) -> str:
-        return fake_species.get(species) or real_name_id(species, form)
-
-    return lair, FakePk8Reader(records), name_id
+    rentals = lair.candidates()[:3]
+    monkeypatch.setattr(readers_module(), "read_rentals", lambda sw: list(rentals))
+    return lair
 
 
 @pytest.fixture
-def starters(
-    monkeypatch: pytest.MonkeyPatch, make_record: Callable[..., PokemonRecord]
-) -> Callable[..., Lair]:
-    """返回一个函数：把 LairSession 的路上事件表、选初始宝可梦界面的内存记录（pk8）、name_id 都换成假的，
+def starters(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Lair]:
+    """返回一个函数：把 LairSession 的路上事件表、readers.read_rentals 都换成假的，
     返回这个 seed 的 Lair。join 里选首发时读这些。
     """
 
     def install(sw: LairSession, seed: int = SEED) -> Lair:
         pin_events(sw)
-        lair, pk8, name_id = starter_data(sw, seed, make_record)
-        monkeypatch.setattr(sw, "pk8", pk8)
-        monkeypatch.setattr(sw.data, "name_id", name_id)
-        return lair
+        return install_rentals(monkeypatch, sw, seed)
 
     return install
 
 
 @pytest.fixture
-def prepare_run(
-    monkeypatch: pytest.MonkeyPatch, make_record: Callable[..., PokemonRecord]
-) -> Callable[..., Lair]:
+def prepare_run(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Lair]:
     """返回一个函数：把 LairSession 的状态设成「选完初始宝可梦和路线」之后的样子，返回这一局的 Lair。
 
-    和 join 里选首发时做的一样：读到 seed，从假的内存记录读三只候选，按 seed 算租借、遭遇、
+    和 join 里选首发时做的一样：读到 seed，从 readers.read_rentals（换成假的）读三只候选，按 seed 算租借、遭遇、
     地图类型，用 upstream 选首发和路线，写进 sw.game（也存进临时目录里的 game_state_file）。
     """
 
     def prepare(sw: LairSession, seed: int = SEED) -> Lair:
         join = importlib.import_module("control_switch.games.swsh.lair.steps.join")
         pin_events(sw)
-        lair, pk8, name_id = starter_data(sw, seed, make_record)
-        monkeypatch.setattr(sw, "pk8", pk8)
+        lair = install_rentals(monkeypatch, sw, seed)
         sw.game.check_keep(str(sw.game.boss), seed)
-        with monkeypatch.context() as patch:
-            patch.setattr(sw.data, "name_id", name_id)
-            join._assign_new_starter(sw)
+        join._assign_new_starter(sw)
         return lair
 
     return prepare
