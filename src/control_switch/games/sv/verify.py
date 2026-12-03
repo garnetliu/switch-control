@@ -62,7 +62,7 @@ def is_prompt(image: ImageChecker, config: SvConfig) -> bool:
 
 
 def is_overworld(image: ImageChecker, config: SvConfig) -> bool:
-    """野外：右下角有小地图。小地图圆心有人位置的黄色圆点，外圈上青、绿、黄、红四种颜色都有。
+    """野外：右下角有小地图。小地图圆心有人位置的黄色圆点，外圈上青、绿、黄、红四种颜色至少有三种。
 
     小地图跟着镜头转，圆点一直在圆心；外圈的色段跟着镜头转，所以只看每种颜色在圈上占多少，不看在哪。
     只看一种颜色不行：盒子画面那里是青色，野餐画面是绿色，沙漠地形孵化动画时整片地面都是土黄色。
@@ -102,12 +102,14 @@ def is_overworld(image: ImageChecker, config: SvConfig) -> bool:
         ys = np.clip((cy + radius * height * np.sin(angles)).astype(int), 0, height - 1)
         points.append(bgr[ys, xs])
     hsv = cv2.cvtColor(np.concatenate(points)[np.newaxis], cv2.COLOR_BGR2HSV)
-    # 每种颜色在圈上至少占 10%
-    for ranges in colors:
-        hit = np.any([cv2.inRange(hsv, low, high) > 0 for low, high in ranges], axis=0)
-        if float(np.mean(hit)) < 0.1:
-            return False
-    return True
+    # 至少三种颜色在圈上各占 10% 以上：小地图上宝可梦的图标会挡住外圈的一段，
+    # 挡住的那种颜色会不够（实测绿色被咕咕、斯魔茶的图标挡到只剩 6.5%）
+    enough = sum(
+        float(np.mean(np.any([cv2.inRange(hsv, low, high) > 0 for low, high in ranges], axis=0)))
+        >= 0.1
+        for ranges in colors
+    )
+    return enough >= 3
 
 
 @cache
