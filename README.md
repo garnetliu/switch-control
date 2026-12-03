@@ -130,7 +130,7 @@ make start script=swsh/lair switch=living
 | 变量 | 不写时 | 作用 |
 |---|---|---|
 | `DISCORD_WEBHOOK_URL` | 不发通知 | Discord 频道的 Webhook，发每局战报、超时和出错的通知 |
-| `PKHEX_API_URL` | `http://127.0.0.1:8787/api/v1/execute` | PKHeX 服务的地址，服务在别的机器或端口上才要改 |
+| `PKHEX_API_URL` | `http://127.0.0.1:8787` | PKHeX 服务的地址，服务在别的机器或端口上才要改 |
 
 极巨大冒险的 keep path 开关在 `src/control_switch/games/swsh/lair/game_config.py` 的 `keep_path`。
 
