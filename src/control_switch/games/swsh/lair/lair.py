@@ -5,7 +5,7 @@ from collections.abc import Iterator, Sequence
 from .game_data import GameData
 from .xoroshiro import Xoroshiro
 
-# 地图类型：遭遇前面那次 draw(2) 的值，见 docs/实测-地图类型由seed决定.md
+# 地图类型：遭遇前面那次 draw(2) 的值，见 docs/实测-大冒险seed.md
 MAP_TYPES = {0: "2x3", 1: "2x2", 2: "3x2"}
 
 
@@ -98,7 +98,7 @@ class Lair:
         self, schedule: Sequence[str], boss: str, swaps: Sequence[bool]
     ) -> list[int | tuple[int, str] | None]:
         """队友一路上的选择。seed 定死，但抽几次随机数要看自己每一只抓到后换没换
-        （见 docs/实测-打分算法对比.md「研究员给自己的那只、自己换没换会改变抽数」）。
+        （见 docs/实测-大冒险seed.md「研究员给自己的那只、自己换没换会改变抽数」）。
 
         schedule 是路上按先后会遇到的事：catch（抓到一只）、scientist（研究员）、backpacker（背包客）；
         boss 是首领的 name_id；swaps 是每一只抓到后自己换没换，和 schedule 里的 catch 一一对应。
