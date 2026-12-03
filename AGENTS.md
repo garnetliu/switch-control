@@ -15,8 +15,8 @@
 - commit message 中不要提及 Codex 或 AI
 - commit 的规则按照 `https://www.conventionalcommits.org/zh-hans/v1.0.0/` 的要求生成
 
-
 ## 代码要求
+
 - 代码架构清晰
 - 单一职责
 - 高内聚低耦合
