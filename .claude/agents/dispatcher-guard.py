@@ -5,12 +5,17 @@
 结束回合时（Stop，子代理里实际是 SubagentStop）：报告已经交了、名下还有子代理在跑，拦住，让它先停掉。
 
 谁被派出去、谁交回了结果，从 dispatcher 自己的会话记录里数；谁还在跑，看结束钩子带的 background_tasks。
+失败了的子代理（比如额度用完）不会再交回结果，按已了结算。
+报告交了以后主会话又发消息叫回 dispatcher 接着做，从那条消息起算还没交报告。
 """
 
 import json
+import re
 import sys
 
 HANDBACK = "[Subagent hand-back]"
+# 子代理结束的通知：<task-id>…</task-id> … <status>…</status>，completed 以外的状态都不会再交回结果
+NOTIFICATION = re.compile(r"<task-id>(.*?)</task-id>.*?<status>(.*?)</status>", re.DOTALL)
 
 
 def read_children(path):
@@ -42,6 +47,15 @@ def read_children(path):
                 ):
                     delivered = True
             origin = entry.get("origin")
+            kind = origin.get("kind") if isinstance(origin, dict) else None
+            if kind == "coordinator":
+                # 主会话发来的消息：交过报告也被叫回来接着做了
+                delivered = False
+            if kind == "task-notification":
+                text = str((entry.get("message") or {}).get("content", ""))
+                for agent_id, status in NOTIFICATION.findall(text):
+                    if status != "completed" and agent_id in children:
+                        children[agent_id]["returned"] = children[agent_id]["started"]
             if (
                 isinstance(origin, dict)
                 and origin.get("kind") == "peer"
