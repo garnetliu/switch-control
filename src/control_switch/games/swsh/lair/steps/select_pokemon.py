@@ -19,14 +19,19 @@ from control_switch.verify.text import levenshtein
 
 
 def select_pokemon(sw: LairSession) -> str:
-    """查闪光，带走或留下，再决定下一局，返回 "join"。"""
+    """查闪光，带走或留下，再决定下一局。
+
+    这一局选的是「不指定」就只打这一局，返回 "done"（不在 STEPS 里，入口的循环结束）；否则返回 "join"。
+    """
     if sw.game.num_caught == 0:
         _no_catch(sw)
-        return "join"
     else:
         shinies, values = _check_shiny(sw)
         _decide_next_run(sw, shinies, values)
-        return "join"
+    if sw.game.unspecified:
+        logging.info("选的是不指定，只打这一局，停止")
+        return "done"
+    return "join"
 
 
 def _no_catch(sw: LairSession) -> None:

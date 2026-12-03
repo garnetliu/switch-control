@@ -8,6 +8,7 @@
 """
 
 import importlib
+import logging
 import os
 import re
 import time
@@ -21,6 +22,7 @@ import pytest
 from control_switch.config import WaitConfig
 from control_switch.device import Controller
 from control_switch.games.swsh.lair.game_config import GameConfig
+from control_switch.games.swsh.lair.game_state import GameState
 from control_switch.games.swsh.lair.session import LairSession
 
 module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.steps.select_pokemon")
@@ -338,6 +340,160 @@ def test_select_pokemon_several_shinies_notifies_everyone_and_exits(
         ("LEFT", 0, -Controller.STICK_MAX, WaitConfig.stick_tick),
         ("LEFT", 0, -Controller.STICK_MAX, WaitConfig.stick_tick),
     ]
+
+
+# ---------------------------------------------------------------- 选的是不指定：只打这一局
+
+STOP_MESSAGE = "选的是不指定，只打这一局，停止"
+
+
+def test_select_pokemon_without_catch_returns_done_when_run_is_unspecified(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """选的是不指定、一只都没抓到：战报照常发一条（「处理：一只都没抓到」），日志里有「选的是不指定，只打这一局，停止」，
+    返回 "done"。
+    """
+    caplog.set_level(logging.INFO)
+    sw = make_lair_session(data=MEMORY)
+    finished_run(sw, prepare_run, [])
+    sw.game.unspecified = True
+    assert select_pokemon(sw) == "done"
+    assert len(notifier_of(sw).sent) == 1
+    assert "处理：一只都没抓到\n" in notifier_of(sw).sent[0][0]
+    assert STOP_MESSAGE in caplog.messages
+
+
+def test_select_pokemon_single_non_shiny_returns_done_when_run_is_unspecified(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    screens: Screens,
+    controller: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """选的是不指定、抓到 1 只不是闪光：照常不带走回到科学家面前（按过的键 A、DDOWN、A、B、B、A），战报里「不带走」，
+    日志里有「选的是不指定，只打这一局，停止」，返回 "done"。
+    """
+    caplog.set_level(logging.INFO)
+    sw = make_lair_session(
+        [
+            *screens.open_summary(),
+            screens.summary("名A"),
+            screens.summary("名A"),
+            screens.title(),
+            screens.plain(),
+            screens.confirm(),
+            screens.black(),
+        ],
+        data=MEMORY,
+    )
+    finished_run(sw, prepare_run, ["fraxure"])
+    sw.game.unspecified = True
+    assert select_pokemon(sw) == "done"
+    assert controller.pressed == ["A", "DDOWN", "A", "B", "B", "A"]
+    assert "处理：不带走\n" in notifier_of(sw).sent[0][0]
+    assert STOP_MESSAGE in caplog.messages
+
+
+def test_select_pokemon_single_shiny_returns_done_when_run_is_unspecified(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    screens: Screens,
+    controller: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """选的是不指定、抓到 1 只闪光：照常带走（按过的键 A、DDOWN、A、CAPTURE、B、CAPTURE、A），战报里「带走第 1 只闪光」，
+    日志里有「选的是不指定，只打这一局，停止」，返回 "done"。
+    """
+    caplog.set_level(logging.INFO)
+    sw = make_lair_session(
+        [
+            *screens.open_summary(),
+            screens.summary("名A", shiny=True),
+            screens.summary("名A", shiny=True),
+            screens.sprite(),
+            screens.title(),
+            screens.plain(),
+            screens.cursor(0),
+            screens.black(),
+        ],
+        data=MEMORY,
+    )
+    finished_run(sw, prepare_run, ["fraxure"])
+    sw.game.unspecified = True
+    assert select_pokemon(sw) == "done"
+    assert controller.pressed == ["A", "DDOWN", "A", "CAPTURE", "B", "CAPTURE", "A"]
+    assert "处理：带走第 1 只闪光\n" in notifier_of(sw).sent[0][0]
+    assert STOP_MESSAGE in caplog.messages
+
+
+def test_select_pokemon_returns_done_after_restart_when_run_is_unspecified_and_path_stays_locked(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    screens: Screens,
+    restarts: list[object],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """选的是不指定、抓到 1 只不是闪光、这张图已经锁定、keep_path 开着、极矿石够（继续锁定，走重启游戏的分支）：
+    restart 调了一次，返回 "done"，日志里有「选的是不指定，只打这一局，停止」，状态文件里的 unspecified 仍是 True。
+    """
+    caplog.set_level(logging.INFO)
+    sw = make_lair_session(
+        [
+            *screens.open_summary(),
+            screens.summary("名A"),
+            screens.summary("名A"),
+            screens.title(),
+        ],
+        data=MEMORY,
+        keep_path=True,
+    )
+    finished_run(sw, prepare_run, ["fraxure"])
+    sw.game.lock_path = True
+    sw.game.path_results = [True]
+    sw.game.dynite_ore = 50
+    sw.game.unspecified = True
+    assert select_pokemon(sw) == "done"
+    assert restarts == [sw]
+    assert STOP_MESSAGE in caplog.messages
+    assert GameState(sw.config).unspecified is True
+
+
+def test_select_pokemon_without_catch_returns_done_after_restart_when_run_is_unspecified_and_path_stays_locked(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    restarts: list[object],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """选的是不指定、一只都没抓到、这张图已经锁定、keep_path 开着、极矿石够（继续锁定，_no_catch 里走重启游戏的分支）：
+    restart 调了一次，返回 "done"，日志里有「选的是不指定，只打这一局，停止」，状态文件里的 unspecified 仍是 True。
+    """
+    caplog.set_level(logging.INFO)
+    sw = make_lair_session(data=MEMORY, keep_path=True)
+    finished_run(sw, prepare_run, [])
+    sw.game.lock_path = True
+    sw.game.path_results = [True]
+    sw.game.dynite_ore = 50
+    sw.game.unspecified = True
+    assert select_pokemon(sw) == "done"
+    assert restarts == [sw]
+    assert STOP_MESSAGE in caplog.messages
+    assert GameState(sw.config).unspecified is True
+
+
+def test_select_pokemon_returns_join_and_does_not_log_stop_when_run_is_specified(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """指定了首领（unspecified 是 False）、一只都没抓到：返回 "join"，日志里没有「选的是不指定，只打这一局，停止」。"""
+    caplog.set_level(logging.INFO)
+    sw = make_lair_session(data=MEMORY)
+    finished_run(sw, prepare_run, [])
+    sw.game.unspecified = False
+    assert select_pokemon(sw) == "join"
+    assert STOP_MESSAGE not in caplog.messages
 
 
 # ---------------------------------------------------------------- 整个步骤：抛错和超时

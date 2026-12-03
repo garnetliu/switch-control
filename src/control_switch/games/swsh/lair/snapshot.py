@@ -38,3 +38,4 @@ class GameStateSnapshot(TypedDict):
     boss_score: float
     balls: dict[str, int]
     started: float
+    unspecified: bool

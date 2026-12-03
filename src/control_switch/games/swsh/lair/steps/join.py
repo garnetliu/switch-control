@@ -27,6 +27,8 @@ def join(sw: LairSession) -> str:
     sw.game.start_run()
     _read_legends(sw)
     boss = _select_target(sw)
+    sw.game.unspecified = boss is None
+    sw.game.save()
     kept = _select_starter(sw, boss)
     _select_path(sw, kept)
     return "path"
