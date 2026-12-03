@@ -144,12 +144,19 @@ class CatchWorld:
 
 
 def make_target(
-    ob: Any, make_pokemon: Callable[..., dict[str, Any]], marks: str = "稀有证章", scale: int = 201
+    ob: Any,
+    make_pokemon: Callable[..., dict[str, Any]],
+    ribbons: str = "稀有证章",
+    scale: int = 201,
 ) -> Any:
     """读出一只闪光斯魔茶（加密常数 4321），当作 scan 记下的目标放进 sw.target。"""
-    ob.pkhex.overworld = [
-        make_pokemon("斯魔茶", shiny=True, ec=4321, marks=marks, scale=scale, position=TARGET_AT)
-    ]
+    ob.put_overworld(
+        [
+            make_pokemon(
+                "斯魔茶", shiny=True, ec=4321, ribbons=ribbons, scale=scale, position=TARGET_AT
+            )
+        ]
+    )
     ob.sw.blocks.locate()
     ob.sw.target = ob.sw.blocks.read_overworld()[0]
     return ob.sw.target
@@ -218,7 +225,7 @@ def test_capture_push_has_marks_and_scale_and_the_species(
     ob: Any, run: Callable[..., CatchWorld]
 ) -> None:
     """抓到之后的推送：文字里有证章的名字、体型的数值、种类，不带图。"""
-    run(target={"marks": "稀有证章", "scale": 201})
+    run(target={"ribbons": "稀有证章", "scale": 201})
     capture(ob.sw)
     assert len(ob.sent) == 1
     text = ob.sent[0].text
@@ -231,15 +238,15 @@ def test_capture_push_has_marks_and_scale_and_the_species(
 
 
 @pytest.mark.parametrize(
-    ("marks", "scale"),
+    ("ribbons", "scale"),
     [("", 0), ("", 255), ("稀有证章", 128)],
     ids=["smallest", "largest", "marked"],
 )
 def test_capture_catches_any_shiny_whatever_its_marks_and_scale(
-    ob: Any, run: Callable[..., CatchWorld], marks: str, scale: int
+    ob: Any, run: Callable[..., CatchWorld], ribbons: str, scale: int
 ) -> None:
     """有没有证章、体型多大都照抓：丢球、存档、返回 "initialize"，接着刷，不停下、不计数。"""
-    world = run(target={"marks": marks, "scale": scale})
+    world = run(target={"ribbons": ribbons, "scale": scale})
     assert capture(ob.sw) == "initialize"
     assert world.thrown == "大师球"
 
@@ -361,6 +368,6 @@ def test_capture_logs_the_scale_of_the_one_it_caught(
     ob: Any, run: Callable[..., CatchWorld], log_messages: list[str]
 ) -> None:
     """抓到时写的日志里有体型的数值。"""
-    run(target={"marks": "稀有证章", "scale": 201})
+    run(target={"ribbons": "稀有证章", "scale": 201})
     capture(ob.sw)
     assert any("体型" in line and "201" in line for line in log_messages)

@@ -6,7 +6,6 @@ from control_switch.clients import Pkhex
 from control_switch.device import Memory
 
 from .balls import BALL_NAMES
-from .scripts import CHANGE_BALL_SCRIPT
 from .types import BallChange
 
 # 队伍、盒子里一只宝可梦的数据有多长（加密的 PK9 加上能力值）
@@ -36,19 +35,18 @@ def change_ball(
         raise ValueError(f"没有叫「{ball}」的球")
     start = memory.pointer_all(list(pointer))
     raw = memory.peek_absolute(start, count * POKEMON_SIZE)
-    result = pkhex.execute(
-        CHANGE_BALL_SCRIPT,
-        {"data": raw.hex(), "size": POKEMON_SIZE, "ec": ec, "ball": ball},
-    )
-    if result is None:
+    slots = [raw[at : at + POKEMON_SIZE] for at in range(0, len(raw), POKEMON_SIZE)]
+    records = pkhex.parse("pk9", slots)
+    for index, (slot, record) in enumerate(zip(slots, records, strict=True)):
+        if record.species != 0 and record.checksum_valid and record.ec == ec:
+            break
+    else:
         return None
-    found = BallChange(result["index"], result["name"], result["ball"])
+    found = BallChange(index, record.name, record.ball)
     if not ball:
         return found
-    if not result["data"]:
-        raise RuntimeError(f"PKHeX 认不出「{ball}」这个球的名字")
-    changed = bytes.fromhex(result["data"])
-    address = start + found.index * POKEMON_SIZE
+    changed = pkhex.set_ball("pk9", slot, ball)
+    address = start + index * POKEMON_SIZE
     for offset in range(0, len(changed), _POKE_SIZE):
         memory.poke_absolute(address + offset, changed[offset : offset + _POKE_SIZE])
     if memory.peek_absolute(address, POKEMON_SIZE) != changed:

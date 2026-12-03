@@ -3,7 +3,7 @@
 游戏运行时整个存档在内存里，按块存放，每块有一个 key，内容用 key 加密。
 找块和读写的做法照 Eppin/Sysbot.NET 的 SearchSaveKey、ReadEncryptedBlock 和
 PokeViewer.NET 的 WriteEncryptedBlockUint；加解密和解析宝可梦交给 PKHeX 服务。
-key 在 keys.py，C# 脚本在 scripts.py。
+key 在 keys.py。
 """
 
 import struct
@@ -13,7 +13,6 @@ from control_switch.device import Memory
 
 from .keys import OVERWORLD, OVERWORLD_SLOT_SIZE, OVERWORLD_SLOTS
 from .pokemon_memory import POKEMON_SIZE
-from .scripts import CRYPT_SCRIPT, OVERWORLD_SCRIPT, SPECIES_ID_SCRIPT, SPECIES_NAME_SCRIPT
 from .types import Pokemon
 
 # 块表里每一项的长度；项的开头 4 字节是 key，偏移 8 的地方是数据的地址
@@ -64,7 +63,7 @@ class SaveBlocks:
         raise RuntimeError(f"存档块表里找不到 {key:#010x}，指针链可能和游戏版本对不上")
 
     def _crypt(self, key: int, data: bytes) -> bytes:
-        return bytes.fromhex(self._pkhex.execute(CRYPT_SCRIPT, {"key": key, "data": data.hex()}))
+        return self._pkhex.crypt_block(key, data)
 
     def _read_value(self, key: int, size: int) -> int:
         """读一个数值块：1 字节类型后面跟着 size 字节的小端数。"""
@@ -120,35 +119,38 @@ class SaveBlocks:
 
     def species_id(self, name: str) -> int:
         """简体中文的种类名换成存档里用的游戏内部编号（第九世代的和全国图鉴编号不一样）。没有这个名字抛 ValueError。"""
-        result = self._pkhex.execute(SPECIES_ID_SCRIPT, {"name": name})
-        if result is None:
+        species = self._pkhex.sv_species(name=name)
+        if species is None:
             raise ValueError(f"没有叫「{name}」的宝可梦")
-        return result
+        return species.internal
 
     def species_name(self, internal: int) -> str:
-        """游戏内部的种类编号换成简体中文名。"""
-        return self._pkhex.execute(SPECIES_NAME_SCRIPT, {"id": internal})
+        """游戏内部的种类编号换成简体中文名。没有这个编号抛 ValueError。"""
+        species = self._pkhex.sv_species(internal=internal)
+        if species is None:
+            raise ValueError(f"没有编号是 {internal} 的宝可梦")
+        return species.name
 
     def read_overworld(self) -> list[Pokemon]:
         """读身边已经生成的宝可梦，空的格子不算。要先存档，游戏存档时才把它们写进这个块。
 
-        PKHeX 返回的少了字段抛 RuntimeError。
+        块头里的长度对不上抛 RuntimeError。
         """
         size = OVERWORLD_SLOTS * OVERWORLD_SLOT_SIZE
         raw = self._memory.peek_absolute(self._address(OVERWORLD), _OBJECT_HEADER_SIZE + size)
-        result = self._pkhex.execute(
-            OVERWORLD_SCRIPT,
-            {
-                "key": OVERWORLD,
-                "data": raw.hex(),
-                "header": _OBJECT_HEADER_SIZE,
-                "slot": OVERWORLD_SLOT_SIZE,
-                "pk_size": POKEMON_SIZE,
-            },
-        )
-        if result["size"] != size:
+        plain = self._crypt(OVERWORLD, raw)
+        length = int.from_bytes(plain[_TYPE_SIZE:_OBJECT_HEADER_SIZE], "little")
+        if length != size:
             raise RuntimeError(
-                f"身边宝可梦的数据块长度是 {result['size']}，应该是 {size}，"
-                "指针链可能和游戏版本对不上"
+                f"身边宝可梦的数据块长度是 {length}，应该是 {size}，指针链可能和游戏版本对不上"
             )
-        return [Pokemon.parse(item) for item in result["pokemon"]]
+        slots = [
+            plain[start : start + OVERWORLD_SLOT_SIZE]
+            for start in range(_OBJECT_HEADER_SIZE, len(plain), OVERWORLD_SLOT_SIZE)
+        ]
+        records = self._pkhex.parse("pk9", [slot[:POKEMON_SIZE] for slot in slots])
+        return [
+            Pokemon.from_record(record, struct.unpack_from("<3f", slot, POKEMON_SIZE))
+            for slot, record in zip(slots, records, strict=True)
+            if record.species != 0
+        ]
