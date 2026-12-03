@@ -1,0 +1,601 @@
+[
+  {
+    "name": "pokemon/parse PK8 两只（真机盒子 1 的力壮鸡、咚咚鼠，都是闪光）",
+    "path": "/api/v1/pokemon/parse",
+    "request": {
+      "format": "pk8",
+      "records": [
+        "8DE948550000F756D9A5F13E7B2AB396FEB2428A1BB76C8B48ED5F87B95C9C78A941D53581B981A1F2E462E4EF88EAF7A06E349BA792A3703F860A3C7317CF2D199ECC29EC5C7C4FAD190B91744DB550CF87D1ED5923422436D3B6E4CA94743758AFCBCC62ED7B5313A5467A54C6D58EAA78271EB9D09E795EB2774FCE398B9624428A915F1898F5993D95EBE9FA5DD4999D826592764B432836037EB185DC9B14BBE9ED934A0A26CE16182AEB5D11F83609706AECF41FA343ABB772224B0A05D7602B29B33B6DCC9E0EA5EE99EECF4865D0491015012E5AA3AD3001F9797B0FF7A6873FBD80FF16DD829FDBF1F3D0B046FC77498670CF1877374B9E502AD59B31A1E18AC5192BCC129C21A704423F893AA0EBE2195395CE31B124307E2CFB7D084E12BAE5030099BD3FE93D34348B9DE3E9AC58D0F855FA7D011ADE1E9913CD3BCE488D46C8F26103F7B766DDB4E9969EB2C58A7CB76C8B",
+        "A5C25FE300003A6F2839DCA9886D7AC2978BE3DAE85F329599E4F01BDDF878F30FB99FC7B3D2CE975623BF2A073E572208BF958CDC8D96AC45658CC4B19F18A365B7BE4B194945BCFD46592C38C3EA514B8BB04CA65A1C8B55066AFA7DC3B62394030779E82A8F5EC440DFA982A1803D7890A221AEB878659E5ABE3E26119BDDE6A34C15932EBAF277591F44812A05D187D016079D869F87AE63B21ABF2A4B6833A5E7442A3F66AE88C73697116718A14210FBBD5D1FC6A4AC9303F1AD45CAEFCD0261599E0B65D6A7BF81004BDAF4E153967D9C17EA622769E4AECDA992F090A4D28FA13797CC0E39849D6E07F300E4B963095E33EA2981EABC5F533C059FFA2A7A643980C9F0AA167866315E08DF5AB63B79F25B4F267BAACE48F8F6BC140BBFC3B3DA5A3F65FD0729FAC9AAE978ADCBB3325276054885058B71FCE9D004860454BDAA829501A8F36DF0FDCCF219C20B8B95DA835F3295"
+      ]
+    },
+    "expected": {
+      "pokemon": [
+        {
+          "species": 256,
+          "form": 0,
+          "name": "力壮鸡",
+          "shiny": true,
+          "ec": 1430841741,
+          "level": 65,
+          "gender": 0,
+          "nature": "坦率",
+          "nature_id": 6,
+          "ability_number": 1,
+          "ability_name": "猛火",
+          "item": 0,
+          "item_name": "(无)",
+          "ball": "究极球",
+          "moves": [
+            519,
+            411,
+            297,
+            490
+          ],
+          "pp": [
+            10,
+            5,
+            15,
+            20
+          ],
+          "hp": 168,
+          "max_hp": 168,
+          "ivs": [
+            24,
+            31,
+            11,
+            31,
+            31,
+            31
+          ],
+          "evs": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "ribbons": "",
+          "affixed_ribbon": "",
+          "scale": null,
+          "checksum_valid": true
+        },
+        {
+          "species": 702,
+          "form": 0,
+          "name": "咚咚鼠",
+          "shiny": true,
+          "ec": 3814703781,
+          "level": 65,
+          "gender": 0,
+          "nature": "浮躁",
+          "nature_id": 24,
+          "ability_number": 4,
+          "ability_name": "正电",
+          "item": 0,
+          "item_name": "(无)",
+          "ball": "究极球",
+          "moves": [
+            494,
+            87,
+            605,
+            164
+          ],
+          "pp": [
+            15,
+            10,
+            10,
+            10
+          ],
+          "hp": 182,
+          "max_hp": 182,
+          "ivs": [
+            31,
+            31,
+            31,
+            12,
+            24,
+            31
+          ],
+          "evs": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "ribbons": "",
+          "affixed_ribbon": "",
+          "scale": null,
+          "checksum_valid": true
+        }
+      ]
+    },
+    "screenshots": [
+      "pk8-combusken-0-box-judge.jpg",
+      "pk8-combusken-1-summary.jpg",
+      "pk8-combusken-2-stats.jpg",
+      "pk8-combusken-3-moves.jpg",
+      "pk8-combusken-4-notes.jpg",
+      "pk8-combusken-5-marks.jpg",
+      "pk8-dedenne-0-box-judge.jpg",
+      "pk8-dedenne-1-summary.jpg",
+      "pk8-dedenne-2-stats.jpg",
+      "pk8-dedenne-3-moves.jpg",
+      "pk8-dedenne-4-notes.jpg",
+      "pk8-dedenne-5-marks.jpg"
+    ]
+  },
+  {
+    "name": "pokemon/parse PK8 空格子（真机盒子 1 的空格）",
+    "path": "/api/v1/pokemon/parse",
+    "request": {
+      "format": "pk8",
+      "records": [
+        "000000000000DF8600007EE97152B031428ECCE2C5AFDB6733FC2CEF5EFCC5CAD6EB3D99BC7AA7CBD65D7891A6278D619216B8CF5D3780307C40FB481332E7FEA3DF693D9E63291D8DEA9662689297A3491C036EAA3189AA0E55EAC3D982C6E05C943B4E5F5A2824B3FBE1BF8E7B7F00C44048C8D1BFB6383B9023FB237D34BE00DA6A70C5DF84BA14E4AA602B2B388FA0B66041361609F04BB50E26A8B6437BCBF9EF68D4AF5F74BEC361E09598F184BA11622480CCC4A7A2B755A85C1C42A23A8605ADD21119B0FD57E94E60BA1B452E17A934932D66092D11E0A17442C4730B2B2AF2432854A660CB42C062D669715B8DCD3D9387B1A01911D97E66B499F63A7D03BEEC40F079B185B5DCB0D1C9F9DC0BA7A3E77BA6EBD4ABA987E544D20705CB9EF6D3240E4800FCCB709F806F2C8FCB51F2334F866A094BF770E85DC06AE7EB2D723C681038010075E97452B531478EC9E2C0AFDB67"
+      ]
+    },
+    "expected": {
+      "pokemon": [
+        {
+          "species": 0,
+          "form": 0,
+          "ec": 0,
+          "level": 1,
+          "gender": 0,
+          "nature_id": 0,
+          "ability_number": 0,
+          "ability_name": "(无)",
+          "item": 0,
+          "item_name": "(无)",
+          "moves": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "pp": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "hp": 11,
+          "max_hp": 11,
+          "ivs": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "evs": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "ribbons": "",
+          "affixed_ribbon": "",
+          "checksum_valid": true,
+          "scale": null
+        }
+      ]
+    },
+    "unchecked": [
+      "pokemon[].name",
+      "pokemon[].shiny",
+      "pokemon[].nature",
+      "pokemon[].ball"
+    ],
+    "screenshots": [
+      "pk8-empty-slot.jpg"
+    ]
+  },
+  {
+    "name": "pokemon/parse PK8 校验和不对（力壮鸡改掉校验和的一个字节）",
+    "path": "/api/v1/pokemon/parse",
+    "request": {
+      "format": "pk8",
+      "records": [
+        "8DE9485500000856D9A5F13E7B2AB396FEB2428A1BB76C8B48ED5F87B95C9C78A941D53581B981A1F2E462E4EF88EAF7A06E349BA792A3703F860A3C7317CF2D199ECC29EC5C7C4FAD190B91744DB550CF87D1ED5923422436D3B6E4CA94743758AFCBCC62ED7B5313A5467A54C6D58EAA78271EB9D09E795EB2774FCE398B9624428A915F1898F5993D95EBE9FA5DD4999D826592764B432836037EB185DC9B14BBE9ED934A0A26CE16182AEB5D11F83609706AECF41FA343ABB772224B0A05D7602B29B33B6DCC9E0EA5EE99EECF4865D0491015012E5AA3AD3001F9797B0FF7A6873FBD80FF16DD829FDBF1F3D0B046FC77498670CF1877374B9E502AD59B31A1E18AC5192BCC129C21A704423F893AA0EBE2195395CE31B124307E2CFB7D084E12BAE5030099BD3FE93D34348B9DE3E9AC58D0F855FA7D011ADE1E9913CD3BCE488D46C8F26103F7B766DDB4E9969EB2C58A7CB76C8B"
+      ]
+    },
+    "expected": {
+      "pokemon": [
+        {
+          "species": 256,
+          "form": 0,
+          "name": "力壮鸡",
+          "shiny": true,
+          "ec": 1430841741,
+          "level": 65,
+          "gender": 0,
+          "nature": "坦率",
+          "nature_id": 6,
+          "ability_number": 1,
+          "ability_name": "猛火",
+          "item": 0,
+          "item_name": "(无)",
+          "ball": "究极球",
+          "moves": [
+            519,
+            411,
+            297,
+            490
+          ],
+          "pp": [
+            10,
+            5,
+            15,
+            20
+          ],
+          "hp": 168,
+          "max_hp": 168,
+          "ivs": [
+            24,
+            31,
+            11,
+            31,
+            31,
+            31
+          ],
+          "evs": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "ribbons": "",
+          "affixed_ribbon": "",
+          "scale": null,
+          "checksum_valid": false
+        }
+      ]
+    },
+    "screenshots": [
+      "pk8-combusken-0-box-judge.jpg",
+      "pk8-combusken-1-summary.jpg",
+      "pk8-combusken-2-stats.jpg",
+      "pk8-combusken-3-moves.jpg",
+      "pk8-combusken-4-notes.jpg",
+      "pk8-combusken-5-marks.jpg"
+    ]
+  },
+  {
+    "name": "pokemon/parse PK9 三只（真机的斯魔茶闪光带拂晓之证、铁包袱闪光带两个证章、达克莱伊不闪带经典奖章）",
+    "path": "/api/v1/pokemon/parse",
+    "request": {
+      "format": "pk9",
+      "records": [
+        "53D914D90000E07DE59419717838D5358C03434AD2EE82460C533505A0720C64BDD18891C2D6ECC765B7A5B54FC82D1A36361BFFDFDCD12B622C7A673FBE354F53C2339845F48F3FD14D3C01AFB8B9A8F5F12673F571CF8BEFC7257C9468D5D00B1B464B19F31370D4DA4A0A6A7D1114EA940DE356C628885B26B823C921DA1E07A1B33665B6BC62A3366E60E32225F95C4DA97E8404C98707ECC82776F54E7DD86B0B027D0D1ECF487E7C21CEC87EC0F56D2BB93E79DF06B6FB1A899BA574DF2F1710C05AFB04EA0AA38B4471B633DD8739F498BEAAD76637B514CF492089D00482C63E1DBE7A3574FAEEF3FD6A88642E55A9079D445FBEA0BF6B3E581E1EFC91BB735728DECE504DCE3AD8E213331E405E1C22047062A92D2A62ACA7F6B0084F93053E01FC8CC8A0EC4569D29C5D52587AAA887B9B0E19B3E561C7EB398718F72803D4D72A82E608F1C1EA0BBB9435DD03364A96EE8246",
+        "2C1E5FA80000B574592E80A000C9C8CF7C18652C9FB26397C426F857F062DD95ED237A6309EA11DFEE2710523C52234C98F110D0E7670AFADACE6B390F49FCDB5EE29B84B4C05BB3720EE2158E615DFEF67FE7BCF8D9ED9221D796349D73D203D2247E42B0A11134227A9D56105D90BCFB7B3EE0F0BED704499B5EF88072EB48DD4790EBB3E744AE5AB5DF61F1A6FC6EB67875CFB02166DD700CA879ED3386C11A9379BAB10C43DBE36AAFF1FA3FA6B371667D4E561D9F85F4BE06FA1A13251677132366DEEFA1EA790963C42CC7BF81BC6252E9306456715B9CFE1F42BF8991226BB6B1B2272E9219A91426221A6FA561883E7F29737D1F5846C6905F93A66986A19CFCDF51FB1D01DBBD83E27C709B70BF28D3CB2D442D8A235D704BD2FD8952F301D241D85980AD7995FAB0BEF1A9348DBB1EEF9B1D664BB636F9C52D9CA972A2437B5CF8D961862D1FA025F3A22DD7CBCC2CCBB36297",
+        "1A1A3FE7000028450578A6F1BEDDB941A3CD611DA2CE2DBD53705FFC03A99F60BCCE802C0999B40709FCE65C75519DE1C0A4BDE677748DEC15D0D3E5478B48F0DDDE257301BDAB60715B45E5BDE736FBE84CFD3DDC36CA7439E8F24F1549BEA878D026F90F45E961BA68954EDF4F931359D32A2D026F93E154AAAE48F7B6A861079AA956483B277F304B8699C3BF32683766769EE05DBAFB8D055CC700CEDE434F690810DFE8A1C186C90F1569003D87E986717138A8006B4B2AFBDA39354FD454E7ECA07BA1ED547396DB704AD94E92125AD78561CC44440B63CFA509A734495B883491E197251A15A6DCC8F944651C99F729CEA735729818B8C427B8531000EADB80829DAB5236427BC4B7D50E8E11A1BA255FE89CB104AB0C9BCDBF1A7BF8C5DCF0DC6D8BBDA20F7883667913D1369191D47FAA846A42B3D57580B0819204F240E9D18EEBEFBCDC7909F085E710A36DAFEC1DB7CE2CBD"
+      ]
+    },
+    "expected": {
+      "pokemon": [
+        {
+          "species": 1012,
+          "form": 1,
+          "name": "斯魔茶",
+          "shiny": true,
+          "ec": 3642022227,
+          "level": 66,
+          "gender": 2,
+          "nature": "天真",
+          "nature_id": 14,
+          "ability_number": 2,
+          "ability_name": "款待",
+          "item": 0,
+          "item_name": "(无)",
+          "ball": "究极球",
+          "moves": [
+            202,
+            247,
+            262,
+            437
+          ],
+          "pp": [
+            10,
+            15,
+            10,
+            5
+          ],
+          "hp": 140,
+          "max_hp": 140,
+          "ivs": [
+            17,
+            7,
+            2,
+            22,
+            0,
+            6
+          ],
+          "evs": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "ribbons": "拂晓之证",
+          "affixed_ribbon": "拂晓之证",
+          "scale": 42,
+          "checksum_valid": true
+        },
+        {
+          "species": 991,
+          "form": 0,
+          "name": "铁包袱",
+          "shiny": true,
+          "ec": 2824805932,
+          "level": 63,
+          "gender": 2,
+          "nature": "天真",
+          "nature_id": 14,
+          "ability_number": 1,
+          "ability_name": "夸克充能",
+          "item": 0,
+          "item_name": "(无)",
+          "ball": "究极球",
+          "moves": [
+            270,
+            573,
+            812,
+            58
+          ],
+          "pp": [
+            20,
+            20,
+            20,
+            10
+          ],
+          "hp": 159,
+          "max_hp": 159,
+          "ivs": [
+            25,
+            9,
+            23,
+            18,
+            11,
+            3
+          ],
+          "evs": [
+            1,
+            6,
+            0,
+            6,
+            0,
+            2
+          ],
+          "ribbons": "偶遇之证、美食之证",
+          "affixed_ribbon": "偶遇之证",
+          "scale": 110,
+          "checksum_valid": true
+        },
+        {
+          "species": 491,
+          "form": 0,
+          "name": "达克莱伊",
+          "shiny": false,
+          "ec": 3879672346,
+          "level": 50,
+          "gender": 2,
+          "nature": "认真",
+          "nature_id": 12,
+          "ability_number": 1,
+          "ability_name": "梦魇",
+          "item": 289,
+          "item_name": "力量护腕",
+          "ball": "贵重球",
+          "moves": [
+            399,
+            247,
+            95,
+            138
+          ],
+          "pp": [
+            15,
+            15,
+            20,
+            15
+          ],
+          "hp": 142,
+          "max_hp": 142,
+          "ivs": [
+            25,
+            31,
+            3,
+            7,
+            31,
+            31
+          ],
+          "evs": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            2
+          ],
+          "ribbons": "经典奖章",
+          "affixed_ribbon": "经典奖章",
+          "scale": 128,
+          "checksum_valid": true
+        }
+      ]
+    },
+    "screenshots": [
+      "pk9-sinistcha-0-box-judge.jpg",
+      "pk9-sinistcha-1-summary.jpg",
+      "pk9-sinistcha-2-stats-moves.jpg",
+      "pk9-sinistcha-3-notes-marks.jpg",
+      "pk9-sinistcha-4-all-ribbons.jpg",
+      "pk9-ironbundle-0-box-judge.jpg",
+      "pk9-ironbundle-1-summary.jpg",
+      "pk9-ironbundle-2-stats-moves.jpg",
+      "pk9-ironbundle-3-notes-marks.jpg",
+      "pk9-ironbundle-4-all-ribbons.jpg",
+      "pk9-ironbundle-5-all-ribbons-2.jpg",
+      "pk9-darkrai-0-box-judge.jpg",
+      "pk9-darkrai-1-summary.jpg",
+      "pk9-darkrai-2-stats-moves.jpg",
+      "pk9-darkrai-3-notes-marks.jpg",
+      "pk9-darkrai-4-all-ribbons.jpg"
+    ]
+  },
+  {
+    "name": "pokemon/parse PK9 空格子（真机盒子 3 的空格）",
+    "path": "/api/v1/pokemon/parse",
+    "request": {
+      "format": "pk9",
+      "records": [
+        "000000000000000000007EE97152B031428ECCE2C5AFDB6733FC2CEF5EFCC5CAD6EB3D99BC7AA7CBD65D7891A6278D619216B8CF5D3780307C40FB481332E7FEA3DF693D9E63291D8DEA9662689297A3491C036EAA3189AAC5D3EAC3D982C6E05C943B4E5F5A2824B3FBE1BF8E7B7F00C44048C8D1BFB6383B9023FB237D34BE00DA6A70C5DF84BA14E4A1602B2B388FA0B66041361609F04BB50E26A8B6437BCBF9EF68D4AF5F74BEC361E09598F184BA11622480CCC4A7A2B755A85C1C42A23A8605ADD21119B0FD57E94E60BA1B452E17A934932D66092D11E0A17442C4730B2B23F2432854A660CB42C062D669715B8DCD3D9387B1A01911D97E66B499F63A7D03BEEC40F079B185B5DCB0D1C9F9DC0BA7A3E77BA6EBD4ABA987E544D20705CB9EF6D3240E4800FCCB709F806F2C8FCB51F2334F866A094BF770E85DC06AE7EB2D723C68103800007EE97152B031428ECCE2C5AFDB67"
+      ]
+    },
+    "expected": {
+      "pokemon": [
+        {
+          "species": 0,
+          "form": 0,
+          "ec": 0,
+          "level": 1,
+          "gender": 0,
+          "nature_id": 0,
+          "ability_number": 0,
+          "ability_name": "(无)",
+          "item": 0,
+          "item_name": "(无)",
+          "moves": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "pp": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "hp": 0,
+          "max_hp": 0,
+          "ivs": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "evs": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "ribbons": "",
+          "affixed_ribbon": "",
+          "checksum_valid": true
+        }
+      ]
+    },
+    "unchecked": [
+      "pokemon[].name",
+      "pokemon[].shiny",
+      "pokemon[].nature",
+      "pokemon[].ball",
+      "pokemon[].scale"
+    ],
+    "screenshots": [
+      "pk9-empty-slot.jpg"
+    ]
+  },
+  {
+    "name": "pokemon/set_ball PK9 改成究极球",
+    "path": "/api/v1/pokemon/set_ball",
+    "request": {
+      "format": "pk9",
+      "data": "CDAB3412000002C352BE2C22CB7209F145189719F1CE46B523C8DE3171554583B36D637F2EC5D416810C391E9CF4461BB4A3F41B96E9A40E9C1CC62AACA0049AE783CC71F3A8F694020F240E08688B32BC67421C559A4E562930035392937444C8E002968E035121E764AA012F430EF446198C4FB76D9920FA1072A348CADB8C94C4B315AD4930E5828FC98E4A1C13B4B49F20C885A41941813B30862649206BCC81CD5F2CECC7F16208BDA6D10920E2A6FC8A45C8C3A41A6FAA99A6C55C661A308D7CF841E88B8F594F83637E32F958FD5B980436244FEFB5E64CC1FE291469C38D2C495157328E79FA59D84A5DA4AEDB23578F11856E3083172474EB3DCD08C46C8C7004FFAF9412C6BBE16E816584A004328D449697CE4A122B01E41D77DEB565881243E13971B5A4D4F5FDFC9DD6EE085A92DA9D9F89BD6AFA5F82D7385258164D2838CC446961BA9E22B9424C2556F01619A4CE46B5",
+      "ball": "究极球"
+    },
+    "expected": {
+      "data": "CDAB3412000018C352BE2C22CB7209F145189719F1CE46B523C8DE3171554583B36D637F2EC5D416810C391E9CF4461BB4A3F41B96E9A40E9C1CC62AACA0049AE783CC71F3A8F694020F240E08688B32BC67421C559A4E562930035392937444C8E002968E035121E764AA012F430EF446198C4FB76D9920FA1072A348CADB8C94C4B315B34930E5828FC98E4A1C13B4B49F20C885A41941813B30862649206BCC81CD5F2CECC7F16208BDA6D10920E2A6FC8A45C8C3A41A6FAA99A6C55C661A308D7CF841E88B8F594F83637E32F958FD5B980436244FEFB5E64CC1FE291469C38D2C495157328E79FA59D84A5DA4AEDB23578F11856E3083172474EB3DCD08C46C8C7004FFAF9412C6BBE16E816584A004328D449697CE4A122B01E41D77DEB565881243E13971B5A4D4F5FDFC9DD6EE085A92DA9D9F89BD6AFA5F82D7385258164D2838CC446961BA9E22B9424C2556F01619A4CE46B5"
+    }
+  },
+  {
+    "name": "block/crypt 一段任意字节",
+    "path": "/api/v1/block/crypt",
+    "request": {
+      "key": 3735928559,
+      "data": "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F404142434445464748494A4B4C4D4E4F505152535455565758595A5B5C5D5E5F606162636465666768696A6B6C6D6E6F707172737475767778797A7B7C7D7E7F808182838485868788898A8B8C8D8E8F909192939495969798999A9B9C9D9E9FA0A1A2A3A4A5A6A7A8A9AAABACADAEAFB0B1B2B3B4B5B6B7B8B9BABBBCBDBEBFC0C1C2C3C4C5C6C7C8C9CACBCCCDCECFD0D1D2D3D4D5D6D7D8D9DADBDCDDDEDFE0E1E2E3E4E5E6E7E8E9EAEBECEDEEEFF0F1F2F3F4F5F6F7F8F9FAFBFCFDFEFF"
+    },
+    "expected": {
+      "data": "DF47F94F8B4661AC4FA9F84527A65363C18C829924BEA3C22ED85ED85D64601A6ADC0CC46CDA5AE35E408A2BC1451214F2156668F78E4A9AEB3C0EEF6BC6B1182B445ED65B376834040C752CB4EA72C0D48E6D0B412594758E7AEAAE3357636121EF62B024EC4D892308C69D3051F8F4C1776B62FB23DA94F18FB6AC2F202A3095ED0548F012F3006B16D44EAA0DAFF761000ADD54AA94A44D074B03324F5DA62F64DED908D1BDEA59DD42180A3213F819628CC432BF2285AEA85DF9047A328EE717B8F25CA2A53FEDA3600B7A4B1A45B36EB989B150BF40B61CB9D1D3AAD36EA2E0F29E0EB36A4CD0EF904E1012839048F49E111431B6041FB2C5B003B643CD"
+    }
+  },
+  {
+    "name": "block/crypt 同一个 key 再做一次变回原样",
+    "path": "/api/v1/block/crypt",
+    "request": {
+      "key": 3735928559,
+      "data": "DF47F94F8B4661AC4FA9F84527A65363C18C829924BEA3C22ED85ED85D64601A6ADC0CC46CDA5AE35E408A2BC1451214F2156668F78E4A9AEB3C0EEF6BC6B1182B445ED65B376834040C752CB4EA72C0D48E6D0B412594758E7AEAAE3357636121EF62B024EC4D892308C69D3051F8F4C1776B62FB23DA94F18FB6AC2F202A3095ED0548F012F3006B16D44EAA0DAFF761000ADD54AA94A44D074B03324F5DA62F64DED908D1BDEA59DD42180A3213F819628CC432BF2285AEA85DF9047A328EE717B8F25CA2A53FEDA3600B7A4B1A45B36EB989B150BF40B61CB9D1D3AAD36EA2E0F29E0EB36A4CD0EF904E1012839048F49E111431B6041FB2C5B003B643CD"
+    },
+    "expected": {
+      "data": "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F404142434445464748494A4B4C4D4E4F505152535455565758595A5B5C5D5E5F606162636465666768696A6B6C6D6E6F707172737475767778797A7B7C7D7E7F808182838485868788898A8B8C8D8E8F909192939495969798999A9B9C9D9E9FA0A1A2A3A4A5A6A7A8A9AAABACADAEAFB0B1B2B3B4B5B6B7B8B9BABBBCBDBEBFC0C1C2C3C4C5C6C7C8C9CACBCCCDCECFD0D1D2D3D4D5D6D7D8D9DADBDCDDDEDFE0E1E2E3E4E5E6E7E8E9EAEBECEDEEEFF0F1F2F3F4F5F6F7F8F9FAFBFCFDFEFF"
+    }
+  },
+  {
+    "name": "sv/species 斯魔茶按名字",
+    "path": "/api/v1/sv/species",
+    "request": {
+      "name": "斯魔茶"
+    },
+    "expected": {
+      "species": {
+        "name": "斯魔茶",
+        "internal": 1024
+      }
+    },
+    "unchecked": [
+      "species.national"
+    ]
+  },
+  {
+    "name": "sv/species 斯魔茶按内部编号",
+    "path": "/api/v1/sv/species",
+    "request": {
+      "internal": 1024
+    },
+    "expected": {
+      "species": {
+        "name": "斯魔茶",
+        "internal": 1024
+      }
+    },
+    "unchecked": [
+      "species.national"
+    ]
+  },
+  {
+    "name": "sv/species 不存在的名字",
+    "path": "/api/v1/sv/species",
+    "request": {
+      "name": "不存在的宝可梦"
+    },
+    "expected": {
+      "species": null
+    }
+  }
+]

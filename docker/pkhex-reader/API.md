@@ -1,13 +1,13 @@
 # PKHeX.Core HTTP API
 
-这个服务让调用方提交 C# 脚本，脚本直接引用容器中的 `PKHeX.Core` 公共类和方法。它不是只解析 PK8 的固定命令行程序。
+容器里跑着 `PKHeX.Core`，对外有 4 个固定接口，另有一个能执行任意 C# 脚本的 `execute`，只给人临时测试用。
 
 ## 启动
 
 在仓库根目录运行：
 
 ```sh
-docker compose -f tool/pkhex-reader/compose.yaml up -d --build
+docker compose -f docker/pkhex-reader/compose.yaml up -d --build
 ```
 
 服务只监听本机 `127.0.0.1:8787`。检查状态：
@@ -16,15 +16,91 @@ docker compose -f tool/pkhex-reader/compose.yaml up -d --build
 curl http://127.0.0.1:8787/health
 ```
 
-`autostep/join.py` 从 Switch 读取租借候选时会调用此接口解析 PK8。开始自动冒险前，请确保 `switch-pkhex-api` 容器已启动；也可以用环境变量 `PKHEX_API_URL` 指定接口地址。
+容器管理：
 
-## 接口
+```sh
+docker compose -f docker/pkhex-reader/compose.yaml ps
+docker compose -f docker/pkhex-reader/compose.yaml logs -f
+docker compose -f docker/pkhex-reader/compose.yaml down
+```
 
-- `GET /health`：服务状态及 PKHeX.Core 版本。
-- `GET /api/v1/capabilities`：C# 脚本的引用、导入命名空间和输入变量。
-- `POST /api/v1/execute`：在容器内执行 C# 脚本。脚本可调用 PKHeX.Core 的公共功能。
+## 通用约定
 
-请求字段：
+- 固定接口都是 `POST`，路径前缀 `/api/v1`，请求和响应都是 JSON，字段名用下划线小写（`max_hp`）。
+- 字节用十六进制字符串，大小写都收，返回大写。
+- 名字都是简体中文。
+- 请求不对（缺字段、十六进制写错、`format` 不认识、长度不对）回 400：`{"error": "<原因的代号>", "detail": "<一句话>"}`。
+  代号有：`invalid_json`、`missing_field`、`invalid_hex`、`unknown_format`、`invalid_length`、`unknown_ball`、`invalid_query`。
+
+## `POST /api/v1/pokemon/parse`
+
+解析一批加密的宝可梦（队伍格式，`0x158` 字节）。
+
+请求：`{"format": "pk8" | "pk9", "records": ["<hex>", ...]}`
+
+响应：`{"pokemon": [...]}`，条数和顺序和 `records` 一样；`records` 是空的回空数组。每只的字段：
+
+| 字段 | 含义 |
+|---|---|
+| `species`、`form`、`name` | 种类编号、形态、名字 |
+| `shiny`、`ec`、`level`、`gender` | 是否闪光、加密常数（整数）、等级、性别 |
+| `nature`、`nature_id` | 性格名、性格编号 |
+| `ability_number`、`ability_name` | 特性栏位（1、2、4）、特性名 |
+| `item`、`item_name` | 携带道具编号、名字 |
+| `ball` | 球名 |
+| `moves`、`pp` | 四个招式编号、四个 PP |
+| `hp`、`max_hp` | 当前、最大 HP |
+| `ivs`、`evs` | 个体值、努力值，顺序 HP、攻击、防御、特攻、特防、速度 |
+| `ribbons` | 有的全部证章和奖章，和游戏里回忆页按 A 看到的一样不分开，按编号从小到大，「、」隔开；没有是 `""` |
+| `affixed_ribbon` | 戴着的那个（回忆页「戴着的奖章」）；没戴是 `""` |
+| `scale` | PK9 的体型；PK8 是 `null` |
+| `checksum_valid` | 校验和是否正确 |
+
+编号超出名字表范围的，名字给 `""`，不报错（内存正在改的时候会读到乱的编号）。空的格子（种类是 0）照样返回一条。
+
+## `POST /api/v1/pokemon/set_ball`
+
+请求：`{"format": "pk8" | "pk9", "data": "<hex>", "ball": "<球名>"}`
+
+改球、重算校验和、重新加密。响应：`{"data": "<hex>"}`，和传进来的 `data` 一样长。
+球名不在球的名字表里（或是第 0 项）回 400，`error` 是 `unknown_ball`。
+
+## `POST /api/v1/block/crypt`
+
+请求：`{"key": <无符号 32 位整数>, "data": "<hex>"}`
+
+`data` 的每个字节和 `SCXorShift32(key)` 依次产生的字节异或。加密和解密是同一个操作，同一个 key 做两次变回原样。
+响应：`{"data": "<hex>"}`；`data` 是空的回空字符串。
+
+## `POST /api/v1/sv/species`
+
+朱紫的内部编号和全国图鉴编号互相换算。请求正好写一个：`{"name": "<种类名>"}` 或 `{"internal": <内部编号>}`，都写或都没写回 400（`invalid_query`）。
+
+响应：`{"species": {"name": ..., "national": ..., "internal": ...}}`。
+名字不存在、编号换算不出种类时回 `{"species": null}`。
+
+## 核对
+
+`scripts/check_pkhex_api.py` 读 `samples.json`，逐条请求正在运行的服务，和标准答案比：
+
+```sh
+uv run python scripts/check_pkhex_api.py [服务地址]
+```
+
+标准答案：
+
+- `pokemon/parse` 用游戏里真的宝可梦：`samples/pk8-captures.json`、`samples/pk9-captures.json` 里是从 living 的盾、朱紫盒子里读出的加密数据，`samples/` 里是对应的概要页、评判页、奖章列表等截图。画面上看得到的字段按画面填，其余的用 `execute` 跑旧脚本原文得到（PK9 的体型用 `OVERWORLD_SCRIPT`）。空格子画面上什么都没有，名字、闪光、性格名、球不比，PK9 的体型也不比；这类没有独立标准答案的字段在样本里的 `unchecked` 写明。
+- `set_ball`、`block/crypt`、`sv/species` 用 `execute` 跑旧脚本原文得到。`sv/species` 的 `national` 没有独立来源，不比。
+
+改了接口或加了新接口，用 `--record` 重新生成 `samples.json`（要服务在运行）。
+
+## `POST /api/v1/execute`
+
+**只给临时测试用，`src/` 里不允许调。** 提交 C# 脚本，在容器里直接引用 `PKHeX.Core` 的公共类和方法执行。
+
+- `GET /api/v1/capabilities`：脚本的引用、导入的命名空间和输入变量。
+
+请求：
 
 ```json
 {
@@ -35,20 +111,4 @@ curl http://127.0.0.1:8787/health
 }
 ```
 
-脚本可直接使用 `PKHeX.Core` 命名空间，并可读取 `Input`、`Data`，或调用 `AsPK8()`。例如分析 PK8 合法性：
-
-```csharp
-var pk = AsPK8();
-var legality = new LegalityAnalysis(pk);
-return new { pk.Species, pk.ChecksumValid, legality.Parsed, legality.Valid };
-```
-
-响应中的对象会递归转换为 JSON。请求最大 64 MiB，脚本执行时间限制 60 秒。执行环境位于容器内，没有挂载宿主目录或 Docker socket。
-
-## 容器管理
-
-```sh
-docker compose -f tool/pkhex-reader/compose.yaml ps
-docker compose -f tool/pkhex-reader/compose.yaml logs -f
-docker compose -f tool/pkhex-reader/compose.yaml down
-```
+脚本可直接使用 `PKHeX.Core` 命名空间，读取 `Input`、`Data`，或调用 `AsPK8()`。响应里的对象递归转换为 JSON（字段名是驼峰）。请求最大 64 MiB，脚本执行时间限制 60 秒。容器没有挂载宿主目录或 Docker socket。

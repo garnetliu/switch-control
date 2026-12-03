@@ -1,0 +1,157 @@
+{
+  "来源": "living（朱紫，Title ID 01008F6008C5E000），读盒子里的宝可梦：outbreak/config.py 的 box_pointer，最后一级偏移加 (盒子号 - 1) * 30 * 0x158，再加槽号 * 0x158，每只 0x158 字节，加密的原样。没有存档、没有改过任何游戏数据。截图在本目录。朱紫的概要只有 3 页：信息、能力（能力值和招式在同一页）、回忆（戴着的奖章）；回忆页按 A 是全部证章和奖章的列表，只看没换。",
+  "captures": [
+    {
+      "id": "sinistcha",
+      "box": 3,
+      "slot": 2,
+      "record": "53D914D90000E07DE59419717838D5358C03434AD2EE82460C533505A0720C64BDD18891C2D6ECC765B7A5B54FC82D1A36361BFFDFDCD12B622C7A673FBE354F53C2339845F48F3FD14D3C01AFB8B9A8F5F12673F571CF8BEFC7257C9468D5D00B1B464B19F31370D4DA4A0A6A7D1114EA940DE356C628885B26B823C921DA1E07A1B33665B6BC62A3366E60E32225F95C4DA97E8404C98707ECC82776F54E7DD86B0B027D0D1ECF487E7C21CEC87EC0F56D2BB93E79DF06B6FB1A899BA574DF2F1710C05AFB04EA0AA38B4471B633DD8739F498BEAAD76637B514CF492089D00482C63E1DBE7A3574FAEEF3FD6A88642E55A9079D445FBEA0BF6B3E581E1EFC91BB735728DECE504DCE3AD8E213331E405E1C22047062A92D2A62ACA7F6B0084F93053E01FC8CC8A0EC4569D29C5D52587AAA887B9B0E19B3E561C7EB398718F72803D4D72A82E608F1C1EA0BBB9435DD03364A96EE8246",
+      "screenshots": [
+        "pk9-sinistcha-0-box-judge.jpg",
+        "pk9-sinistcha-1-summary.jpg",
+        "pk9-sinistcha-2-stats-moves.jpg",
+        "pk9-sinistcha-3-notes-marks.jpg",
+        "pk9-sinistcha-4-all-ribbons.jpg"
+      ],
+      "screen": {
+        "name": "斯魔茶",
+        "shiny": true,
+        "level": 66,
+        "gender": "无",
+        "nature": "天真",
+        "ability_name": "款待",
+        "item_name": "-",
+        "hp": 140,
+        "max_hp": 140,
+        "moves": [
+          "终极吸取",
+          "暗影球",
+          "临别礼物",
+          "飞叶风暴"
+        ],
+        "pp": [
+          10,
+          15,
+          10,
+          5
+        ],
+        "ribbons": "拂晓之证",
+        "affixed_ribbon": "拂晓之证",
+        "iv_grades": [
+          "相当好",
+          "一般般",
+          "一般般",
+          "相当好",
+          "也许不行",
+          "一般般"
+        ],
+        "ball": "究极球"
+      }
+    },
+    {
+      "id": "ironbundle",
+      "box": 1,
+      "slot": 15,
+      "record": "2C1E5FA80000B574592E80A000C9C8CF7C18652C9FB26397C426F857F062DD95ED237A6309EA11DFEE2710523C52234C98F110D0E7670AFADACE6B390F49FCDB5EE29B84B4C05BB3720EE2158E615DFEF67FE7BCF8D9ED9221D796349D73D203D2247E42B0A11134227A9D56105D90BCFB7B3EE0F0BED704499B5EF88072EB48DD4790EBB3E744AE5AB5DF61F1A6FC6EB67875CFB02166DD700CA879ED3386C11A9379BAB10C43DBE36AAFF1FA3FA6B371667D4E561D9F85F4BE06FA1A13251677132366DEEFA1EA790963C42CC7BF81BC6252E9306456715B9CFE1F42BF8991226BB6B1B2272E9219A91426221A6FA561883E7F29737D1F5846C6905F93A66986A19CFCDF51FB1D01DBBD83E27C709B70BF28D3CB2D442D8A235D704BD2FD8952F301D241D85980AD7995FAB0BEF1A9348DBB1EEF9B1D664BB636F9C52D9CA972A2437B5CF8D961862D1FA025F3A22DD7CBCC2CCBB36297",
+      "screenshots": [
+        "pk9-ironbundle-0-box-judge.jpg",
+        "pk9-ironbundle-1-summary.jpg",
+        "pk9-ironbundle-2-stats-moves.jpg",
+        "pk9-ironbundle-3-notes-marks.jpg",
+        "pk9-ironbundle-4-all-ribbons.jpg",
+        "pk9-ironbundle-5-all-ribbons-2.jpg"
+      ],
+      "screen": {
+        "name": "铁包袱",
+        "shiny": true,
+        "level": 63,
+        "gender": "无",
+        "nature": "天真",
+        "ability_name": "夸克充能",
+        "item_name": "-",
+        "hp": 159,
+        "max_hp": 159,
+        "moves": [
+          "帮助",
+          "冷冻干燥",
+          "快速折返",
+          "冰冻光束"
+        ],
+        "pp": [
+          20,
+          20,
+          20,
+          10
+        ],
+        "ribbons": "偶遇之证、美食之证",
+        "affixed_ribbon": "偶遇之证",
+        "iv_grades": [
+          "相当好",
+          "一般般",
+          "相当好",
+          "相当好",
+          "一般般",
+          "一般般"
+        ],
+        "ball": "究极球"
+      }
+    },
+    {
+      "id": "darkrai",
+      "box": 1,
+      "slot": 20,
+      "record": "1A1A3FE7000028450578A6F1BEDDB941A3CD611DA2CE2DBD53705FFC03A99F60BCCE802C0999B40709FCE65C75519DE1C0A4BDE677748DEC15D0D3E5478B48F0DDDE257301BDAB60715B45E5BDE736FBE84CFD3DDC36CA7439E8F24F1549BEA878D026F90F45E961BA68954EDF4F931359D32A2D026F93E154AAAE48F7B6A861079AA956483B277F304B8699C3BF32683766769EE05DBAFB8D055CC700CEDE434F690810DFE8A1C186C90F1569003D87E986717138A8006B4B2AFBDA39354FD454E7ECA07BA1ED547396DB704AD94E92125AD78561CC44440B63CFA509A734495B883491E197251A15A6DCC8F944651C99F729CEA735729818B8C427B8531000EADB80829DAB5236427BC4B7D50E8E11A1BA255FE89CB104AB0C9BCDBF1A7BF8C5DCF0DC6D8BBDA20F7883667913D1369191D47FAA846A42B3D57580B0819204F240E9D18EEBEFBCDC7909F085E710A36DAFEC1DB7CE2CBD",
+      "screenshots": [
+        "pk9-darkrai-0-box-judge.jpg",
+        "pk9-darkrai-1-summary.jpg",
+        "pk9-darkrai-2-stats-moves.jpg",
+        "pk9-darkrai-3-notes-marks.jpg",
+        "pk9-darkrai-4-all-ribbons.jpg"
+      ],
+      "screen": {
+        "name": "达克莱伊",
+        "shiny": false,
+        "level": 50,
+        "gender": "无",
+        "nature": "认真",
+        "ability_name": "梦魇",
+        "item_name": "力量护腕",
+        "hp": 142,
+        "max_hp": 142,
+        "moves": [
+          "恶之波动",
+          "暗影球",
+          "催眠术",
+          "食梦"
+        ],
+        "pp": [
+          15,
+          15,
+          20,
+          15
+        ],
+        "ribbons": "经典奖章",
+        "affixed_ribbon": "经典奖章",
+        "iv_grades": [
+          "相当好",
+          "最棒",
+          "一般般",
+          "一般般",
+          "最棒",
+          "最棒"
+        ],
+        "ball": "贵重球"
+      }
+    },
+    {
+      "id": "empty",
+      "box": 3,
+      "slot": 14,
+      "record": "000000000000000000007EE97152B031428ECCE2C5AFDB6733FC2CEF5EFCC5CAD6EB3D99BC7AA7CBD65D7891A6278D619216B8CF5D3780307C40FB481332E7FEA3DF693D9E63291D8DEA9662689297A3491C036EAA3189AAC5D3EAC3D982C6E05C943B4E5F5A2824B3FBE1BF8E7B7F00C44048C8D1BFB6383B9023FB237D34BE00DA6A70C5DF84BA14E4A1602B2B388FA0B66041361609F04BB50E26A8B6437BCBF9EF68D4AF5F74BEC361E09598F184BA11622480CCC4A7A2B755A85C1C42A23A8605ADD21119B0FD57E94E60BA1B452E17A934932D66092D11E0A17442C4730B2B23F2432854A660CB42C062D669715B8DCD3D9387B1A01911D97E66B499F63A7D03BEEC40F079B185B5DCB0D1C9F9DC0BA7A3E77BA6EBD4ABA987E544D20705CB9EF6D3240E4800FCCB709F806F2C8FCB51F2334F866A094BF770E85DC06AE7EB2D723C68103800007EE97152B031428ECCE2C5AFDB67",
+      "screenshots": [
+        "pk9-empty-slot.jpg"
+      ],
+      "screen": {}
+    }
+  ]
+}
