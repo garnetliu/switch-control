@@ -1,0 +1,109 @@
+{
+  "来源": "living（盾，Title ID 01008DB008C2C000），读盒子 1 里的宝可梦：堆内存 0x45075880 + 槽号 * 0x158，每只 0x158 字节，加密的原样。没有存档、没有改过任何游戏数据。截图在本目录。",
+  "captures": [
+    {
+      "id": "combusken",
+      "slot": 0,
+      "record": "8DE948550000F756D9A5F13E7B2AB396FEB2428A1BB76C8B48ED5F87B95C9C78A941D53581B981A1F2E462E4EF88EAF7A06E349BA792A3703F860A3C7317CF2D199ECC29EC5C7C4FAD190B91744DB550CF87D1ED5923422436D3B6E4CA94743758AFCBCC62ED7B5313A5467A54C6D58EAA78271EB9D09E795EB2774FCE398B9624428A915F1898F5993D95EBE9FA5DD4999D826592764B432836037EB185DC9B14BBE9ED934A0A26CE16182AEB5D11F83609706AECF41FA343ABB772224B0A05D7602B29B33B6DCC9E0EA5EE99EECF4865D0491015012E5AA3AD3001F9797B0FF7A6873FBD80FF16DD829FDBF1F3D0B046FC77498670CF1877374B9E502AD59B31A1E18AC5192BCC129C21A704423F893AA0EBE2195395CE31B124307E2CFB7D084E12BAE5030099BD3FE93D34348B9DE3E9AC58D0F855FA7D011ADE1E9913CD3BCE488D46C8F26103F7B766DDB4E9969EB2C58A7CB76C8B",
+      "screenshots": [
+        "pk8-combusken-0-box-judge.jpg",
+        "pk8-combusken-1-summary.jpg",
+        "pk8-combusken-2-stats.jpg",
+        "pk8-combusken-3-moves.jpg",
+        "pk8-combusken-4-notes.jpg",
+        "pk8-combusken-5-marks.jpg"
+      ],
+      "screen": {
+        "name": "力壮鸡",
+        "shiny": true,
+        "level": 65,
+        "gender": "♂",
+        "nature": "坦率",
+        "ability_name": "猛火",
+        "item_name": "-",
+        "hp": 168,
+        "max_hp": 168,
+        "moves": [
+          "火之誓约",
+          "真气弹",
+          "羽毛舞",
+          "下盘踢"
+        ],
+        "pp": [
+          10,
+          5,
+          15,
+          20
+        ],
+        "iv_grades": [
+          "相当好",
+          "最棒",
+          "一般般",
+          "最棒",
+          "最棒",
+          "最棒"
+        ],
+        "ball": "究极球",
+        "ribbons": "",
+        "affixed_ribbon": ""
+      }
+    },
+    {
+      "id": "dedenne",
+      "slot": 1,
+      "record": "A5C25FE300003A6F2839DCA9886D7AC2978BE3DAE85F329599E4F01BDDF878F30FB99FC7B3D2CE975623BF2A073E572208BF958CDC8D96AC45658CC4B19F18A365B7BE4B194945BCFD46592C38C3EA514B8BB04CA65A1C8B55066AFA7DC3B62394030779E82A8F5EC440DFA982A1803D7890A221AEB878659E5ABE3E26119BDDE6A34C15932EBAF277591F44812A05D187D016079D869F87AE63B21ABF2A4B6833A5E7442A3F66AE88C73697116718A14210FBBD5D1FC6A4AC9303F1AD45CAEFCD0261599E0B65D6A7BF81004BDAF4E153967D9C17EA622769E4AECDA992F090A4D28FA13797CC0E39849D6E07F300E4B963095E33EA2981EABC5F533C059FFA2A7A643980C9F0AA167866315E08DF5AB63B79F25B4F267BAACE48F8F6BC140BBFC3B3DA5A3F65FD0729FAC9AAE978ADCBB3325276054885058B71FCE9D004860454BDAA829501A8F36DF0FDCCF219C20B8B95DA835F3295",
+      "screenshots": [
+        "pk8-dedenne-0-box-judge.jpg",
+        "pk8-dedenne-1-summary.jpg",
+        "pk8-dedenne-2-stats.jpg",
+        "pk8-dedenne-3-moves.jpg",
+        "pk8-dedenne-4-notes.jpg",
+        "pk8-dedenne-5-marks.jpg"
+      ],
+      "screen": {
+        "name": "咚咚鼠",
+        "shiny": true,
+        "level": 65,
+        "gender": "♂",
+        "nature": "浮躁",
+        "ability_name": "正电",
+        "item_name": "-",
+        "hp": 182,
+        "max_hp": 182,
+        "moves": [
+          "找伙伴",
+          "打雷",
+          "魔法闪耀",
+          "替身"
+        ],
+        "pp": [
+          15,
+          10,
+          10,
+          10
+        ],
+        "iv_grades": [
+          "最棒",
+          "最棒",
+          "最棒",
+          "一般般",
+          "相当好",
+          "最棒"
+        ],
+        "ball": "究极球",
+        "ribbons": "",
+        "affixed_ribbon": ""
+      }
+    },
+    {
+      "id": "empty",
+      "slot": 13,
+      "record": "000000000000DF8600007EE97152B031428ECCE2C5AFDB6733FC2CEF5EFCC5CAD6EB3D99BC7AA7CBD65D7891A6278D619216B8CF5D3780307C40FB481332E7FEA3DF693D9E63291D8DEA9662689297A3491C036EAA3189AA0E55EAC3D982C6E05C943B4E5F5A2824B3FBE1BF8E7B7F00C44048C8D1BFB6383B9023FB237D34BE00DA6A70C5DF84BA14E4AA602B2B388FA0B66041361609F04BB50E26A8B6437BCBF9EF68D4AF5F74BEC361E09598F184BA11622480CCC4A7A2B755A85C1C42A23A8605ADD21119B0FD57E94E60BA1B452E17A934932D66092D11E0A17442C4730B2B2AF2432854A660CB42C062D669715B8DCD3D9387B1A01911D97E66B499F63A7D03BEEC40F079B185B5DCB0D1C9F9DC0BA7A3E77BA6EBD4ABA987E544D20705CB9EF6D3240E4800FCCB709F806F2C8FCB51F2334F866A094BF770E85DC06AE7EB2D723C681038010075E97452B531478EC9E2C0AFDB67",
+      "screenshots": [
+        "pk8-empty-slot.jpg"
+      ],
+      "screen": {}
+    }
+  ],
+  "球的说明": "球名按概要页、评判页里名字左边的球图标填（两只是同一种球）。"
+}

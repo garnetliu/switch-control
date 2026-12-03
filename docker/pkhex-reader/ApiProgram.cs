@@ -98,6 +98,10 @@ app.MapPost("/api/v1/execute", async (ExecuteRequest request, HttpContext contex
     }
 });
 
+app.MapPokemonEndpoints();
+app.MapBlockEndpoints();
+app.MapSvEndpoints();
+
 app.Run();
 
 public sealed record ExecuteRequest(string Code, string? DataHex, string? DataBase64, JsonElement? Input);
