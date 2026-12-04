@@ -3,7 +3,9 @@
 import logging
 import time
 
-from control_switch.actions.screen import capture, press_until, wait_until
+from control_switch.actions.capture import capture
+from control_switch.actions.press_until import press_until
+from control_switch.actions.wait_until import wait_until
 from control_switch.session import Session
 from control_switch.verify import ImageChecker
 

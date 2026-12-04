@@ -3,7 +3,7 @@
 import logging
 from collections.abc import Callable
 
-from control_switch.actions.screen import press_until
+from control_switch.actions.press_until import press_until
 from control_switch.session import Session
 from control_switch.types import Rect
 from control_switch.verify import ImageChecker

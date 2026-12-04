@@ -287,7 +287,7 @@ class PicnicWorld:
             has_dialog_box=lambda: self.now() in ("prompt", "riding_dialog"),
         )
         # 对话框里的字：_riding_dialog 用 read_text 看
-        shot = importlib.import_module("control_switch.actions.screen").ImageChecker
+        shot = importlib.import_module("control_switch.actions.capture").ImageChecker
         stage.monkeypatch.setattr(
             shot,
             "read_text",

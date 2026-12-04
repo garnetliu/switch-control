@@ -21,6 +21,8 @@
 
 ## 上游怎么做
 
+只作参考：我们已有的、更快更准的做法（比如读地图类型的 `MapTypeReader`）照我们的来，上游的做法只在我们没有现成做法时借鉴。
+
 PokemonAutomation（`SerialPrograms/Source/VideoGames/PokemonSwSh/MaxLair/`，坐标是 0～1 的比例：x、y、宽、高）：
 
 - 选首发（`AI/PokemonSwSh_MaxLair_AI_SelectStarter.cpp`）：三只按对首领的打分选；读不出的跳过，三只都读不出选第一只。
@@ -47,7 +49,14 @@ PokemonAutomation（`SerialPrograms/Source/VideoGames/PokemonSwSh/MaxLair/`，�
 
 ### 路线
 
-- 新增看画面读整张路线图：照上游滚动逐层读属性标签（我们的标签是图标加文字，`data/type_icons` 已经有图标），得出地图类型、每层每个节点的属性、首领的属性。写进 `game.maps`，节点的 `encounter` 为空，记属性。
+- 新增看画面读整张路线图：不照上游推右摇杆滚动地图，在 `MapTypeReader` 的基础上扩展，和 `_check_map_type` 一样在开场镜头自己往上移动时读。
+  - 地图类型照旧由 `MapTypeReader` 按第 2 层四个标签的纵向间距判断。
+  - `MapTypeReader` 现在靠 seed 算出的每层属性判断标签是第几层。没有 seed 时，每读到一个属性标签（图标加文字，`data/type_icons` 已经有图标）都把它在画面上的坐标存下来，按坐标分层：
+    同一高度的一排标签，横向（x 轴）的间距在每种地图类型里第 2 层和第 3 层不一样（比如 2x2 的图），按这一排的 x 间距认出它是第 2 层还是第 3 层。
+    每种地图类型每层的 x 间距，从真机录的开场镜头截图里量出来，写进配置。
+  - 读全每层每个节点的属性和首领的属性。
+  - 得出地图类型、每层每个节点的属性、首领的属性，写进 `game.maps`，节点的 `encounter` 为空，记属性。
+  - 开场镜头没扫到的（比如首领那一层）要先在真机上确认；确实扫不到，再退回上游的滚动读那一层，写进报告。
 - 选路线：按属性算分。新函数放进 `upstream.py`（比如 `type_route_score(types_per_node, boss)`），做法：每个节点按「这个属性组合的租借宝可梦对首领的平均分」算，再照 `route_score` 的办法合起来。和上游 `type_vs_boss` 的差别写进函数说明。
 - `_handle_fork` 照 `game.maps["route"]` 走，不用改；第一次选路之前要先读完路线图。
 - 能读内存时照旧用 seed 和 `MapTypeReader`。
@@ -81,7 +90,7 @@ PokemonAutomation（`SerialPrograms/Source/VideoGames/PokemonSwSh/MaxLair/`，�
 
 1. 选首发：三只的分数和选中的那只；读不出一格时跳过；三只都读不出选第一只。
 2. 选路线：给定每层属性和首领，选出的路线和手算的一样（至少三张地图类型各一条）；首领未知时按水君算。
-3. 读路线图：用真机截的路线图截图（在 lite 或 living 上截，每种地图类型至少一张），读出的地图类型和每层属性和截图上的一样。
+3. 读路线图：用真机录的开场镜头移动的连续截图（在 lite 或 living 上录，每种地图类型至少一组），读出的地图类型、每层属性和首领的属性和画面上的一样。
 4. 抓到后换不换：不换分高时不换、换分高时换；读不出刚抓到的是谁时按血量。
 5. 研究员：给定见过的宝可梦和首领，当作给的是哪只、换不换。
 6. 分破解和没破解的那个函数：`has_memory` 是 `True` 时调按 seed 的做法，是 `False` 时调按画面的做法。

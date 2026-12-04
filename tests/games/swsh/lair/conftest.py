@@ -164,7 +164,7 @@ class FakeImage:
 
 class FakeImages:
     """假截图的登记处：每张假截图换成一串独一无二的字节，放进假 Screen 里；
-    actions.screen 里创建 ImageChecker 的地方换成按这串字节找回假截图，不认识的字节（真截图）照常用真的 ImageChecker。
+    actions.capture 里创建 ImageChecker 的地方换成按这串字节找回假截图，不认识的字节（真截图）照常用真的 ImageChecker。
     """
 
     def __init__(self) -> None:
@@ -188,9 +188,9 @@ class FakeImages:
 
 @pytest.fixture
 def fake_images(monkeypatch: pytest.MonkeyPatch) -> FakeImages:
-    """假截图的登记处，actions.screen 里的 ImageChecker 已经换成按它找回假截图。"""
+    """假截图的登记处，actions.capture 里的 ImageChecker 已经换成按它找回假截图。"""
     images = FakeImages()
-    screen_module = importlib.import_module("control_switch.actions.screen")
+    screen_module = importlib.import_module("control_switch.actions.capture")
     monkeypatch.setattr(screen_module, "ImageChecker", images.checker)
     return images
 

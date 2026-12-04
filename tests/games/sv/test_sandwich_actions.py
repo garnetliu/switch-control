@@ -393,7 +393,7 @@ class EatingScene:
         ]
         stage.on_click = self.press
         stage.set_verify(is_picnic=lambda: self.picnic())
-        shot = importlib.import_module("control_switch.actions.screen").ImageChecker
+        shot = importlib.import_module("control_switch.actions.capture").ImageChecker
         stage.monkeypatch.setattr(
             shot, "text_lines", lambda _image, _rect: self.lines, raising=False
         )

@@ -312,6 +312,10 @@ class Botbase(Screen, Controller, Memory):
         """
         return self._request_bytes(f"peek {offset:#x} {size:#x}")
 
+    def poke(self, offset: int, data: bytes) -> None:
+        """把 data 写到游戏 heap 上 offset 处（和 peek 同一个基址）。"""
+        self._send(f"poke {offset:#x} 0x{data.hex()}")
+
     def peek_main(self, offset: int, size: int) -> bytes:
         """读游戏主程序（main）上 offset 处的 size 个字节。"""
         return self._request_bytes(f"peekMain {offset:#x} {size:#x}")

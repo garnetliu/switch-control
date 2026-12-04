@@ -140,14 +140,14 @@ def stage(
     controller: Any,
     clean_root_logger: Any,
 ) -> Stage:
-    """用假设备建好的 SvSession，time 和 actions.screen 里的 ImageChecker 都换成假的。
+    """用假设备建好的 SvSession，time 和 actions.capture 里的 ImageChecker 都换成假的。
 
     没有内存设备。config 的 log_dir、shiny_dir 指到临时目录，wait.interval 改成 0.5 秒（少截几次图）。
     """
     clock = Clock()
     monkeypatch.setattr(time, "sleep", clock.sleep)
     monkeypatch.setattr(time, "monotonic", clock.monotonic)
-    screen_module = importlib.import_module("control_switch.actions.screen")
+    screen_module = importlib.import_module("control_switch.actions.capture")
     monkeypatch.setattr(screen_module, "ImageChecker", Shot)
 
     devices = Devices(StageScreen(clock), controller, None)

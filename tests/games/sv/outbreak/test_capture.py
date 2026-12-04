@@ -68,7 +68,7 @@ class CatchWorld:
         ob.stub("restart_to_title")
         ob.stub("enter_game", self.enter)
         ob.stub("save_game", self.on_save)
-        shot = importlib.import_module("control_switch.actions.screen").ImageChecker
+        shot = importlib.import_module("control_switch.actions.capture").ImageChecker
         ob.stage.monkeypatch.setattr(
             shot,
             "read_text",

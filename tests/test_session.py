@@ -48,6 +48,9 @@ class AllInOne(Screen, Controller, Memory):
     def peek(self, offset: int, size: int) -> bytes:
         return b""
 
+    def poke(self, offset: int, data: bytes) -> None:
+        pass
+
     def pointer_all(self, jumps: list[int]) -> int:
         return 0
 
