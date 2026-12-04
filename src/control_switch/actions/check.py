@@ -6,8 +6,8 @@ import time
 from control_switch.device import DeviceCheckError
 from control_switch.session import Session
 
+from .capture import capture
 from .restart import home_shown
-from .screen import capture
 
 
 def check_controller_reaches_screen(sw: Session) -> None:

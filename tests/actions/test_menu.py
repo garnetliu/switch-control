@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from control_switch.actions.menu import menu_last_item, move_menu_option
-from control_switch.actions.screen import wait_until
+from control_switch.actions.wait_until import wait_until
 from control_switch.types import Rect
 from control_switch.verify import ImageChecker
 

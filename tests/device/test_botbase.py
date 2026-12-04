@@ -159,6 +159,14 @@ def test_poke_absolute_sends_data_as_hex(make_connection: ConnectionFactory) -> 
     assert connection.requested == []
 
 
+def test_poke_sends_heap_offset_and_data_as_hex(make_connection: ConnectionFactory) -> None:
+    """poke(0x1000, b"\\x01\\xab")：发出的命令是 "poke 0x1000 0x01ab"，和 peek 同一个基址。"""
+    connection = make_connection()
+    Botbase(connection).poke(0x1000, b"\x01\xab")
+    assert connection.sent == ["poke 0x1000 0x01ab"]
+    assert connection.requested == []
+
+
 def test_close_twice_does_not_raise(make_connection: ConnectionFactory) -> None:
     """close() 调两次不出错。"""
     botbase = Botbase(make_connection())

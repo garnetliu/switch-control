@@ -140,6 +140,10 @@ class FakeMemory:
         """返回 data 里 offset 这个地址对应的字节。"""
         return self._read("peek", offset, size)
 
+    def poke(self, offset: int, data: bytes) -> None:
+        """记下写入，不改 data。"""
+        self.writes.append((offset, data))
+
     def pointer_all(self, jumps: list[int]) -> int:
         """返回 pointers 里这条指针链对应的值。"""
         key = tuple(jumps)

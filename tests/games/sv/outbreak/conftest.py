@@ -195,6 +195,9 @@ class BlockMemory:
     def peek(self, offset: int, size: int) -> bytes:
         raise AssertionError("outbreak 只用绝对地址读")
 
+    def poke(self, offset: int, data: bytes) -> None:
+        raise AssertionError("outbreak 只用绝对地址写")
+
     def pointer_all(self, jumps: list[int]) -> int:
         key = tuple(jumps)
         if key not in self.pointers:

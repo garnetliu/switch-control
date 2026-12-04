@@ -62,6 +62,10 @@ class Memory(Protocol):
         """读游戏 heap 上 offset 处的 size 个字节。"""
         ...
 
+    def poke(self, offset: int, data: bytes) -> None:
+        """把 data 写到游戏 heap 上 offset 处（和 peek 同一个基址）。"""
+        ...
+
     def pointer_all(self, jumps: list[int]) -> int:
         """按指针链算出绝对地址，不读数据。"""
         ...
