@@ -21,6 +21,7 @@ from control_switch.games.swsh.lair.snapshot import Choice
 catch_module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.steps.catch")
 catch = catch_module.catch
 run_plan_module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.run_plan")
+readers_module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.readers")
 
 RECTS = GameConfig.rects
 SessionFactory = Callable[..., LairSession]
@@ -98,6 +99,14 @@ def force_decision(monkeypatch: pytest.MonkeyPatch, take: bool) -> None:
         return take, {"不换": 1.0, "换": 2.0}
 
     monkeypatch.setattr(upstream, "decide_catch", decide)
+
+
+@pytest.fixture(autouse=True)
+def hps_after_battle_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    """readers.read_hps_after_battle 换成原样返回 game.team（打完的血量和这一场开始时一样），
+    不去读假内存；测打完的血量的用例自己再换。
+    """
+    monkeypatch.setattr(readers_module, "read_hps_after_battle", lambda sw: list(sw.game.team))
 
 
 # ---------------------------------------------------------------- catch：整个步骤
@@ -205,6 +214,91 @@ def test_catch_boss_throws_legendary_ball_and_returns_select_pokemon(
     assert sw.game.num_caught == 4
     assert sw.game.balls == {"大师球": 2}
     assert "tapu-lele" in sw.config.game_state_file.read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------- catch：打完的血量
+
+
+def record_decision_hps(monkeypatch: pytest.MonkeyPatch) -> list[list[float]]:
+    """upstream.decide_catch 换成记下收到的血量、固定返回不换的函数，返回记下的列表。"""
+    received: list[list[float]] = []
+
+    def decide(
+        scorer: upstream.Scorer,
+        walker: upstream.Walker,
+        hps: Sequence[float] | None = None,
+        lives: int = 4,
+    ) -> tuple[bool, dict[str, float]]:
+        received.append(list(hps or []))
+        return False, {"不换": 2.0, "换": 1.0}
+
+    monkeypatch.setattr(upstream, "decide_catch", decide)
+    return received
+
+
+def test_catch_decides_with_hps_read_after_battle(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    fake_images: ImageFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """普通关：在「捕捉 / 不捕捉」的界面上读打完的血量写进 game.team，换不换按它算（不是这一场开始时的满血）。"""
+    after = [("pangoro", 0.3), ("maractus", 1.0), ("galvantula", 0.5), ("cofagrigus", 1.0)]
+    monkeypatch.setattr(readers_module, "read_hps_after_battle", lambda sw: list(after))
+    received = record_decision_hps(monkeypatch)
+    sw = make_lair_session(
+        [*throw_ball(fake_images), swap_menu(fake_images, ["1/1"]), black(fake_images)]
+    )
+    setup_first_stage(sw, prepare_run)
+    catch(sw)
+    assert received == [[0.3, 1.0, 0.5, 1.0]]
+    assert sw.game.team == after
+
+
+def test_catch_keeps_battle_start_hps_and_warns_when_hps_after_battle_cannot_be_read(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    fake_images: ImageFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """打完的血量读不出来（RuntimeError）：写警告，换不换按这一场开始时读到的血量算，照常抓、照常走完。"""
+    caplog.set_level(logging.DEBUG)
+
+    def fail(sw: LairSession) -> list[tuple[str, float]]:
+        raise RuntimeError("战斗数据里的种类是 0")
+
+    monkeypatch.setattr(readers_module, "read_hps_after_battle", fail)
+    received = record_decision_hps(monkeypatch)
+    sw = make_lair_session(
+        [*throw_ball(fake_images), swap_menu(fake_images, ["1/1"]), black(fake_images)]
+    )
+    setup_first_stage(sw, prepare_run)
+    sw.game.team = [(name, 0.5) for name in TEAM]
+    assert catch(sw) == "path"
+    assert received == [[0.5, 0.5, 0.5, 0.5]]
+    assert any(
+        "打完的血量没读出来，用这一场开始时的" in message and "种类是 0" in message
+        for message in logged_messages(caplog)
+    )
+
+
+def test_catch_boss_does_not_read_hps_after_battle(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    fake_images: ImageFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """首领：抓完这一局就结束，不读打完的血量。"""
+
+    def forbid(sw: LairSession) -> list[tuple[str, float]]:
+        raise AssertionError("首领不该读打完的血量")
+
+    monkeypatch.setattr(readers_module, "read_hps_after_battle", forbid)
+    sw = make_lair_session(throw_ball(fake_images))
+    prepare_run(sw)
+    sw.game.num_caught = 3
+    assert catch(sw) == "select_pokemon"
 
 
 # ---------------------------------------------------------------- catch：抛错和超时

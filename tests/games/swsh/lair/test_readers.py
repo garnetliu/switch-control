@@ -75,6 +75,7 @@ def forbid_all(monkeypatch: pytest.MonkeyPatch) -> None:
         "read_seed",
         "read_rentals",
         "read_team",
+        "read_hps_after_battle",
         "read_opponent",
         "log_battle_data",
         "ore_count",
@@ -94,6 +95,12 @@ PASS_THROUGH = [
         "read_rentals", "read_rentals", ["pangoro", "galvantula", "maractus"], id="read_rentals"
     ),
     pytest.param("read_team", "read_team", TEAM_STATUS, id="read_team"),
+    pytest.param(
+        "read_hps_after_battle",
+        "read_hps_after_battle",
+        [("pangoro", 0.5), ("maractus", 1.0)],
+        id="read_hps_after_battle",
+    ),
     pytest.param("read_opponent", "read_opponent", "fraxure", id="read_opponent"),
     pytest.param("read_ore", "ore_count", 37, id="read_ore"),
     pytest.param("read_balls", "ball_counts", {"究极球": 25}, id="read_balls"),
@@ -192,6 +199,7 @@ RAISES_WITHOUT_MEMORY = [
     pytest.param(lambda sw: readers.read_seed(sw), id="read_seed"),
     pytest.param(lambda sw: readers.read_rentals(sw), id="read_rentals"),
     pytest.param(lambda sw: readers.read_team(sw), id="read_team"),
+    pytest.param(lambda sw: readers.read_hps_after_battle(sw), id="read_hps_after_battle"),
     pytest.param(lambda sw: readers.read_opponent(sw), id="read_opponent"),
     pytest.param(lambda sw: readers.read_ore(sw), id="read_ore"),
     pytest.param(lambda sw: readers.read_balls(sw), id="read_balls"),

@@ -15,6 +15,7 @@ __all__ = [
     "TeamStatus",
     "log_battle_data",
     "read_balls",
+    "read_hps_after_battle",
     "read_lair_notes",
     "read_legends",
     "read_opponent",
@@ -88,6 +89,12 @@ def read_team(sw: LairSession) -> TeamStatus:
     """队伍每只的血量比例，和自己的 PP。"""
     _require_memory(sw, "读队伍")
     return memory.read_team(sw)
+
+
+def read_hps_after_battle(sw: LairSession) -> list[tuple[str, float]]:
+    """打赢之后（「捕捉 / 不捕捉」的界面上）我方四只的血量比例，第一只是自己；极巨化的按普通状态算，倒下的按满血算。"""
+    _require_memory(sw, "读打完的血量")
+    return memory.read_hps_after_battle(sw)
 
 
 def read_opponent(sw: LairSession) -> str:

@@ -9,6 +9,9 @@ import logging
 from collections.abc import Sequence
 from dataclasses import replace
 
+from control_switch.clients.pkhex import PokemonRecord
+from control_switch.games.swsh.pokemon import Pokemon
+
 from . import readers
 from .session import LairSession
 
@@ -116,13 +119,7 @@ def read_team(sw: LairSession) -> readers.TeamStatus:
     team = []
     hps = []
     for record in records:
-        name = sw.data.name_id(record.species, record.form)
-        pokemon = replace(
-            sw.data.pokemon_object(name),
-            level=record.level,
-            ivs=record.ivs,
-            evs=record.evs,
-        )
+        name, pokemon = _party_pokemon(sw, record)
         max_hp = pokemon.stats[0]
         team.append((name, record.hp / max_hp if max_hp else 1.0))
         hps.append(f"{pokemon.name(sw.config.language)} {record.hp}/{max_hp}")
@@ -133,6 +130,60 @@ def read_team(sw: LairSession) -> readers.TeamStatus:
     abilities = [f"{record.ability_name}（{record.ability_number}）" for record in records]
     logging.info(f"队伍特性: {'，'.join(abilities)}")
     return readers.TeamStatus(team=team, own_pp=list(records[0].pp))
+
+
+def read_hps_after_battle(sw: LairSession) -> list[tuple[str, float]]:
+    """打赢之后（「捕捉 / 不捕捉」的界面上）读我方四只的当前血量，返回 [(name_id, 血量比例), ...]，第一只是自己。
+
+    队伍内存这时候还是这一场开始时的血量，当前血量要从战斗数据读（见 log_battle_data）；到换不换的界面战斗数据就清掉了。
+    - 极巨化着的（战斗数据里的最大血量比普通的大）：当前血量按「普通最大血量 ÷ 极巨化的最大血量」换回普通状态的血量。
+    - 这一场倒下的（当前血量 0）：下一场回来是满血，按 1.0 算。
+    普通最大血量和 read_team 一样，按队伍内存里的等级、个体值、努力值算。
+    战斗数据的种类和队伍内存对不上（读到的不是这一场的数据）抛 RuntimeError。
+    """
+    addresses = sw.config.addresses
+    records = sw.pk8.read(addresses.party)
+    team = []
+    texts = []
+    for record, address in zip(records, addresses.party, strict=True):
+        name, pokemon = _party_pokemon(sw, record)
+        data = sw.memory.peek(address - addresses.battle_data, 6)
+        species, battle_max, current = (
+            int.from_bytes(data[at : at + 2], "little") for at in range(0, 6, 2)
+        )
+        if species != record.species:
+            raise RuntimeError(
+                f"战斗数据里的种类是 {species}，队伍内存里是 {record.species}，不是这一场的数据"
+            )
+        max_hp = pokemon.stats[0]
+        text = f"{pokemon.name(sw.config.language)} {current}/{battle_max}"
+        if current == 0:
+            hp = max_hp
+            text += "（倒下，下一场回来是满血）"
+        elif battle_max > max_hp:
+            hp = round(current * max_hp / battle_max)
+            text += f"（极巨化，换算成 {hp}/{max_hp}）"
+        else:
+            hp = current
+        team.append((name, hp / max_hp if max_hp else 1.0))
+        texts.append(text)
+    logging.info(f"打完的血量: {'，'.join(texts)}")
+    return team
+
+
+def _party_pokemon(sw: LairSession, record: PokemonRecord) -> tuple[str, Pokemon]:
+    """队伍内存记录对应的 name_id，和换上记录里等级、个体值、努力值的 Pokemon（用来算普通最大血量）。
+
+    内存记录里的最大血量不对；数据文件里的个体值是统一写的 15，和游戏里的不一样，不能直接用。
+    """
+    name = sw.data.name_id(record.species, record.form)
+    pokemon = replace(
+        sw.data.pokemon_object(name),
+        level=record.level,
+        ivs=record.ivs,
+        evs=record.evs,
+    )
+    return name, pokemon
 
 
 def read_opponent(sw: LairSession) -> str:
