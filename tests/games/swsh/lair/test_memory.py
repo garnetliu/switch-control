@@ -25,6 +25,7 @@ from control_switch.games.swsh.lair.memory import (
     log_battle_data,
     ore_count,
     other_version,
+    read_hps_after_battle,
     read_lair_notes,
     read_opponent,
     read_rentals,
@@ -555,6 +556,119 @@ def test_read_opponent_returns_current_boss_in_fourth_battle(
     assert any(
         message.startswith("对手 tapu-lele（种类 10005）：") for message in messages_of(caplog)
     )
+
+
+# ---------------------------------------------------------------- read_hps_after_battle
+
+
+def battle_hp(species: int, max_hp: int, hp: int) -> bytes:
+    """战斗数据开头 6 字节：种类、战斗里的最大血量、当前血量，各 2 字节小端。"""
+    return b"".join(value.to_bytes(2, "little") for value in (species, max_hp, hp))
+
+
+def after_battle_session(
+    make_lair_session: SessionFactory,
+    make_pk8: MakePk8,
+    make_record: MakeRecord,
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[LairSession, list[int]]:
+    """队伍四只的内存记录（满血，等级 50）加上战斗数据（普通状态满血，用例里再改某一只）；
+    返回 session 和四只的普通最大血量。
+    """
+    sw = make_lair_session()
+    install_names(sw, monkeypatch)
+    ceilings = [max_hp_of(sw, name, 50, (31,) * 6, (0,) * 6) for name in TEAM]
+    monkeypatch.setattr(sw, "pk8", make_pk8(party_records(sw, make_record)))
+    memory: Any = sw.memory
+    for index, address in enumerate(ADDRESSES.party):
+        memory.data[address - ADDRESSES.battle_data] = battle_hp(
+            10001 + index, ceilings[index], ceilings[index]
+        )
+    return sw, ceilings
+
+
+def test_read_hps_after_battle_uses_current_hp_from_battle_data(
+    make_lair_session: SessionFactory,
+    make_pk8: MakePk8,
+    make_record: MakeRecord,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """没极巨化：血量比例是战斗数据里的当前血量 ÷ 普通最大血量（不是队伍内存记录里那个满血的值）；
+    名字按队伍内存记录认，顺序和 party 一样。
+    """
+    sw, ceilings = after_battle_session(make_lair_session, make_pk8, make_record, monkeypatch)
+    memory: Any = sw.memory
+    memory.data[ADDRESSES.party[2] - ADDRESSES.battle_data] = battle_hp(
+        10003, ceilings[2], ceilings[2] // 2
+    )
+    team = read_hps_after_battle(sw)
+    assert [name for name, _ in team] == TEAM
+    assert [ratio for _, ratio in team] == pytest.approx(
+        [1.0, 1.0, (ceilings[2] // 2) / ceilings[2], 1.0]
+    )
+
+
+def test_read_hps_after_battle_converts_dynamaxed_hp_back_to_normal(
+    make_lair_session: SessionFactory,
+    make_pk8: MakePk8,
+    make_record: MakeRecord,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """自己极巨化着（战斗里的最大血量比普通的大）：当前血量按「普通最大 ÷ 极巨化的最大」换回普通状态，
+    比例按换回来的血量算；日志写出极巨化的血量和换算后的血量。
+    """
+    caplog.set_level(logging.DEBUG)
+    sw, ceilings = after_battle_session(make_lair_session, make_pk8, make_record, monkeypatch)
+    ceiling = ceilings[0]
+    battle_max = round(ceiling * 1.9)
+    current = battle_max // 3
+    memory: Any = sw.memory
+    memory.data[ADDRESSES.party[0] - ADDRESSES.battle_data] = battle_hp(10001, battle_max, current)
+    normal = round(current * ceiling / battle_max)
+    team = read_hps_after_battle(sw)
+    assert team[0] == (TEAM[0], pytest.approx(normal / ceiling))
+    assert [ratio for _, ratio in team[1:]] == [1.0, 1.0, 1.0]
+    assert any(
+        f"{current}/{battle_max}（极巨化，换算成 {normal}/{ceiling}）" in message
+        for message in messages_of(caplog)
+    )
+
+
+def test_read_hps_after_battle_counts_fainted_pokemon_as_full_hp(
+    make_lair_session: SessionFactory,
+    make_pk8: MakePk8,
+    make_record: MakeRecord,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """这一场倒下的（当前血量 0，极巨化着倒下的也一样）：下一场回来是满血，比例按 1.0 算，日志里写明。"""
+    caplog.set_level(logging.DEBUG)
+    sw, ceilings = after_battle_session(make_lair_session, make_pk8, make_record, monkeypatch)
+    memory: Any = sw.memory
+    memory.data[ADDRESSES.party[0] - ADDRESSES.battle_data] = battle_hp(
+        10001, round(ceilings[0] * 1.9), 0
+    )
+    memory.data[ADDRESSES.party[1] - ADDRESSES.battle_data] = battle_hp(10002, ceilings[1], 0)
+    team = read_hps_after_battle(sw)
+    assert [ratio for _, ratio in team] == [1.0, 1.0, 1.0, 1.0]
+    assert sum(message.count("倒下，下一场回来是满血") for message in messages_of(caplog)) == 2
+
+
+def test_read_hps_after_battle_raises_when_battle_data_species_differs_from_party(
+    make_lair_session: SessionFactory,
+    make_pk8: MakePk8,
+    make_record: MakeRecord,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """战斗数据里的种类和队伍内存记录对不上（比如到了换不换的界面，战斗数据已经清掉）：抛 RuntimeError，
+    报错里写出两边的种类。
+    """
+    sw, _ = after_battle_session(make_lair_session, make_pk8, make_record, monkeypatch)
+    memory: Any = sw.memory
+    memory.data[ADDRESSES.party[3] - ADDRESSES.battle_data] = battle_hp(0, 65280, 0)
+    with pytest.raises(RuntimeError, match="战斗数据里的种类是 0，队伍内存里是 10004"):
+        read_hps_after_battle(sw)
 
 
 # ---------------------------------------------------------------- log_battle_data

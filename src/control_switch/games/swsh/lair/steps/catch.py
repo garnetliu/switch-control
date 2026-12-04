@@ -4,19 +4,25 @@ import logging
 import re
 
 from control_switch.actions import press_until, wait_until
-from control_switch.games.swsh.lair import run_plan
+from control_switch.games.swsh.lair import readers, run_plan
 from control_switch.games.swsh.lair.session import LairSession
 
 
 def catch(sw: LairSession) -> str:
-    """抓当前这只；首领抓完返回 "select_pokemon"，普通对手先定换不换再抓，返回 "path"。"""
+    """抓当前这只；首领抓完返回 "select_pokemon"，普通对手先读打完的血量、定换不换再抓，返回 "path"。"""
     boss = sw.game.num_caught == 3
+    wait_until(
+        sw,
+        lambda screen: screen.has_text(sw.config.rects.catch_option, "捕捉"),
+        "「捕捉 / 不捕捉」",
+    )
     if boss:
         _catch_pokemon(sw, boss)
         sw.game.caught.append(sw.game.boss)
         sw.game.save()
         logging.info("抓了首领，这一局结束")
         return "select_pokemon"
+    _update_hps(sw)
     take = _decide(sw)
     _catch_pokemon(sw, boss)
     _swap_pokemon(sw, take)
@@ -24,10 +30,21 @@ def catch(sw: LairSession) -> str:
     return "path"
 
 
+def _update_hps(sw: LairSession) -> None:
+    """读打完这一场的血量写进 game.team，换不换和后面研究员那里都按它算。
+
+    读不出来（RuntimeError）写警告，还用这一场开始时读到的血量。
+    """
+    try:
+        sw.game.team = readers.read_hps_after_battle(sw)
+    except RuntimeError as error:
+        logging.warning(f"打完的血量没读出来，用这一场开始时的：{error}")
+
+
 def _decide(sw: LairSession) -> bool:
     """这一关抓到后自己换不换：照开局算好的做（game.planned，见 run_plan.decide_step），决定记进 game.choices。
 
-    队伍有一只不是满血或者命数少了，就用这一场开始时读到的血量和命数重算这一项；
+    队伍有一只不是满血或者命数少了，就用打完这一场的血量（_update_hps）和命数重算这一项；
     对不上开局算好的，从现在重算后面的选择。算不出来（存档里没有 seed 之类）按不换。
     """
     maps = sw.game.maps
@@ -64,13 +81,8 @@ def _decide(sw: LairSession) -> bool:
 
 
 def _catch_pokemon(sw: LairSession, boss: bool) -> None:
-    """选「捕捉」，在选球界面向左翻到要用的球，扔出去。"""
+    """在「捕捉 / 不捕捉」的界面上选「捕捉」，在选球界面向左翻到要用的球，扔出去。"""
     ball = sw.config.legendary_ball if boss else sw.config.base_ball
-    wait_until(
-        sw,
-        lambda screen: screen.has_text(sw.config.rects.catch_option, "捕捉"),
-        "「捕捉 / 不捕捉」",
-    )
     logging.info(f"抓第 {sw.game.num_caught + 1} 只")
     press_until(
         sw,
