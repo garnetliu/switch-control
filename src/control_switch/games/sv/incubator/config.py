@@ -32,4 +32,4 @@ class IncubatorConfig(SvConfig):
     # 判定词和个体值：最棒 31、了不起 30、非常好 26~29、相当好 16~25、一般般 1~15、也许不行 0
     iv_target = ("最棒", "最棒", "最棒", "最棒", "最棒", "最棒")
     # 要孵的性格，评定页「性格」那一格的字
-    nature_target = "内敛"
+    nature_target = "固执"
