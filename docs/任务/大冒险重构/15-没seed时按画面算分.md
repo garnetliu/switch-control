@@ -15,7 +15,7 @@
   - `run_plan.plan_run`：不能读内存时只记一行「读不了内存，开局不算整局」，`game.maps`、`game.planned` 都是空的。
   - `steps/join.py` 的 `_select_starter`：任务 12 临时改成不能读内存时选第一只。`_check_map_type` 用 `MapTypeReader` 读地图类型，`MapTypeReader` 靠 seed 算出的每层属性判断标签属于第几层。
   - `steps/path.py` 的 `_handle_fork`：照 `game.maps["route"]` 移光标。`_handle_scientist`：按 seed 推研究员给哪只（`run_plan.walker_by_seed`）。
-  - `steps/catch.py` 的 `_decide`：按 seed 推（`run_plan.walker_now`）；抓到的是哪只取自 `game.maps` 里记的这一关（`_swap_pokemon` 也是）。
+  - `steps/catch.py` 的 `catch`：在「捕捉 / 不捕捉」界面先 `_update_hps`（`readers.read_hps_after_battle`，读内存）、再 `_decide` 定换不换，然后才抓、才到换不换界面（`_swap_pokemon`）。`_decide` 按 seed 推（`run_plan.walker_now`）；抓到的是哪只取自 `game.maps` 里记的这一关（`_swap_pokemon` 也是）。
 - 打分：`upstream.py` 的 `Scorer`（`starter_score`、`route_score`、`team_score`、`average_matchup`）只要首领和名字，不要 seed；`decide_catch`、`decide_scientist`、`best_path` 要 `Walker`（按 seed 推的后面整局）。
 - 没破解的机器：lite（采集卡取图、单片机按键，`memory = "none"`）。
 
@@ -63,9 +63,16 @@ PokemonAutomation（`SerialPrograms/Source/VideoGames/PokemonSwSh/MaxLair/`，�
 
 ### 抓到后换不换（`catch.py`）
 
-- 抓到的是哪只：不能读内存时，在换不换界面读刚抓到的那一只（名字加属性，认法同任务 12 的卡片）。能读内存时照旧取 `game.maps` 里记的。
-- 换不换：不能读内存时，用换不换界面读到的四只血量（`_swap_pokemon` 已经在读）和 `game.team`，比较「不换」和「自己换成刚抓到的」两种队伍的 `Scorer.team_score`，高的那种。新函数放进 `upstream.py`（比如 `decide_catch_now(scorer, team, hps, lives, caught)`），不要 `Walker`。
-- 读不出刚抓到的是谁：自己血最少就换（照上游）。
+读数据和算换不换分开：读的地方可以有几处，算和判定只有一处。
+
+- 读（只读、记进 `game`，不算分）：两个界面的读都调，函数里按机器配置决定读不读。
+  - 「捕捉 / 不捕捉」界面：读打完的血量（`readers.read_hps_after_battle`）。能读内存时读；不能读内存时什么都不做。
+  - 换不换界面：读刚抓到的那一只（名字加属性，认法同任务 12 的卡片）和四只的血量（`_swap_pokemon` 现在读的那段）。不能读内存时读；能读内存时不读画面，刚抓到的那只取 `game.maps` 里记的这一关。
+- 算和判定：两种机器都在换不换界面做，一个函数，用 `game` 里记下的数据。现在 `_decide` 在「捕捉 / 不捕捉」界面定、抓之前就定好，要挪到换不换界面。
+  - 有 seed：照旧按开局算好的做（`run_plan.decide_step`），血量不满或命数少了重算。
+  - 没 seed：比较「不换」和「自己换成刚抓到的」两种队伍的 `Scorer.team_score`，高的那种。新函数放进 `upstream.py`（比如 `decide_catch_now(scorer, team, hps, lives, caught)`），不要 `Walker`。
+  - 读不出刚抓到的是谁：自己血最少就换（照上游）。
+- 这条原则也适用于这次改到的其他步骤（首发、路线、研究员）：读的函数按机器配置决定读不读、只记数据，算和判定一件事只有一个函数。
 
 ### 研究员（`path.py` 的 `_handle_scientist`）
 
