@@ -387,8 +387,8 @@ def _select_boss(sw: LairSession, target: str | None) -> tuple[str | None, int |
     """
     species = readers.read_lair_notes(sw)
     logging.debug(f"Lair notes: {species}")
-    by_id = {boss.id_num: name_id for name_id, boss in sw.data.boss_pokemon().items()}
-    menu = [by_id[number] for number in species if number in by_id]
+    by_species = sw.data.boss_by_species()
+    menu = [by_species[number] for number in species if number in by_species]
     if not menu:
         return None, None
     if target is None:

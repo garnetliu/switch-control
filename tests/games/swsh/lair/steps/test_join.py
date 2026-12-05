@@ -629,6 +629,26 @@ def test_select_target_picks_first_menu_item_and_warns_when_configured_boss_is_n
     assert any("选择传说Boss选中了第 1 项" in message for message in messages)
 
 
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        pytest.param(None, (None, 2), id="不指定是第3项"),
+        pytest.param("zygarde-50", ("zygarde-50", 1), id="基格尔德是第2项"),
+    ],
+)
+def test_select_boss_counts_zygarde_note_718_as_menu_item(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_images: ImageFactory,
+    target: str | None,
+    expected: tuple[str | None, int],
+) -> None:
+    """Lair note 是 [2, 717, 718, 0]：菜单是伊裴尔塔尔、基格尔德（note 里记 718）、不指定，2 不是神兽不出现。"""
+    sw = make_lair_session([plain(fake_images)])
+    monkeypatch.setattr(readers, "read_lair_notes", lambda sw: [2, 717, 718, 0])
+    assert module._select_boss(sw, target) == expected
+
+
 def test_select_target_plans_whole_run_after_lobby_menu_is_drawn_and_before_choosing_solo(
     make_lair_session: SessionFactory,
     fake_images: ImageFactory,

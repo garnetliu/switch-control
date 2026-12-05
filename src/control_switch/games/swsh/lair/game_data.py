@@ -42,15 +42,22 @@ class GameData:
 
     def lair_legends(self) -> list[str]:
         """这个存档现在还能遇到的神兽（name_id），按遭遇表的顺序：去掉遇不到的和已经抓到的。"""
-        by_id = {boss.id_num: name_id for name_id, boss in self.boss_pokemon().items()}
-        # 遭遇表里基格尔德写的是 718，首领数据里是 50% 形态的编号
-        by_id[718] = "zygarde-50"
+        by_species = self.boss_by_species()
         config = self._config
         gone = {*config.lair_other_version, *config.lair_caught}
         if not config.lair_ultra_beasts_unlocked:
             gone.update(config.lair_ultra_beasts)
-        names = [by_id[row[0]] for row in self.lair_rows() if row[2]]
+        names = [by_species[row[0]] for row in self.lair_rows() if row[2]]
         return [name for name in names if name not in gone]
+
+    def boss_by_species(self) -> dict[int, str]:
+        """游戏里神兽的种类编号（遭遇表、Lair note 里记的那个）到 name_id。
+
+        基格尔德在游戏里记的是 718，首领数据里是 50% 形态的编号，这里补上 718。
+        """
+        by_species = {boss.id_num: name_id for name_id, boss in self.boss_pokemon().items()}
+        by_species[718] = "zygarde-50"
+        return by_species
 
     def boss_pokemon(self) -> dict[str, Boss]:
         """传说宝可梦，name_id 到名字。"""

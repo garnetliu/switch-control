@@ -63,6 +63,14 @@ def test_boss_pokemon_is_not_empty_and_has_names(data: GameData) -> None:
     assert bosses["tapu-lele"].id_num == 786
 
 
+def test_boss_by_species_maps_game_species_numbers_including_zygarde_718(data: GameData) -> None:
+    """boss_by_species：伊裴尔塔尔 717、卡璞・蝶蝶 786 照首领数据；基格尔德在 Lair note 里记的是 718，也认得出。"""
+    by_species = data.boss_by_species()
+    assert by_species[717] == "yveltal"
+    assert by_species[786] == "tapu-lele"
+    assert by_species[718] == "zygarde-50"
+
+
 def test_rental_pokemon_is_not_empty(data: GameData) -> None:
     """rental_pokemon：不为空（226 只），rhydon 的 id_num 是 112。"""
     rentals = data.rental_pokemon()
