@@ -375,16 +375,27 @@ def _summary_name(sw: LairSession, image: ImageChecker) -> str:
 
 
 def _back_to_scientist(sw: LairSession) -> None:
-    """一直按 B，直到出现「不带宝可梦回去了，你确定吗？」的是 / 否。"""
-    press_until(
+    """一直按 B，直到出现「不带宝可梦回去了，你确定吗？」的是 / 否；光标不在「是」上就按上移到「是」。
+
+    光标停在「否」上时按 A 会回到带走的列表，后面再按 A 就把列表光标所在的那只带走了。
+    """
+    yes_no = list(sw.config.rects.yes_no)
+    image = press_until(
         sw,
         lambda: sw.click("B", 0),
         lambda screen: (
             screen.has_text(sw.config.rects.white_center_line1, "不带宝可梦回去")
-            and screen.selected(list(sw.config.rects.yes_no)) >= 0
+            and screen.selected(yes_no) >= 0
         ),
         "不带走的确认",
     )
+    if image.selected(yes_no) != 0:
+        press_until(
+            sw,
+            lambda: sw.click("DUP", 0),
+            lambda screen: screen.selected(yes_no) == 0,
+            "不带走的确认的光标在「是」上",
+        )
 
 
 def _shiny_value(image: ImageChecker, sw: LairSession) -> float:

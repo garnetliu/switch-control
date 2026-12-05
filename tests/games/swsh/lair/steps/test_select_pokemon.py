@@ -88,10 +88,10 @@ class Screens:
         """带走列表，光标在第 index 只上。"""
         return self._images.add(selected=index)
 
-    def confirm(self) -> bytes:
-        """「不带宝可梦回去了，你确定吗？」，光标在「是」上。"""
+    def confirm(self, selected: int = 0) -> bytes:
+        """「不带宝可梦回去了，你确定吗？」，光标在「是」（0）或「否」（1）上。"""
         return self._images.add(
-            texts={RECTS.white_center_line1: "不带宝可梦回去了，你确定吗？"}, selected=0
+            texts={RECTS.white_center_line1: "不带宝可梦回去了，你确定吗？"}, selected=selected
         )
 
     def black(self) -> bytes:
@@ -205,6 +205,34 @@ def test_select_pokemon_single_non_shiny_goes_back_to_scientist(
     assert files_in(sw.config.result_dir) == ["list.jpg"]
     assert not sw.config.shiny_dir.exists()
     assert notifier_of(sw).sent_everyone == []
+
+
+def test_select_pokemon_moves_cursor_to_yes_before_confirming_not_taking(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    screens: Screens,
+    controller: Any,
+    restarts: list[object],
+) -> None:
+    """不带走的确认出来时光标在「否」上：先按 DUP 移到「是」再按 A，
+    按过的键是 A、DDOWN、A、B、B、DUP、A，返回 "join"。光标在「否」上按 A 会回到列表、把光标所在的那只带走。
+    """
+    sw = make_lair_session(
+        [
+            *screens.open_summary(),
+            screens.summary("名A"),
+            screens.summary("名A"),
+            screens.title(),
+            screens.plain(),
+            screens.confirm(selected=1),
+            screens.confirm(selected=0),
+            screens.black(),
+        ],
+    )
+    finished_run(sw, prepare_run, ["fraxure"])
+    assert select_pokemon(sw) == "join"
+    assert controller.pressed == ["A", "DDOWN", "A", "B", "B", "DUP", "A"]
+    assert restarts == []
 
 
 def test_select_pokemon_single_non_shiny_restarts_game_when_path_stays_locked(
