@@ -57,3 +57,10 @@ connection = "usb"
 screen = "botbase"
 controller = "botbase"
 memory = "botbase"
+
+# 还是 living 这台机器，不读内存，用来在真机上测没破解时看画面的那条路
+[switch.living-no-memory]
+connection = "usb"
+screen = "botbase"
+controller = "botbase"
+memory = "none"
