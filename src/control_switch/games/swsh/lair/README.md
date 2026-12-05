@@ -12,3 +12,5 @@
 | select_pokemon | `steps/select_pokemon.py` | 查闪光，有闪光就带走，没有就不带走或重启保留路线；这一局选的是「不指定」时只打这一局，打完停止 |
 
 没破解的机器在选宝可梦界面看画面认三只租借宝可梦（`screen_readers.py`）。`GameConfig.collect_samples` 是采样本的开关：开着时，能读内存的机器在选宝可梦界面把截图和内存读到的三只存到 `runs/samples/swsh-lair/rentals/`，当看画面的标准答案（见 `samples.py`）。
+
+没破解时战斗数据（队伍、血量、自己的 PP、对手）看画面读（`screen_battle.py`），队友和同名不同样子的对手靠上游的精灵小图认（`data/pokemon_sprites/`，`sprite_icons.py`）；`collect_samples` 开着时战斗里还会存 `battle`、`moves`、`opponent_list` 样本（`battle_samples.py`）。

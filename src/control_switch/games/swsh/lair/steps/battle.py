@@ -7,10 +7,10 @@ from typing import cast
 
 from control_switch.actions import capture, press_until, wait_until
 from control_switch.games.swsh.field import Field
-from control_switch.games.swsh.lair import readers, run_plan
+from control_switch.games.swsh.lair import battle_menus, readers, run_plan
 from control_switch.games.swsh.lair.session import LairSession
+from control_switch.games.swsh.lair.team_status import TeamStatus
 from control_switch.games.swsh.lair.war import War
-from control_switch.games.swsh.pokemon import Pokemon
 from control_switch.types import Rect
 from control_switch.verify import ImageChecker
 
@@ -71,10 +71,10 @@ class Messages:
 
 
 def _create_war(sw: LairSession) -> War:
-    """建这场对战的场上状态：自己、队友和对手。自己的 PP 用内存里读到的剩余值。"""
+    """建这场对战的场上状态：自己、队友和对手。自己的 PP 用读到的剩余值。"""
     own_pp = _read_team(sw)
     own_name, own_hp = sw.game.team[0]
-    opponent = _read_opponent(sw)
+    opponent = replace(sw.data.pokemon_object(readers.read_opponent(sw)))
     return War(
         own=replace(sw.data.pokemon_object(own_name), hp=own_hp, pp=own_pp),
         teammates=[replace(sw.data.pokemon_object(name), hp=hp) for name, hp in sw.game.team[1:]],
@@ -85,7 +85,11 @@ def _create_war(sw: LairSession) -> War:
 
 def _read_team(sw: LairSession) -> list[int]:
     """重新读队伍，记下每只的血量比例，返回自己 4 个招式的剩余 PP。"""
-    status = readers.read_team(sw)
+    return _apply_team(sw, readers.read_team(sw))
+
+
+def _apply_team(sw: LairSession, status: TeamStatus) -> list[int]:
+    """读到的队伍记进 game（每只的名字和血量比例），和预期的比；返回自己 4 个招式的剩余 PP。"""
     differs = _check_expected_team(sw, [name for name, _ in status.team])
     sw.game.team = status.team
     if differs:
@@ -114,11 +118,6 @@ def _replan_from_actual_team(sw: LairSession) -> None:
         return
     logging.info("队伍和预期的不一样，按实际队伍从下一次抓到起重算后面的选择")
     run_plan.replan_from_now(sw, *found)
-
-
-def _read_opponent(sw: LairSession) -> Pokemon:
-    """读对手是谁，返回对手的宝可梦数据。"""
-    return replace(sw.data.pokemon_object(readers.read_opponent(sw)))
 
 
 def _choose_move(sw: LairSession, war: War) -> None:
@@ -189,7 +188,7 @@ def _use_move(sw: LairSession) -> bool:
     press_until(
         sw,
         lambda: sw.click("A", 0),
-        lambda screen: not screen.has_text(sw.config.rects.move_hint, "招式说明"),
+        lambda screen: not battle_menus.move_list_shown(sw, screen),
         "招式列表消失",
     )
 
@@ -364,7 +363,7 @@ def _cheer(sw: LairSession) -> None:
     press_until(
         sw,
         lambda: sw.click("A", 0),
-        lambda screen: not screen.has_text(sw.config.rects.battle_menu_text, "助威"),
+        lambda screen: not battle_menus.cheer_menu_shown(sw, screen),
         "助威菜单消失",
     )
 
@@ -379,9 +378,9 @@ def _marker_shown(sw: LairSession, image: ImageChecker, rect: Rect) -> bool:
 def _battle_state(sw: LairSession, image: ImageChecker) -> str:
     """当前战斗界面是哪个状态：fight、cheer、catch、loss（战败，被风刮到巢穴外）、
     storm（有宝可梦倒下）、field（天气、场地变化的提示）；都不是返回 none。"""
-    if image.has_text(sw.config.rects.battle_menu_text, "战斗"):
+    if battle_menus.fight_menu_shown(sw, image):
         return "fight"
-    if image.has_text(sw.config.rects.battle_menu_text, "助威"):
+    if battle_menus.cheer_menu_shown(sw, image):
         return "cheer"
     if image.has_text(sw.config.rects.black_full_line2, "使用精灵球的好机会"):
         return "catch"

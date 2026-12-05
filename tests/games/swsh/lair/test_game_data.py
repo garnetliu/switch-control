@@ -332,3 +332,18 @@ def test_record_lair_events_creates_missing_file(tmp_path: Path) -> None:
     assert json.loads(path.read_text(encoding="utf-8")) == {
         "3x2": {"7": {"2-1>3-2": ["backpacker", "berry"]}}
     }
+
+
+@pytest.mark.parametrize("species", [877, 778, 845])
+def test_name_id_treats_in_battle_form_change_as_the_normal_form(
+    data: GameData, species: int
+) -> None:
+    """name_id：莫鲁贝可（877）、谜拟丘（778）、古月鸟（845）战斗里会变形态（空腹花纹、现形、吞食形态），
+    内存里的 form 是 1，数据里没有这个形态，按形态 0 算，不抛 ValueError。
+    """
+    assert data.name_id(species, 1) == data.name_id(species, 0)
+
+
+def test_name_id_keeps_raichu_alola_for_form_one(data: GameData) -> None:
+    """name_id：raichu（26）的形态 1 是真的地区形态，仍然是 raichu-alola，不会被战斗中变形态的规则当成普通形态。"""
+    assert data.name_id(26, 1) == "raichu-alola"

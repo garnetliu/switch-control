@@ -1,7 +1,7 @@
 """control_switch.games.swsh.lair.readers：步骤读游戏里的数据用的函数。
 
 能读内存（sw.has_memory 是 True）时调 memory.py 里对应的函数，返回值原样给出；
-不能读内存时 read_rentals 调 screen_readers.read_rentals（看画面），log_battle_data 什么都不做，
+不能读内存时 read_rentals、read_team、read_opponent 调 screen_readers 里的同名函数（看画面），log_battle_data 什么都不做，
 其余的抛 RuntimeError（任务 13、14 再做没破解的做法）。
 memory.py 里的函数换成记下收到的参数、返回给定值的假函数（readers 里用 memory.xxx(sw) 的写法调，
 换模块上的属性才有用）。
@@ -28,6 +28,7 @@ readers: ModuleType = importlib.import_module("control_switch.games.swsh.lair.re
 memory: ModuleType = importlib.import_module("control_switch.games.swsh.lair.memory")
 
 
+SAMPLES_DIR = Path(__file__).parent / "samples"
 SELECTION_SCREEN = Path(__file__).resolve().parents[3] / "images" / "选宝可梦的界面-有对话框.jpg"
 
 
@@ -223,9 +224,7 @@ RAISES_WITHOUT_MEMORY = [
     pytest.param(lambda sw: readers.read_legends(sw), id="read_legends"),
     pytest.param(lambda sw: readers.read_lair_notes(sw), id="read_lair_notes"),
     pytest.param(lambda sw: readers.read_seed(sw), id="read_seed"),
-    pytest.param(lambda sw: readers.read_team(sw), id="read_team"),
     pytest.param(lambda sw: readers.read_hps_after_battle(sw), id="read_hps_after_battle"),
-    pytest.param(lambda sw: readers.read_opponent(sw), id="read_opponent"),
     pytest.param(lambda sw: readers.read_ore(sw), id="read_ore"),
     pytest.param(lambda sw: readers.read_balls(sw), id="read_balls"),
 ]
@@ -338,3 +337,112 @@ def test_read_rentals_with_memory_records_sample_taken_after_dialog_is_gone(
     folder = tmp_path / "runs" / "samples" / "swsh-lair" / "rentals"
     (picture,) = folder.glob("*.png")
     assert dark_ratio(picture.read_bytes()) < 0.5
+
+
+# ---------------------------------------------------------------- read_team、read_opponent：看画面和存样本
+
+
+@pytest.mark.parametrize(
+    ("reader", "result"),
+    [
+        pytest.param("read_team", TEAM_STATUS, id="read_team"),
+        pytest.param("read_opponent", "fraxure", id="read_opponent"),
+    ],
+)
+def test_reader_reads_screen_when_machine_has_no_memory(
+    sw_without_memory: LairSession,
+    monkeypatch: pytest.MonkeyPatch,
+    reader: str,
+    result: object,
+) -> None:
+    """has_memory 是 False：不抛错，调 screen_readers 里的同名函数（只传 sw、只调一次），返回它给的结果，
+    memory.py 里的函数一个都没调。
+    """
+    forbid_all(monkeypatch)
+    recorder = Recorder(result)
+    monkeypatch.setattr(screen_readers_module(), reader, recorder)
+    assert getattr(readers, reader)(sw_without_memory) is result
+    assert recorder.calls == [(sw_without_memory,)]
+
+
+@pytest.mark.parametrize("reader", ["read_team", "read_opponent"])
+def test_reader_with_memory_does_not_read_screen(
+    make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch, reader: str
+) -> None:
+    """has_memory 是 True：只调 memory.py 里的函数，不调 screen_readers 里的同名函数。"""
+    sw = make_lair_session()
+    install(monkeypatch, reader, TEAM_STATUS if reader == "read_team" else "fraxure")
+    monkeypatch.setattr(screen_readers_module(), reader, forbid(f"screen_readers.{reader}"))
+    getattr(readers, reader)(sw)
+
+
+def test_read_team_and_read_opponent_with_memory_record_battle_moves_and_opponent_list_samples(
+    make_key_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """has_memory 是 True 且 collect_samples 开着，屏幕是真机上的流程（战斗菜单，按 A 是招式列表，按 Y 是宝可梦列表，
+    按 B 回到战斗菜单）：read_team、read_opponent 读完后 runs/samples/swsh-lair/ 下
+    - battle/ 正好一张 .png，同名 .json 整个等于 {"team": 读到的四只 [name_id, 血量比例], "opponent": 对手,
+      "num_caught": 现在已抓到几只, "boss": 这一局的首领}；
+    - moves/ 正好一张 .png，同名 .json 是自己四个招式的 PP；
+    - opponent_list/ 正好一张 .png，同名 .json 是 {"opponent": 对手, "type_ids": 对手的属性}。
+    """
+    battle = min((SAMPLES_DIR / "battle").glob("*.png"))
+    moves = min((SAMPLES_DIR / "moves").glob("*.png"))
+    opponent_list = SAMPLES_DIR / "opponent_list" / "20261205-223748.png"
+    monkeypatch.setattr(GameConfig, "root", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(GameConfig, "collect_samples", True)
+    status = TeamStatus(
+        team=[("pangoro", 1.0), ("maractus", 0.5), ("galvantula", 0.0), ("cofagrigus", 0.8)],
+        own_pp=[10, 9, 8, 7],
+    )
+    sw = make_key_session(
+        battle.read_bytes(),
+        {"A": moves.read_bytes(), "Y": opponent_list.read_bytes()},
+        memory=True,
+    )
+    sw.game.num_caught = 1
+    sw.game.boss = "yveltal"
+    install(monkeypatch, "read_team", status)
+    install(monkeypatch, "read_opponent", "fraxure")
+    assert readers.read_team(sw) is status
+    assert readers.read_opponent(sw) == "fraxure"
+    folder = tmp_path / "runs" / "samples" / "swsh-lair"
+
+    def only_answer(kind: str) -> Any:
+        (picture,) = (folder / kind).glob("*.png")
+        return json.loads(picture.with_suffix(".json").read_text(encoding="utf-8"))
+
+    assert only_answer("battle") == {
+        "team": [["pangoro", 1.0], ["maractus", 0.5], ["galvantula", 0.0], ["cofagrigus", 0.8]],
+        "opponent": "fraxure",
+        "num_caught": 1,
+        "boss": "yveltal",
+    }
+    assert only_answer("moves") == [10, 9, 8, 7]
+    assert only_answer("opponent_list") == {
+        "opponent": "fraxure",
+        "type_ids": list(sw.data.pokemon_object("fraxure").type_ids),
+    }
+
+
+def test_read_team_and_read_opponent_with_memory_record_no_sample_when_collect_samples_is_off(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    controller: Any,
+    selection_screen_without_dialog: bytes,
+) -> None:
+    """has_memory 是 True 但 collect_samples 关着（默认）：什么文件都没存，也一个键都没按（没去开招式列表、宝可梦列表）。"""
+    monkeypatch.setattr(GameConfig, "root", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    assert GameConfig.collect_samples is False
+    sw = make_lair_session([selection_screen_without_dialog])
+    install(monkeypatch, "read_team", TEAM_STATUS)
+    install(monkeypatch, "read_opponent", "fraxure")
+    readers.read_team(sw)
+    readers.read_opponent(sw)
+    assert not (tmp_path / "runs" / "samples").exists()
+    assert controller.pressed == []

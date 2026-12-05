@@ -10,7 +10,7 @@ from control_switch.games.swsh.lair.session import LairSession
 
 def catch(sw: LairSession) -> str:
     """抓当前这只；首领抓完返回 "select_pokemon"，普通对手先读打完的血量、定换不换再抓，返回 "path"。"""
-    boss = sw.game.num_caught == 3
+    boss = sw.game.in_boss_battle
     wait_until(
         sw,
         lambda screen: screen.has_text(sw.config.rects.catch_option, "捕捉"),

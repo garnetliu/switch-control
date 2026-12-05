@@ -1,7 +1,6 @@
 """没破解的机器看画面认游戏里的数据，和 memory.py 对应：readers.py 在不能读内存时调这里。"""
 
 import logging
-import time
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
@@ -9,9 +8,12 @@ from control_switch.actions import wait_until
 from control_switch.games.swsh.lair.game_config import RentalCardRects
 from control_switch.verify import ImageChecker
 
+from .screen_battle import read_opponent, read_team
+from .screen_text import normalize as _normalize
+from .screen_text import save_screenshot
 from .session import LairSession
 
-__all__ = ["read_rentals", "wait_rental_dialog_gone"]
+__all__ = ["read_opponent", "read_rentals", "read_team", "wait_rental_dialog_gone"]
 
 
 @dataclass(frozen=True)
@@ -48,7 +50,7 @@ def read_rentals(sw: LairSession) -> list[str]:
     for index in unrecognized:
         logging.warning(f"选宝可梦界面第 {index + 1} 张卡片认不出是哪只：{cards[index]}")
     if unrecognized:
-        _save_unrecognized(sw, image)
+        save_screenshot(sw, image, "rentals-unrecognized")
     return name_ids
 
 
@@ -119,17 +121,3 @@ def _similar(read: str, expected: str) -> bool:
     """OCR 读到的文字和数据里的文字是不是同一个：相似度不低于 0.6（多认或少认一个字还是同一个）。"""
     min_ratio = 0.6
     return bool(read) and SequenceMatcher(None, read, _normalize(expected)).ratio() >= min_ratio
-
-
-def _normalize(text: str) -> str:
-    """去掉空白：OCR 在字之间有时多出空格。"""
-    return "".join(text.split())
-
-
-def _save_unrecognized(sw: LairSession, image: ImageChecker) -> None:
-    """把认不出租借宝可梦的这张截图存下来，之后能对着看。"""
-    folder = sw.config.log_dir / "rentals-unrecognized"
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{time.strftime('%Y%m%d-%H%M%S')}.jpg"
-    image.save(str(path))
-    logging.warning(f"截图存在 {path}")

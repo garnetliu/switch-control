@@ -3,13 +3,16 @@
 import logging
 import os
 import time
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from ruamel.yaml import YAML
 
 from .game_config import GameConfig
 from .map import Maps
 from .snapshot import MAX_LIVES, Choice, GameStateSnapshot, Shiny
+
+if TYPE_CHECKING:
+    from .samples import Sample
 
 
 class GameState:
@@ -75,6 +78,8 @@ class GameState:
         ]
         # 按 seed 预期的整个队伍（名字），研究员那里记下，下一场战斗读到队伍后核对并清成 None；不存档
         self.expected_team: list[str] | None = None
+        # 采样本时这一场刚存下的 battle 样本：读完队伍存下，读完对手补上对手；不存档
+        self.battle_sample: Sample | None = None
         # 已抓到的数量和顺序
         self.num_caught: int = state.get("num_caught", 0)
         self.caught: list[str] = state.get("caught", [])
@@ -105,6 +110,11 @@ class GameState:
     def lives(self) -> int:
         """还剩几条命：开局的命数减去这一局已经打完的各关倒下的次数。"""
         return MAX_LIVES - sum(self.faints)
+
+    @property
+    def in_boss_battle(self) -> bool:
+        """现在是不是第 4 场（已经抓到 3 只），对手是首领。"""
+        return self.num_caught == 3
 
     def start_run(self) -> None:
         """join 开始时调用：记下这一局的开始时间，清掉上一局打到一半的数据（崩溃后重跑也一样）。"""

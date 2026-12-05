@@ -1,15 +1,16 @@
 """步骤要游戏里的数据都调这里的函数：破解和没破解怎么拿，由这里决定。
 
 能读内存（sw.has_memory）时调 memory.py 里对应的函数；不能读内存时看画面认的调 screen_readers.py，
-还没做的抛 RuntimeError（任务 13、14 再做）。
+还没做的抛 RuntimeError（任务 14 再做）。
 用 memory.xxx(sw) 的写法调，测试里才能换掉模块上的函数。
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from . import memory, samples, screen_readers
+from . import battle_samples, memory, samples, screen_readers
 from .session import LairSession
+from .team_status import TeamStatus
 
 __all__ = [
     "Legends",
@@ -39,14 +40,6 @@ class Legends:
     caught: tuple[str, ...] | None
     ultra_beasts_unlocked: bool | None
     error: str | None = None
-
-
-@dataclass(frozen=True)
-class TeamStatus:
-    """team 是 [(name_id, 血量比例), ...]，第一只是自己；own_pp 是自己四个招式剩的 PP。"""
-
-    team: list[tuple[str, float]]
-    own_pp: list[int]
 
 
 def _require_memory(sw: LairSession, what: str) -> None:
@@ -95,9 +88,15 @@ def read_rentals(sw: LairSession) -> list[str]:
 
 
 def read_team(sw: LairSession) -> TeamStatus:
-    """队伍每只的血量比例，和自己的 PP。"""
-    _require_memory(sw, "读队伍")
-    return memory.read_team(sw)
+    """队伍每只是谁、血量比例，和自己的 PP；没破解的看画面认（要在战斗菜单出来的时候调）。
+
+    能读内存时，collect_samples 开着会在战斗菜单上存一份 battle 样本，在招式菜单上存一份 moves 样本。
+    """
+    if not sw.has_memory:
+        return screen_readers.read_team(sw)
+    status = memory.read_team(sw)
+    battle_samples.record_team(sw, status)
+    return status
 
 
 def read_hps_after_battle(sw: LairSession) -> list[tuple[str, float]]:
@@ -107,9 +106,12 @@ def read_hps_after_battle(sw: LairSession) -> list[tuple[str, float]]:
 
 
 def read_opponent(sw: LairSession) -> str:
-    """对手的 name_id。"""
-    _require_memory(sw, "读对手")
-    return memory.read_opponent(sw)
+    """对手的 name_id；没破解的看画面认。能读内存时，collect_samples 开着会把对手补进 read_team 存的 battle 样本。"""
+    if not sw.has_memory:
+        return screen_readers.read_opponent(sw)
+    name_id = memory.read_opponent(sw)
+    battle_samples.record_opponent(sw, name_id)
+    return name_id
 
 
 def log_battle_data(sw: LairSession, names: Sequence[str]) -> None:

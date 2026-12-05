@@ -15,9 +15,7 @@ from types import ModuleType
 
 import pytest
 
-from control_switch.device import Devices
 from control_switch.games.swsh.lair.session import LairSession
-from control_switch.settings import build_settings
 
 RatioRect = tuple[float, float, float, float]
 PaintWhite = Callable[[bytes, Sequence[RatioRect]], bytes]
@@ -52,21 +50,6 @@ def card_area(index: int) -> RatioRect:
 def answer_of(sample: Path) -> list[str]:
     """样本里内存读到的三只 name_id。"""
     return json.loads(sample.with_suffix(".json").read_text(encoding="utf-8"))
-
-
-@pytest.fixture
-def make_screen_session(
-    lair_root: Path, make_screen: Callable[..., object], controller: object
-) -> Callable[[bytes], LairSession]:
-    """返回一个函数：传入截图字节，返回没破解的机器（has_memory 是 False）上的 LairSession，屏幕一直是这张图。"""
-
-    def factory(picture: bytes) -> LairSession:
-        devices = Devices(make_screen([picture]), controller, None)  # type: ignore[arg-type]
-        sw = LairSession(build_settings({"memory": "none"}), devices)
-        assert sw.has_memory is False
-        return sw
-
-    return factory
 
 
 @pytest.mark.parametrize("sample", SAMPLES, ids=lambda sample: sample.stem)

@@ -320,3 +320,63 @@ def paint_white() -> PaintWhite:
 def selection_screen_without_dialog(paint_white: PaintWhite) -> bytes:
     """选宝可梦界面的截图，左下角的对话框涂成了白色（相当于对话框已经消失；第三张卡片的下半被一起涂掉了）。"""
     return paint_white(SELECTION_SCREEN.read_bytes(), [DIALOG_AREA])
+
+
+@pytest.fixture
+def make_screen_session(
+    lair_root: Path, make_screen: Callable[..., object], controller: object
+) -> Callable[[bytes], LairSession]:
+    """返回一个函数：传入截图字节，返回没破解的机器（has_memory 是 False）上的 LairSession，屏幕一直是这张图。"""
+
+    def factory(picture: bytes) -> LairSession:
+        devices = Devices(make_screen([picture]), controller, None)  # type: ignore[arg-type]
+        sw = LairSession(build_settings({"memory": "none"}), devices)
+        assert sw.has_memory is False
+        return sw
+
+    return factory
+
+
+class KeyScreen:
+    """假 Screen：平时显示 battle 那张截图，最后按的键在 by_key 里时显示这个键对应的截图。
+
+    比如 {"Y": 宝可梦列表}：按 Y 之后是列表，再按 B 回到 battle。FakeController 记着按过的键，这里直接看它。
+    """
+
+    def __init__(self, battle: bytes, by_key: Mapping[str, bytes], pressed: list[str]) -> None:
+        self._battle = battle
+        self._by_key = dict(by_key)
+        self._pressed = pressed
+
+    def pixel_peek(self) -> bytes:
+        if self._pressed:
+            return self._by_key.get(self._pressed[-1], self._battle)
+        return self._battle
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.fixture
+def make_key_session(
+    lair_root: Path, controller: Any, make_memory: Callable[..., Any]
+) -> Callable[..., LairSession]:
+    """返回一个函数：make(battle, by_key, memory=False)，屏幕是 KeyScreen(battle, by_key)，返回 LairSession。
+
+    memory 是 False 时是没破解的机器（settings 里 memory 是 none，has_memory 是 False），否则带假 Memory。
+    建好的 session 不是第 4 场、没有路线图。
+    """
+
+    def factory(
+        battle: bytes, by_key: Mapping[str, bytes] | None = None, memory: bool = False
+    ) -> LairSession:
+        screen = KeyScreen(battle, by_key or {}, controller.pressed)
+        settings = build_settings({}) if memory else build_settings({"memory": "none"})
+        devices = Devices(screen, controller, make_memory() if memory else None)  # type: ignore[arg-type]
+        sw = LairSession(settings, devices)
+        assert sw.has_memory is memory
+        sw.game.num_caught = 0
+        sw.game.maps = None
+        return sw
+
+    return factory

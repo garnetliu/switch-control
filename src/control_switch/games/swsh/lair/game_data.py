@@ -10,6 +10,7 @@ from control_switch.games.swsh.pokemon import Move, Pokemon
 
 from .boss import Boss
 from .game_config import GameConfig
+from .sprite_icons import ALLY_SCALE, OPPONENT_SCALE, load_icons
 
 
 class GameData:
@@ -18,6 +19,7 @@ class GameData:
     def __init__(self, config: GameConfig):
         self._config = config
         self._directory = config.data_dir
+        self._sprite_directory = self._directory / "pokemon_sprites"
         self._boss_pokemon: dict[str, Boss] | None = None
         self._lair_rows_cache: list[list] | None = None
         self._rental_pokemon_cache: dict[str, dict] | None = None
@@ -30,6 +32,9 @@ class GameData:
         self._boss_attack_defense_cache: dict[str, dict[str, list[float]]] | None = None
         self._max_move_rate_cache: dict[str, float] | None = None
         self._type_icons_cache: dict[str, Any] | None = None
+        self._name_aliases_cache: dict[str, list[str]] | None = None
+        self._ally_icons_cache: dict[str, Any] | None = None
+        self._opponent_icons_cache: dict[str, Any] | None = None
         self._boss_data_cache: dict[str, dict] | None = None
         self._lair_events_cache: dict[str, dict[str, dict[str, list[str]]]] | None = None
         self._rental_objects_cache: dict[str, Pokemon] | None = None
@@ -80,7 +85,13 @@ class GameData:
         return lair_rows
 
     def name_id(self, species: int, form: int) -> str:
-        """把游戏里的 species/form 转成项目数据里的 name_id。"""
+        """把游戏里的 species/form 转成项目数据里的 name_id。
+
+        租借宝可梦里战斗中会变形态的（莫鲁贝可的空腹花纹、谜拟丘的现形、古月鸟的吞食形态）按平常的形态算。
+        """
+        battle_form_species = (877, 778, 845)
+        if species in battle_form_species:
+            form = 0
         name_id = self._form_name_ids().get((species, form))
         if name_id is None and form == 0:
             name_id = self._rental_name_ids().get(species)
@@ -136,6 +147,42 @@ class GameData:
             }
             self._type_icons_cache = type_icons
         return type_icons
+
+    def ally_icons(self) -> dict[str, Any]:
+        """队友图标（战斗画面左上角）：{name_id: 白底的彩色图标}，放大到屏幕上的大小。
+
+        从 data/pokemon_sprites/ 的上游精灵大图切出来，见 lair/sprite_icons.py。租借宝可梦和首领都在里面。
+        """
+        icons = self._ally_icons_cache
+        if icons is None:
+            icons = load_icons(self._sprite_directory, self._icon_names(), ALLY_SCALE, gray=False)
+            self._ally_icons_cache = icons
+        return icons
+
+    def opponent_icons(self) -> dict[str, Any]:
+        """宝可梦列表上对手卡片的图标：{name_id: 白底的灰度图标}，放大到屏幕上的大小（只比明暗，因为屏幕上是红色的）。"""
+        icons = self._opponent_icons_cache
+        if icons is None:
+            icons = load_icons(
+                self._sprite_directory, self._icon_names(), OPPONENT_SCALE, gray=True
+            )
+            self._opponent_icons_cache = icons
+        return icons
+
+    def name_aliases(self) -> dict[str, list[str]]:
+        """游戏画面上显示的名字和数据文件里的不一样的：{name_id: [画面上的名字, ...]}，当前语言的。
+
+        数据文件里是 PKHeX 的名字，画面上是游戏里的（比如流氓熊猫在画面上是「霸道熊猫」）。
+        """
+        aliases = self._name_aliases_cache
+        if aliases is None:
+            aliases = self._load("name_aliases.json").get(self._config.language, {})
+            self._name_aliases_cache = aliases
+        return aliases
+
+    def _icon_names(self) -> list[str]:
+        """要图标的宝可梦：租借宝可梦加首领。"""
+        return [*self.rental_pokemon(), *self.boss_pokemon()]
 
     def pokemon_data(self, name_id: str) -> dict:
         """按 name_id 取完整数据，先在租借表里找，再找首领表。"""

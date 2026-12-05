@@ -192,7 +192,7 @@ def read_opponent(sw: LairSession) -> str:
     对手（首领也是）的内存记录都读一次记进日志，复盘和核对伤害用。
     """
     record = sw.pk8.read([sw.config.addresses.opponent])[0]
-    boss = sw.game.num_caught == 3
+    boss = sw.game.in_boss_battle
     # 首领不一定在租借宝可梦的表里，名字直接用这一局的首领，另外记下内存里的种类编号
     name = sw.game.boss if boss else sw.data.name_id(record.species, record.form)
     # 对手的特性、性格、性别、个体值：看它们是不是 seed 定死的（同一张图每局一样）
