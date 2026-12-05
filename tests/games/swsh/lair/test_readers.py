@@ -1,26 +1,52 @@
 """control_switch.games.swsh.lair.readers：步骤读游戏里的数据用的函数。
 
 能读内存（sw.has_memory 是 True）时调 memory.py 里对应的函数，返回值原样给出；
-不能读内存时除 log_battle_data 外都抛 RuntimeError（任务 12～14 再做没破解的做法），log_battle_data 什么都不做。
+不能读内存时 read_rentals 调 screen_readers.read_rentals（看画面），log_battle_data 什么都不做，
+其余的抛 RuntimeError（任务 13、14 再做没破解的做法）。
 memory.py 里的函数换成记下收到的参数、返回给定值的假函数（readers 里用 memory.xxx(sw) 的写法调，
 换模块上的属性才有用）。
 """
 
 import importlib
+import json
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+import cv2
+import numpy as np
 import pytest
 
 from control_switch.device import Devices
+from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.readers import Legends, TeamStatus
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.settings import build_settings
 
 readers: ModuleType = importlib.import_module("control_switch.games.swsh.lair.readers")
 memory: ModuleType = importlib.import_module("control_switch.games.swsh.lair.memory")
+
+
+SELECTION_SCREEN = Path(__file__).resolve().parents[3] / "images" / "选宝可梦的界面-有对话框.jpg"
+
+
+def dark_ratio(data: bytes) -> float:
+    """图片左下角对话框区域（Rects.rental_dialog）里亮度不超过 100 的像素占的比例。"""
+    decoded = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
+    assert decoded is not None
+    height, width = decoded.shape
+    (left, top), (right, bottom) = GameConfig.rects.rental_dialog
+    area = decoded[
+        round(top * height) : round(bottom * height), round(left * width) : round(right * width)
+    ]
+    return float((area <= 100).mean())
+
+
+def screen_readers_module() -> ModuleType:
+    """screen_readers 模块：用到时才导入，它还没有时不影响这个文件里别的测试。"""
+    return importlib.import_module("control_switch.games.swsh.lair.screen_readers")
+
 
 SessionFactory = Callable[..., LairSession]
 
@@ -197,7 +223,6 @@ RAISES_WITHOUT_MEMORY = [
     pytest.param(lambda sw: readers.read_legends(sw), id="read_legends"),
     pytest.param(lambda sw: readers.read_lair_notes(sw), id="read_lair_notes"),
     pytest.param(lambda sw: readers.read_seed(sw), id="read_seed"),
-    pytest.param(lambda sw: readers.read_rentals(sw), id="read_rentals"),
     pytest.param(lambda sw: readers.read_team(sw), id="read_team"),
     pytest.param(lambda sw: readers.read_hps_after_battle(sw), id="read_hps_after_battle"),
     pytest.param(lambda sw: readers.read_opponent(sw), id="read_opponent"),
@@ -225,3 +250,91 @@ def test_log_battle_data_does_nothing_when_machine_has_no_memory(
     forbid_all(monkeypatch)
     names: Sequence[str] = ["fraxure", "pangoro", "maractus", "galvantula", "cofagrigus"]
     assert readers.log_battle_data(sw_without_memory, names) is None
+
+
+# ---------------------------------------------------------------- read_rentals：看画面和存样本
+
+
+def test_read_rentals_reads_screen_when_machine_has_no_memory(
+    sw_without_memory: LairSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """has_memory 是 False：read_rentals 不抛错，调 screen_readers.read_rentals(sw)（只传 sw、只调一次），
+    返回它给的结果，memory.py 里的函数一个都没调。
+    """
+    forbid_all(monkeypatch)
+    recorder = Recorder(["pangoro", "", "maractus"])
+    monkeypatch.setattr(screen_readers_module(), "read_rentals", recorder)
+    assert readers.read_rentals(sw_without_memory) == ["pangoro", "", "maractus"]
+    assert recorder.calls == [(sw_without_memory,)]
+
+
+def test_read_rentals_with_memory_does_not_read_screen(
+    make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """has_memory 是 True：只调 memory.read_rentals，不调 screen_readers.read_rentals。"""
+    sw = make_lair_session()
+    install(monkeypatch, "read_rentals", ["pangoro", "galvantula", "maractus"])
+    monkeypatch.setattr(
+        screen_readers_module(), "read_rentals", forbid("screen_readers.read_rentals")
+    )
+    assert readers.read_rentals(sw) == ["pangoro", "galvantula", "maractus"]
+
+
+def test_read_rentals_with_memory_records_sample_when_collect_samples_is_on(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    selection_screen_without_dialog: bytes,
+) -> None:
+    """has_memory 是 True 且 collect_samples 开着：读完内存后在 runs/samples/swsh-lair/rentals/ 下存了一张 .png
+    和同名的 .json，json 里是读到的三只 name_id（顺序一样）。
+    """
+    monkeypatch.setattr(GameConfig, "root", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(GameConfig, "collect_samples", True)
+    names = ["pangoro", "galvantula", "maractus"]
+    sw = make_lair_session([selection_screen_without_dialog])
+    install(monkeypatch, "read_rentals", names)
+    assert readers.read_rentals(sw) == names
+    folder = tmp_path / "runs" / "samples" / "swsh-lair" / "rentals"
+    pictures = list(folder.glob("*.png"))
+    assert len(pictures) == 1
+    assert json.loads(pictures[0].with_suffix(".json").read_text(encoding="utf-8")) == names
+
+
+def test_read_rentals_with_memory_records_no_sample_when_collect_samples_is_off(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    selection_screen_without_dialog: bytes,
+) -> None:
+    """has_memory 是 True 但 collect_samples 关着（默认）：什么文件都没存。"""
+    monkeypatch.setattr(GameConfig, "root", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    assert GameConfig.collect_samples is False
+    sw = make_lair_session([selection_screen_without_dialog])
+    install(monkeypatch, "read_rentals", ["pangoro", "galvantula", "maractus"])
+    readers.read_rentals(sw)
+    assert not (tmp_path / "runs" / "samples").exists()
+
+
+def test_read_rentals_with_memory_records_sample_taken_after_dialog_is_gone(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    selection_screen_without_dialog: bytes,
+) -> None:
+    """先是有对话框的画面、后是对话框消失的画面：存下的 .png 是对话框消失之后的那张
+    （左下角对话框区域里暗色像素不到一半），不是有对话框的那张。
+    """
+    monkeypatch.setattr(GameConfig, "root", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(GameConfig, "collect_samples", True)
+    with_dialog = SELECTION_SCREEN.read_bytes()
+    assert dark_ratio(with_dialog) >= 0.5
+    sw = make_lair_session([with_dialog, selection_screen_without_dialog])
+    install(monkeypatch, "read_rentals", ["pangoro", "galvantula", "maractus"])
+    readers.read_rentals(sw)
+    folder = tmp_path / "runs" / "samples" / "swsh-lair" / "rentals"
+    (picture,) = folder.glob("*.png")
+    assert dark_ratio(picture.read_bytes()) < 0.5

@@ -10,6 +10,8 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import cv2
+import numpy as np
 import pytest
 
 from control_switch.clients import PokemonRecord
@@ -277,3 +279,44 @@ class FakePk8Reader:
 def make_pk8() -> Callable[[Mapping[int, PokemonRecord]], FakePk8Reader]:
     """返回一个函数：传入 {地址: 记录}，返回假的 Pk8Reader。"""
     return FakePk8Reader
+
+
+# ---------------------------------------------------------------- 选宝可梦界面的截图
+
+SELECTION_SCREEN = Path(__file__).resolve().parents[3] / "images" / "选宝可梦的界面-有对话框.jpg"
+
+# 比例的矩形：(左, 上, 右, 下)
+RatioRect = tuple[float, float, float, float]
+
+# 左下角「你可以租用宝可梦，并带上它去探险！」对话框，比实际的大一圈
+DIALOG_AREA: RatioRect = (0.24, 0.78, 0.76, 0.97)
+
+
+PaintWhite = Callable[[bytes, Sequence[RatioRect]], bytes]
+
+
+@pytest.fixture
+def paint_white() -> PaintWhite:
+    """返回一个函数：把图片（任意格式的字节）上每个比例矩形涂成白色，返回 PNG 字节。"""
+
+    def paint(data: bytes, areas: Sequence[RatioRect]) -> bytes:
+        decoded = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        assert decoded is not None
+        image = np.asarray(decoded).copy()
+        height, width = image.shape[:2]
+        for left, top, right, bottom in areas:
+            image[
+                round(top * height) : round(bottom * height),
+                round(left * width) : round(right * width),
+            ] = 255
+        ok, encoded = cv2.imencode(".png", image)
+        assert ok
+        return encoded.tobytes()
+
+    return paint
+
+
+@pytest.fixture
+def selection_screen_without_dialog(paint_white: PaintWhite) -> bytes:
+    """选宝可梦界面的截图，左下角的对话框涂成了白色（相当于对话框已经消失；第三张卡片的下半被一起涂掉了）。"""
+    return paint_white(SELECTION_SCREEN.read_bytes(), [DIALOG_AREA])

@@ -1,13 +1,14 @@
 """步骤要游戏里的数据都调这里的函数：破解和没破解怎么拿，由这里决定。
 
-能读内存（sw.has_memory）时调 memory.py 里对应的函数；不能读内存的做法还没做，抛 RuntimeError。
+能读内存（sw.has_memory）时调 memory.py 里对应的函数；不能读内存时看画面认的调 screen_readers.py，
+还没做的抛 RuntimeError（任务 13、14 再做）。
 用 memory.xxx(sw) 的写法调，测试里才能换掉模块上的函数。
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from . import memory
+from . import memory, samples, screen_readers
 from .session import LairSession
 
 __all__ = [
@@ -80,9 +81,17 @@ def read_seed(sw: LairSession) -> int:
 
 
 def read_rentals(sw: LairSession) -> list[str]:
-    """选宝可梦界面上三只租借宝可梦的 name_id，顺序和界面一样。"""
-    _require_memory(sw, "读租借的宝可梦")
-    return memory.read_rentals(sw)
+    """选宝可梦界面上三只租借宝可梦的 name_id，顺序和界面一样；没破解的看画面认，认不出的那一格是 ""。
+
+    能读内存时，collect_samples 开着会等对话框消失后存一份样本（截图和读到的三只）。
+    """
+    if not sw.has_memory:
+        return screen_readers.read_rentals(sw)
+    name_ids = memory.read_rentals(sw)
+    if sw.config.collect_samples:
+        screen_readers.wait_rental_dialog_gone(sw)
+        samples.record(sw, "rentals", name_ids)
+    return name_ids
 
 
 def read_team(sw: LairSession) -> TeamStatus:

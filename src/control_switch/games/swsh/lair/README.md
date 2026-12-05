@@ -10,3 +10,5 @@
 | battle | `steps/battle.py` | 选招式、决定要不要极巨化、记录天气场地和倒下次数 |
 | catch | `steps/catch.py` | 抓宝可梦，普通关决定换不换 |
 | select_pokemon | `steps/select_pokemon.py` | 查闪光，有闪光就带走，没有就不带走或重启保留路线；这一局选的是「不指定」时只打这一局，打完停止 |
+
+没破解的机器在选宝可梦界面看画面认三只租借宝可梦（`screen_readers.py`）。`GameConfig.collect_samples` 是采样本的开关：开着时，能读内存的机器在选宝可梦界面把截图和内存读到的三只存到 `runs/samples/swsh-lair/rentals/`，当看画面的标准答案（见 `samples.py`）。

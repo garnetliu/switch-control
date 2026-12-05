@@ -245,13 +245,15 @@ def test_catch_decides_with_hps_read_after_battle(
     """普通关：在「捕捉 / 不捕捉」的界面上读打完的血量写进 game.team，换不换按它算（不是这一场开始时的满血）。"""
     after = [("pangoro", 0.3), ("maractus", 1.0), ("galvantula", 0.5), ("cofagrigus", 1.0)]
     monkeypatch.setattr(readers_module, "read_hps_after_battle", lambda sw: list(after))
-    received = record_decision_hps(monkeypatch)
     sw = make_lair_session(
         [*throw_ball(fake_images), swap_menu(fake_images, ["1/1"]), black(fake_images)]
     )
     setup_first_stage(sw, prepare_run)
+    # 开局算整局的选择时也会调 decide_catch，要等开局算完再换成记录函数
+    received = record_decision_hps(monkeypatch)
     catch(sw)
-    assert received == [[0.3, 1.0, 0.5, 1.0]]
+    # 重算后面的选择时也会调 decide_catch，但不带血量（记成 []），只看带血量的那一次
+    assert [hps for hps in received if hps] == [[0.3, 1.0, 0.5, 1.0]]
     assert sw.game.team == after
 
 
@@ -269,14 +271,16 @@ def test_catch_keeps_battle_start_hps_and_warns_when_hps_after_battle_cannot_be_
         raise RuntimeError("战斗数据里的种类是 0")
 
     monkeypatch.setattr(readers_module, "read_hps_after_battle", fail)
-    received = record_decision_hps(monkeypatch)
     sw = make_lair_session(
         [*throw_ball(fake_images), swap_menu(fake_images, ["1/1"]), black(fake_images)]
     )
     setup_first_stage(sw, prepare_run)
+    # 开局算整局的选择时也会调 decide_catch，要等开局算完再换成记录函数
+    received = record_decision_hps(monkeypatch)
     sw.game.team = [(name, 0.5) for name in TEAM]
     assert catch(sw) == "path"
-    assert received == [[0.5, 0.5, 0.5, 0.5]]
+    # 重算后面的选择时也会调 decide_catch，但不带血量（记成 []），只看带血量的那一次
+    assert [hps for hps in received if hps] == [[0.5, 0.5, 0.5, 0.5]]
     assert any(
         "打完的血量没读出来，用这一场开始时的" in message and "种类是 0" in message
         for message in logged_messages(caplog)

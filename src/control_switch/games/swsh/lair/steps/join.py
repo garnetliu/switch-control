@@ -197,7 +197,7 @@ def _select_starter(sw: LairSession) -> bool:
     宝可梦信息都从内存读取：读到的三只和 game.candidates 一样就直接选首发，
     不一样就多取随机数重算（见 _matching_lair），从选首发起重新算。
     队友等第一场战斗再读（见 battle._read_team），选初始界面读不到队伍地址。
-    不能读内存时照旧抛 RuntimeError（见 readers），任务 15 再改。
+    不能读内存时三只看画面认（见 readers），没有 seed 算不出首发，先选第一只，真正的选法任务 15 再做。
     """
     # 不能用面板高亮判断界面是否出来：刚切出来时面板还在淡入，选中位置会看错
     wait_until(
@@ -207,6 +207,12 @@ def _select_starter(sw: LairSession) -> bool:
     )
 
     shown = readers.read_rentals(sw)
+    if not sw.has_memory:
+        logging.info(f"选宝可梦界面上的三只 {shown}，没破解不能算首发，选第一只")
+        sw.game.lock_pokemon_index = 0
+        _move_starter_cursor(sw)
+        sw.click("A", 0)
+        return False
     kept = sw.game.lock_path
     if shown != sw.game.candidates:
         seed = sw.game.seed

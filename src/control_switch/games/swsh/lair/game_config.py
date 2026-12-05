@@ -1,5 +1,6 @@
 """极巨大冒险的配置：路径、界面区域、游戏参数。"""
 
+from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 from typing import ClassVar
@@ -9,6 +10,36 @@ from control_switch.types import Hsv, Rect
 
 # 岔路口的光标区域：{(出发层号, 出发列号): (能走到的每一列的光标区域, ...)}
 PathCursors = dict[tuple[int, int], tuple[Rect, ...]]
+
+
+@dataclass(frozen=True)
+class RentalCardRects:
+    """选宝可梦界面右侧一张租借宝可梦卡片上要读的几块区域。"""
+
+    name: Rect
+    types: Rect
+    ability: Rect
+    moves: tuple[Rect, Rect, Rect, Rect]
+
+
+def _rental_card(index: int) -> RentalCardRects:
+    """第 index 张卡片（0 到 2）：三张卡片每张往下 0.258，上面的区域都是照第一张量的。"""
+    shift = index * 0.258
+
+    def at(left: float, top: float, right: float, bottom: float) -> Rect:
+        return ((left, top + shift), (right, bottom + shift))
+
+    # 招式四行，每行往下 0.0588，招式名在图标右边，不含右边的 PP
+    first, second, third, fourth = (
+        at(0.708, 0.159 + 0.0588 * row, 0.88, 0.197 + 0.0588 * row) for row in range(4)
+    )
+    return RentalCardRects(
+        name=at(0.485, 0.285, 0.665, 0.330),
+        # 属性标签有一或两个，区域留到标签往下两个的高度；左边不含宝可梦的图标
+        types=at(0.55, 0.155, 0.69, 0.27),
+        ability=at(0.485, 0.337, 0.665, 0.372),
+        moves=(first, second, third, fourth),
+    )
 
 
 class Addresses:
@@ -79,6 +110,14 @@ class Rects:
     lobby_menu: Rect = ((0.6, 0.65), (0.98, 0.92))
     # 选初始宝可梦界面左上角的「按顺序选择」
     starter_hint: Rect = ((0.015, 0.068), (0.14, 0.122))
+    # 选初始宝可梦界面右侧三张租借宝可梦卡片上的名字、属性、特性和招式
+    rental_cards: tuple[RentalCardRects, RentalCardRects, RentalCardRects] = (
+        _rental_card(0),
+        _rental_card(1),
+        _rental_card(2),
+    )
+    # 选初始宝可梦界面左下角的对话框（「你可以租用宝可梦，并带上它去探险！」），比实际的小一圈
+    rental_dialog: Rect = ((0.26, 0.80), (0.74, 0.93))
     # 选初始宝可梦界面右侧三个候选的名字区域，选中的是黑底
     starter_candidates: tuple[Rect, Rect, Rect] = (
         ((0.485, 0.150), (0.665, 0.385)),
@@ -305,6 +344,8 @@ class GameConfig(BaseConfig):
 
     # 要找的传说宝可梦，数据文件里的 name_id；None 是在研究员那里选「不指定」，首领从 seed 算（Lair.boss）
     boss: str | None = "yveltal"
+    # 开着时，能读内存的机器在要看画面的那一刻存截图和内存读到的值（见 samples.py），当看画面的标准答案
+    collect_samples: bool = False
     # 数据文件和图片资源
     data_dir = Path(str(files("control_switch.games.swsh") / "data"))
     # 运行状态快照：YAML 文件 runs/state/game.yaml

@@ -23,6 +23,7 @@ from typing import Any, cast
 
 import pytest
 
+from control_switch.device import Devices
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.game_state import GameState
 from control_switch.games.swsh.lair.lair import Lair
@@ -31,6 +32,7 @@ from control_switch.games.swsh.lair.readers import Legends
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.games.swsh.lair.snapshot import Choice
 from control_switch.session import Frame
+from control_switch.settings import build_settings
 from control_switch.types import Rect
 
 module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.steps.join")
@@ -968,6 +970,43 @@ def test_select_starter_replans_with_extra_random_numbers_when_rentals_on_screen
     assert sw.game.planned == [("catch", False), ("catch", False), ("catch", True)]
     assert any("对不上" in message for message in logged(caplog))
     assert controller.pressed == ["DDOWN", "DDOWN", "A"]
+
+
+def test_select_starter_selects_first_and_only_logs_when_machine_has_no_memory(
+    lair_root: Path,
+    make_screen: Callable[..., Any],
+    controller: Any,
+    fake_images: ImageFactory,
+    fake_notes: FakeNotes,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """没破解（has_memory 是 False）：三只看画面认（readers.read_rentals），只把它们记进日志，
+    不算首发，选第一只（lock_pokemon_index 是 0）：光标在第 2 只时按 DDOWN 两次（第 2 → 第 3 → 第 1，往下会绕回去）
+    再按 A，返回 False；不调 _matching_lair，也不读 seed。
+    """
+    caplog.set_level(logging.DEBUG)
+
+    def forbid(*args: object) -> object:
+        raise AssertionError("没破解不该重算")
+
+    monkeypatch.setattr(module, "_matching_lair", forbid)
+    monkeypatch.setattr(readers, "read_rentals", lambda sw: ["a", "b", "c"])
+    screen = make_screen(
+        [
+            starter_screen(fake_images),
+            cursor(fake_images, 1),
+            cursor(fake_images, 2),
+            cursor(fake_images, 0),
+        ]
+    )
+    sw = LairSession(build_settings({"memory": "none"}), Devices(screen, controller, None))
+    assert sw.has_memory is False
+    assert module._select_starter(sw) is False
+    assert sw.game.lock_pokemon_index == 0
+    assert controller.pressed == ["DDOWN", "DDOWN", "A"]
+    assert any("a" in message and "b" in message and "c" in message for message in logged(caplog))
+    assert "read_seed" not in fake_notes.calls
 
 
 # ---------------------------------------------------------------- _move_starter_cursor
