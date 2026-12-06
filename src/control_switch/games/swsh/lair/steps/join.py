@@ -44,28 +44,35 @@ def _prepare_run(sw: LairSession) -> None:
     new_log(sw, "start")
     # 上一局没出错，截图丢掉
     sw.frames.clear()
+    # 极矿石和球都是这一局读到的，先清掉上一局的
+    sw.game.clear_run_readings()
 
     rects = sw.config.rects
-    press_until(
-        sw,
-        lambda: sw.click("A", 0),
-        lambda screen: (
+
+    def opening_menu_shown(screen: ImageChecker) -> bool:
+        readers.note_ore(sw, screen)
+        return (
             menu_last_item(screen, rects.menu_search, dialog=rects.white_center_line1)
             == "还是先算了"
-        ),
-        "开场白的菜单",
-    )
-    press_until(
-        sw,
-        lambda: sw.click("B", 0),
-        lambda screen: not screen.read_text(rects.white_center_line1),
-        "对话框消失",
-    )
+        )
+
+    def dialog_gone(screen: ImageChecker) -> bool:
+        readers.note_ore(sw, screen)
+        return not screen.read_text(rects.white_center_line1)
+
+    press_until(sw, lambda: sw.click("A", 0), opening_menu_shown, "开场白的菜单")
+    press_until(sw, lambda: sw.click("B", 0), dialog_gone, "对话框消失")
     # 罚款在上面的对话里已经付过了，这时读到的是付完之后的数量
-    sw.game.dynite_ore = readers.read_ore(sw)
-    sw.game.save()
-    logging.info(f"极矿石还有 {sw.game.dynite_ore} 个")
+    ore = readers.read_ore(sw)
+    if ore is None:
+        logging.info("极矿石：没读到（只有锁定地图、重启游戏后交罚款的那段对话才显示）")
+    else:
+        sw.game.dynite_ore = ore
+        sw.game.save()
+        logging.info(f"极矿石还有 {ore} 个")
     counts = readers.read_balls(sw)
+    if not counts:
+        logging.info("球：没读到")
     for ball in dict.fromkeys((sw.config.base_ball, sw.config.legendary_ball)):
         if ball in counts:
             logging.info(f"抓宝可梦用的{ball}还有 {counts[ball]} 个")

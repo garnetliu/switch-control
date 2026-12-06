@@ -14,3 +14,5 @@
 没破解的机器在选宝可梦界面看画面认三只租借宝可梦（`screen_readers.py`）。`GameConfig.collect_samples` 是采样本的开关：开着时，能读内存的机器在选宝可梦界面把截图和内存读到的三只存到 `runs/samples/swsh-lair/rentals/`，当看画面的标准答案（见 `samples.py`）。
 
 没破解时战斗数据（队伍、血量、自己的 PP、对手）看画面读（`screen_battle.py`），队友和同名不同样子的对手靠上游的精灵小图认（`data/pokemon_sprites/`，`sprite_icons.py`）；`collect_samples` 开着时战斗里还会存 `battle`、`moves`、`opponent_list` 样本（`battle_samples.py`）。
+
+极矿石只在锁定地图、重启游戏后交罚款的那段科学家对话里显示（对话框第一行是「N个极矿石作为罚款。」），右上角有橙色底的数量。没破解时 `join` 过对话时记下那一张再读；第一次跟科学家说话、不锁定的局里不显示，读不到写「没读到」（`game.dynite_ore` 不改），不报错；战报用这一局记下的值。球只知道这一局在选球界面看到过的（`catch` 记进 `game.balls`）。`collect_samples` 开着时，能读内存的机器在显示极矿石的那一刻存 `ore` 样本，没出现这样的画面就不存。

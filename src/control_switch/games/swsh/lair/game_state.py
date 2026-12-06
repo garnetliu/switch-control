@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, cast
 
 from ruamel.yaml import YAML
 
+from control_switch.verify import ImageChecker
+
 from .game_config import GameConfig
 from .map import Maps
 from .snapshot import MAX_LIVES, Choice, GameStateSnapshot, Shiny
@@ -80,6 +82,14 @@ class GameState:
         self.expected_team: list[str] | None = None
         # 采样本时这一场刚存下的 battle 样本：读完队伍存下，读完对手补上对手；不存档
         self.battle_sample: Sample | None = None
+        # 这一局读到的、只在这一局有效的数据，都不存档，join 过科学家的对话之前由 clear_run_readings 清掉：
+        # 和科学家对话时右上角显示着极矿石数量的那一张截图（读极矿石时取走）；
+        # 没破解时这一局读到的极矿石（None 是看了没读到）和读过了没有；这一局在选球界面看到过的球和数量
+        # （game.balls 存档，会带着上一局的）
+        self.ore_screen: ImageChecker | None = None
+        self.run_ore: int | None = None
+        self.run_ore_read = False
+        self.balls_seen: dict[str, int] = {}
         # 已抓到的数量和顺序
         self.num_caught: int = state.get("num_caught", 0)
         self.caught: list[str] = state.get("caught", [])
@@ -115,6 +125,18 @@ class GameState:
     def in_boss_battle(self) -> bool:
         """现在是不是第 4 场（已经抓到 3 只），对手是首领。"""
         return self.num_caught == 3
+
+    def record_ball(self, ball: str, count: int) -> None:
+        """选球界面上看到 ball 还剩 count 个：记进存档的 balls，也记进这一局看到的 balls_seen。"""
+        self.balls[ball] = count
+        self.balls_seen[ball] = count
+
+    def clear_run_readings(self) -> None:
+        """一局开始（join 过科学家的对话之前）调用：清掉上一局留下的、只在一局里有效的读数。"""
+        self.ore_screen = None
+        self.run_ore = None
+        self.run_ore_read = False
+        self.balls_seen = {}
 
     def start_run(self) -> None:
         """join 开始时调用：记下这一局的开始时间，清掉上一局打到一半的数据（崩溃后重跑也一样）。"""

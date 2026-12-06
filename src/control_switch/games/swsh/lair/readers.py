@@ -1,12 +1,14 @@
 """步骤要游戏里的数据都调这里的函数：破解和没破解怎么拿，由这里决定。
 
 能读内存（sw.has_memory）时调 memory.py 里对应的函数；不能读内存时看画面认的调 screen_readers.py，
-还没做的抛 RuntimeError（任务 14 再做）。
+其余不能读内存的抛 RuntimeError。
 用 memory.xxx(sw) 的写法调，测试里才能换掉模块上的函数。
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+
+from control_switch.verify import ImageChecker
 
 from . import battle_samples, memory, samples, screen_readers
 from .session import LairSession
@@ -16,6 +18,7 @@ __all__ = [
     "Legends",
     "TeamStatus",
     "log_battle_data",
+    "note_ore",
     "read_balls",
     "read_hps_after_battle",
     "read_lair_notes",
@@ -120,13 +123,36 @@ def log_battle_data(sw: LairSession, names: Sequence[str]) -> None:
         memory.log_battle_data(sw, names)
 
 
-def read_ore(sw: LairSession) -> int:
-    """极矿石的数量。"""
-    _require_memory(sw, "读极矿石的数量")
-    return memory.ore_count(sw)
+def note_ore(sw: LairSession, image: ImageChecker) -> None:
+    """和科学家对话时每看到一张截图调一次：记下右上角显示着极矿石数量的那一张，read_ore 读的时候用。
+
+    极矿石只在对话的某几句显示，读数量的时候对话早就过去了。能读内存的机器只在 collect_samples 开着时记：存样本要用这一张。
+    """
+    if not sw.has_memory or sw.config.collect_samples:
+        screen_readers.note_ore(sw, image)
+
+
+def read_ore(sw: LairSession) -> int | None:
+    """极矿石的数量；没破解的看 note_ore 记下的那张截图，右上角没有数量或读不出是 None。
+
+    没破解时这一局只看一次画面，之后再调给同样的结果（见 screen_readers.read_ore）。
+    能读内存时每次都读内存；collect_samples 开着、note_ore 记下了截图时存一份 ore 样本，用的就是那张
+    （存了就取走，之后再调不会重复存；没记过，对话里没出现显示极矿石的画面，就不存）。
+    """
+    if not sw.has_memory:
+        return screen_readers.read_ore(sw)
+    count = memory.ore_count(sw)
+    shown = screen_readers.take_ore_screen(sw)
+    if shown is not None:
+        samples.record(sw, "ore", count, shown)
+    return count
 
 
 def read_balls(sw: LairSession) -> dict[str, int]:
-    """球的数量，不知道道具编号的球不在结果里。"""
-    _require_memory(sw, "读球的数量")
+    """球的数量；没破解的只知道这一局在选球界面看到过哪些球、各多少个，一次都没看到过是空的。
+
+    能读内存时不知道道具编号的球不在结果里。
+    """
+    if not sw.has_memory:
+        return screen_readers.read_balls(sw)
     return memory.ball_counts(sw)

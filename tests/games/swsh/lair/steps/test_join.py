@@ -15,6 +15,7 @@ read_seed、read_legends、read_rentals，给极矿石和球、Lair note（四�
 
 import importlib
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,6 +39,15 @@ from control_switch.types import Rect
 module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.steps.join")
 readers: ModuleType = importlib.import_module("control_switch.games.swsh.lair.readers")
 join = module.join
+select_pokemon: ModuleType = importlib.import_module(
+    "control_switch.games.swsh.lair.steps.select_pokemon"
+)
+# 换成假的之前的真函数（autouse 的 default_counts 会换掉 readers 上的这两个）
+REAL_READ_ORE = readers.read_ore
+REAL_READ_BALLS = readers.read_balls
+ORE_SAMPLE = (
+    Path(__file__).resolve().parents[1] / "samples" / "ore" / "20261206-080501.png"
+).read_bytes()
 
 
 def run_plan_module() -> ModuleType:
@@ -314,6 +324,146 @@ def test_join_logs_ore_and_ball_counts_before_start_run(
     at_start_run = prepare_run(sw, monkeypatch, controller)
     assert "极矿石还有 37 个" in at_start_run.log
     assert "抓宝可梦用的究极球还有 25 个" in at_start_run.log
+
+
+def test_join_keeps_ore_count_and_logs_not_read_when_read_ore_returns_none(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    root_logger: logging.Logger,
+    set_counts: SetCounts,
+) -> None:
+    """readers.read_ore 返回 None（没读到极矿石）：准备不报错、调到 start_run，game.dynite_ore 不改（原来是 50），
+    日志里有「极矿石：没读到」，没有「极矿石还有」。
+    """
+    set_counts(ore=None)
+    sw = make_lair_session([screens["menu"], screens["gone"]])
+    sw.game.dynite_ore = 50
+    at_start_run = prepare_run(sw, monkeypatch, controller)
+    assert at_start_run.ore == 50
+    assert sw.game.dynite_ore == 50
+    assert "极矿石：没读到" in at_start_run.log
+    assert "极矿石还有" not in at_start_run.log
+
+
+def test_join_does_not_fail_when_read_balls_returns_empty(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    root_logger: logging.Logger,
+    set_counts: SetCounts,
+) -> None:
+    """readers.read_balls 返回空的（没读到球）：准备不报错，照常调到 start_run，极矿石照常记（37）。"""
+    set_counts(ore=37, balls={})
+    sw = make_lair_session([screens["menu"], screens["gone"]])
+    at_start_run = prepare_run(sw, monkeypatch, controller)
+    assert at_start_run.ore == 37
+
+
+def test_join_without_memory_notes_ore_screen_in_dialog_and_records_count_read_from_it(
+    make_lair_session_without_memory: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    root_logger: logging.Logger,
+) -> None:
+    """没破解的机器：和科学家对话时第一张截图右上角显示着极矿石（样本 20261206-080501，内存读到的是 996），
+    后面是开场白的菜单、对话框消失。_prepare_run 过对话时把截图记下，之后读出 996：
+    game.dynite_ore 是 996，日志里有「极矿石还有 996 个」。
+    """
+    monkeypatch.setattr(readers, "read_ore", REAL_READ_ORE)
+    sw = make_lair_session_without_memory([ORE_SAMPLE, screens["menu"], screens["gone"]])
+    assert sw.has_memory is False
+    at_start_run = prepare_run(sw, monkeypatch, controller)
+    assert at_start_run.ore == 996
+    assert sw.game.dynite_ore == 996
+    assert "极矿石还有 996 个" in at_start_run.log
+
+
+def test_join_without_memory_logs_balls_not_read_when_game_has_balls_from_earlier_run(
+    make_lair_session_without_memory: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    root_logger: logging.Logger,
+) -> None:
+    """没破解的机器，game.balls 里留着上一局的 {"究极球": 20}，这一局还没进过选球界面：
+    准备时日志里是「球：没读到」，没有「抓宝可梦用的究极球还有 20 个」。
+    """
+    monkeypatch.setattr(readers, "read_balls", REAL_READ_BALLS)
+    sw = make_lair_session_without_memory([screens["menu"], screens["gone"]])
+    sw.game.balls = {"究极球": 20}
+    at_start_run = prepare_run(sw, monkeypatch, controller)
+    assert "球：没读到" in at_start_run.log
+    assert "还有 20 个" not in at_start_run.log
+
+
+NO_ORE_DIALOG = (IMAGES / "科学家对话-x00-没有极矿石.jpg").read_bytes()
+
+
+def test_join_without_memory_logs_ore_not_read_when_dialog_never_shows_it_even_if_game_has_old_count(
+    make_lair_session_without_memory: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    root_logger: logging.Logger,
+) -> None:
+    """没破解的机器，game.dynite_ore 是以前读到的 996，这一局对话里右上角没有极矿石
+    （帧序列：x00 截图、开场白菜单、对话框消失），用真的 read_ore：日志里有「极矿石：没读到」，
+    没有「极矿石还有」，game.dynite_ore 还是 996。
+    """
+    monkeypatch.setattr(readers, "read_ore", REAL_READ_ORE)
+    sw = make_lair_session_without_memory([NO_ORE_DIALOG, screens["menu"], screens["gone"]])
+    sw.game.dynite_ore = 996
+    at_start_run = prepare_run(sw, monkeypatch, controller)
+    assert "极矿石：没读到" in at_start_run.log
+    assert "极矿石还有" not in at_start_run.log
+    assert sw.game.dynite_ore == 996
+
+
+def test_join_without_memory_then_report_says_ore_not_read_when_dialog_never_shows_it(
+    make_lair_session_without_memory: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    root_logger: logging.Logger,
+) -> None:
+    """同上的一局（game.dynite_ore 是旧的 996，对话里没显示极矿石）接着 _report：
+    「剩余」一行写「极矿石：没读到」，不写 996，也不去截当前画面（sw.frames 没多）。
+    """
+    monkeypatch.setattr(readers, "read_ore", REAL_READ_ORE)
+    sw = make_lair_session_without_memory([NO_ORE_DIALOG, screens["menu"], screens["gone"]])
+    sw.game.dynite_ore = 996
+    prepare_run(sw, monkeypatch, controller)
+    sw.game.started = time.time()
+    frames_before = len(sw.frames)
+    select_pokemon._report(sw, [], [], False, "不锁定")
+    (line,) = [
+        line for line in cast(Any, sw.notifier).sent[0][0].splitlines() if line.startswith("剩余：")
+    ]
+    assert "极矿石：没读到" in line
+    assert "996" not in line
+    assert len(sw.frames) == frames_before
+
+
+def test_join_without_memory_logs_balls_not_read_when_previous_run_in_same_process_saw_balls(
+    make_lair_session_without_memory: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    root_logger: logging.Logger,
+) -> None:
+    """没破解的机器，同一个进程里上一局的 catch 记下了 game.balls_seen={"究极球": 25}，这一局还没进过选球界面，
+    用真的 read_balls 跑准备：日志里有「球：没读到」，没有「还有 25 个」。
+    """
+    monkeypatch.setattr(readers, "read_balls", REAL_READ_BALLS)
+    sw = make_lair_session_without_memory([screens["menu"], screens["gone"]])
+    sw.game.balls_seen = {"究极球": 25}
+    at_start_run = prepare_run(sw, monkeypatch, controller)
+    assert "球：没读到" in at_start_run.log
+    assert "还有 25 个" not in at_start_run.log
 
 
 def test_join_warns_when_ball_has_no_item_number(

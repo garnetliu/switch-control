@@ -80,10 +80,10 @@ def readers_module() -> ModuleType:
 @pytest.fixture
 def set_counts(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
     """返回一个函数：把 readers.read_ore、readers.read_balls 换成返回给定数量的函数。
-    ore 不给是 37；balls 是 {球名: 数量}，不给是 {"究极球": 25}。
+    ore 不给是 37，给 None 是没读到极矿石；balls 是 {球名: 数量}，不给是 {"究极球": 25}。
     """
 
-    def install(ore: int = 37, balls: Mapping[str, int] | None = None) -> None:
+    def install(ore: int | None = 37, balls: Mapping[str, int] | None = None) -> None:
         counts = {"究极球": 25} if balls is None else dict(balls)
         monkeypatch.setattr(readers_module(), "read_ore", lambda sw: ore)
         monkeypatch.setattr(readers_module(), "read_balls", lambda sw: dict(counts))
@@ -136,3 +136,18 @@ def prepare_run(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Lair]:
         return lair
 
     return prepare
+
+
+@pytest.fixture
+def make_lair_session_without_memory(
+    make_lair_session: Callable[..., LairSession], monkeypatch: pytest.MonkeyPatch
+) -> Callable[..., LairSession]:
+    """返回一个函数：参数同 make_lair_session，建出来的 LairSession 没有读内存的设备（has_memory 是 False）。"""
+
+    def factory(*args: object, **kwargs: object) -> LairSession:
+        sw = make_lair_session(*args, **kwargs)
+        monkeypatch.setattr(sw, "_memory", None)
+        assert sw.has_memory is False
+        return sw
+
+    return factory

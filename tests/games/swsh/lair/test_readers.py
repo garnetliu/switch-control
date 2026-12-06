@@ -2,7 +2,7 @@
 
 能读内存（sw.has_memory 是 True）时调 memory.py 里对应的函数，返回值原样给出；
 不能读内存时 read_rentals、read_team、read_opponent 调 screen_readers 里的同名函数（看画面），log_battle_data 什么都不做，
-其余的抛 RuntimeError（任务 13、14 再做没破解的做法）。
+其余的抛 RuntimeError。read_ore、read_balls（任务 14）没破解时调 screen_readers 里的同名函数。
 memory.py 里的函数换成记下收到的参数、返回给定值的假函数（readers 里用 memory.xxx(sw) 的写法调，
 换模块上的属性才有用）。
 """
@@ -23,12 +23,15 @@ from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.readers import Legends, TeamStatus
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.settings import build_settings
+from control_switch.verify import ImageChecker
 
 readers: ModuleType = importlib.import_module("control_switch.games.swsh.lair.readers")
 memory: ModuleType = importlib.import_module("control_switch.games.swsh.lair.memory")
 
 
 SAMPLES_DIR = Path(__file__).parent / "samples"
+ORE_SAMPLES = sorted((SAMPLES_DIR / "ore").glob("*.png"))
+IMAGES = Path(__file__).resolve().parents[3] / "images"
 SELECTION_SCREEN = Path(__file__).resolve().parents[3] / "images" / "选宝可梦的界面-有对话框.jpg"
 
 
@@ -225,8 +228,6 @@ RAISES_WITHOUT_MEMORY = [
     pytest.param(lambda sw: readers.read_lair_notes(sw), id="read_lair_notes"),
     pytest.param(lambda sw: readers.read_seed(sw), id="read_seed"),
     pytest.param(lambda sw: readers.read_hps_after_battle(sw), id="read_hps_after_battle"),
-    pytest.param(lambda sw: readers.read_ore(sw), id="read_ore"),
-    pytest.param(lambda sw: readers.read_balls(sw), id="read_balls"),
 ]
 
 
@@ -347,6 +348,10 @@ def test_read_rentals_with_memory_records_sample_taken_after_dialog_is_gone(
     [
         pytest.param("read_team", TEAM_STATUS, id="read_team"),
         pytest.param("read_opponent", "fraxure", id="read_opponent"),
+        pytest.param("read_ore", 37, id="read_ore"),
+        pytest.param("read_ore", None, id="read_ore-unreadable"),
+        pytest.param("read_balls", {"究极球": 25, "大师球": 2}, id="read_balls"),
+        pytest.param("read_balls", {}, id="read_balls-none-seen"),
     ],
 )
 def test_reader_reads_screen_when_machine_has_no_memory(
@@ -365,13 +370,22 @@ def test_reader_reads_screen_when_machine_has_no_memory(
     assert recorder.calls == [(sw_without_memory,)]
 
 
-@pytest.mark.parametrize("reader", ["read_team", "read_opponent"])
+WITH_MEMORY_RESULTS: dict[str, tuple[str, object]] = {
+    "read_team": ("read_team", TEAM_STATUS),
+    "read_opponent": ("read_opponent", "fraxure"),
+    "read_ore": ("ore_count", 37),
+    "read_balls": ("ball_counts", {"究极球": 25}),
+}
+
+
+@pytest.mark.parametrize("reader", ["read_team", "read_opponent", "read_ore", "read_balls"])
 def test_reader_with_memory_does_not_read_screen(
     make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch, reader: str
 ) -> None:
     """has_memory 是 True：只调 memory.py 里的函数，不调 screen_readers 里的同名函数。"""
     sw = make_lair_session()
-    install(monkeypatch, reader, TEAM_STATUS if reader == "read_team" else "fraxure")
+    memory_function, result = WITH_MEMORY_RESULTS[reader]
+    install(monkeypatch, memory_function, result)
     monkeypatch.setattr(screen_readers_module(), reader, forbid(f"screen_readers.{reader}"))
     getattr(readers, reader)(sw)
 
@@ -446,3 +460,70 @@ def test_read_team_and_read_opponent_with_memory_record_no_sample_when_collect_s
     readers.read_opponent(sw)
     assert not (tmp_path / "runs" / "samples").exists()
     assert controller.pressed == []
+
+
+# ---------------------------------------------------------------- read_ore：存样本
+
+
+def test_read_ore_with_memory_records_sample_of_noted_screen_when_collect_samples_is_on(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """has_memory 是 True 且 collect_samples 开着：对话里调 note_ore 记下一张右上角显示极矿石的截图（ore 样本），
+    read_ore 读完内存后在 runs/samples/swsh-lair/ore/ 下存了这一张 .png 和同名的 .json，json 里是读到的数量（整数 37）。
+    """
+    monkeypatch.setattr(GameConfig, "root", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(GameConfig, "collect_samples", True)
+    picture = ORE_SAMPLES[0].read_bytes()
+    sw = make_lair_session([b"blank"])
+    install(monkeypatch, "ore_count", 37)
+    readers.note_ore(sw, ImageChecker(picture))
+    assert readers.read_ore(sw) == 37
+    folder = tmp_path / "runs" / "samples" / "swsh-lair" / "ore"
+    (saved,) = folder.glob("*.png")
+    assert json.loads(saved.with_suffix(".json").read_text(encoding="utf-8")) == 37
+
+
+def test_read_ore_with_memory_records_no_sample_when_no_ore_screen_was_noted(
+    make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """has_memory 是 True、collect_samples 开着，但对话里没记到显示极矿石的截图（没调 note_ore，
+    或只调了右上角没有极矿石的截图）：read_ore 照常返回内存里的数量，不存 ore 样本。
+    """
+    monkeypatch.setattr(GameConfig, "root", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(GameConfig, "collect_samples", True)
+    sw = make_lair_session([b"blank"])
+    install(monkeypatch, "ore_count", 37)
+    no_ore = (IMAGES / "科学家对话-上次途中退出了吧-没有极矿石.jpg").read_bytes()
+    readers.note_ore(sw, ImageChecker(no_ore))
+    assert readers.read_ore(sw) == 37
+    assert not (tmp_path / "runs" / "samples" / "swsh-lair" / "ore").exists()
+
+
+def test_read_ore_with_memory_records_no_sample_when_collect_samples_is_off(
+    make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """has_memory 是 True 但 collect_samples 关着（默认）：什么文件都没存。"""
+    monkeypatch.setattr(GameConfig, "root", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    assert GameConfig.collect_samples is False
+    sw = make_lair_session()
+    install(monkeypatch, "ore_count", 37)
+    readers.read_ore(sw)
+    assert not (tmp_path / "runs" / "samples").exists()
+
+
+def test_read_ore_without_memory_records_no_sample_even_when_collect_samples_is_on(
+    sw_without_memory: LairSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """has_memory 是 False、collect_samples 开着：没有内存给的答案，不存样本。"""
+    monkeypatch.setattr(GameConfig, "root", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(GameConfig, "collect_samples", True)
+    forbid_all(monkeypatch)
+    monkeypatch.setattr(screen_readers_module(), "read_ore", Recorder(37))
+    assert readers.read_ore(sw_without_memory) == 37
+    assert not (tmp_path / "runs" / "samples").exists()

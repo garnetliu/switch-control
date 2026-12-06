@@ -24,6 +24,17 @@ from control_switch.device import Controller
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.game_state import GameState
 from control_switch.games.swsh.lair.session import LairSession
+from control_switch.verify import ImageChecker
+
+readers_module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.readers")
+memory_module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.memory")
+REAL_READ_ORE = readers_module.read_ore
+ORE_SAMPLE = (
+    Path(__file__).resolve().parents[1] / "samples" / "ore" / "20261206-080501.png"
+).read_bytes()
+NO_ORE_PICTURE = (
+    Path(__file__).resolve().parents[4] / "images" / "科学家对话-上次途中退出了吧-没有极矿石.jpg"
+).read_bytes()
 
 module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.steps.select_pokemon")
 select_pokemon = module.select_pokemon
@@ -880,6 +891,120 @@ def test_report_without_route_shows_question_marks(
         "剩余：极矿石 37 个，究极球 25 个\n"
         "```"
     )
+
+
+def left_line(sw: LairSession) -> str:
+    """发出的战报里「剩余：」那一行。"""
+    (line,) = [
+        line for line in notifier_of(sw).sent[0][0].splitlines() if line.startswith("剩余：")
+    ]
+    return line
+
+
+def test_report_says_ore_not_read_when_read_ore_returns_none(
+    make_lair_session: SessionFactory, set_counts: Callable[..., None]
+) -> None:
+    """readers.read_ore 返回 None（没读到极矿石）：_report 不报错，「剩余」一行里写「极矿石」没读到、不出现 None，
+    球照常写（究极球 25 个）。
+    """
+    set_counts(ore=None, balls={"究极球": 25})
+    sw = make_lair_session()
+    sw.game.started = time.time()
+    module._report(sw, [], [], False, "不锁定")
+    line = left_line(sw)
+    assert "极矿石" in line
+    assert "没读到" in line
+    assert "None" not in line
+    assert "究极球 25 个" in line
+    assert "球：没读到" not in line
+
+
+def test_report_says_balls_not_read_when_read_balls_is_empty(
+    make_lair_session: SessionFactory, set_counts: Callable[..., None]
+) -> None:
+    """readers.read_balls 返回空的：_report 不报错，「剩余」一行里写「球：没读到」，极矿石照常写（37 个）。"""
+    set_counts(ore=37, balls={})
+    sw = make_lair_session()
+    sw.game.started = time.time()
+    module._report(sw, [], [], False, "不锁定")
+    line = left_line(sw)
+    assert "极矿石 37 个" in line
+    assert "球：没读到" in line
+
+
+def test_report_says_both_not_read_when_neither_ore_nor_balls_were_read(
+    make_lair_session: SessionFactory, set_counts: Callable[..., None]
+) -> None:
+    """极矿石是 None、球是空的：_report 不报错，战报照常发出，「剩余」一行里有「球：没读到」。"""
+    set_counts(ore=None, balls={})
+    sw = make_lair_session()
+    sw.game.started = time.time()
+    module._report(sw, [], [], False, "不锁定")
+    assert len(notifier_of(sw).sent) == 1
+    assert "球：没读到" in left_line(sw)
+
+
+def test_report_without_memory_shows_ore_count_read_this_run_without_taking_screenshot(
+    make_lair_session_without_memory: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """没破解的机器，这一局和科学家对话时记下了右上角显示极矿石的截图（样本 080501，内存读到 996），
+    read_ore 读出 996（join 把它写进 game.dynite_ore）：_report 的「剩余」一行写「极矿石 996 个」，
+    不去截当前画面（sw.frames 没多）。
+    """
+    monkeypatch.setattr(readers_module, "read_ore", REAL_READ_ORE)
+    sw = make_lair_session_without_memory([NO_ORE_PICTURE])
+    readers_module.note_ore(sw, ImageChecker(ORE_SAMPLE))
+    ore = readers_module.read_ore(sw)
+    assert ore == 996
+    sw.game.dynite_ore = ore
+    sw.game.started = time.time()
+    frames_before = len(sw.frames)
+    module._report(sw, [], [], False, "不锁定")
+    assert "极矿石 996 个" in left_line(sw)
+    assert len(sw.frames) == frames_before
+
+
+def test_report_without_memory_says_ore_not_read_when_this_run_did_not_show_it_even_if_game_has_old_count(
+    make_lair_session_without_memory: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """没破解的机器，game.dynite_ore 里是以前读到的 50，这一局对话里右上角没有极矿石（note_ore 只收到没有极矿石的截图），
+    read_ore 返回 None：_report 的「剩余」一行写「极矿石：没读到」，不写「50」，也不去截当前画面。
+    """
+    monkeypatch.setattr(readers_module, "read_ore", REAL_READ_ORE)
+    sw = make_lair_session_without_memory([NO_ORE_PICTURE])
+    sw.game.dynite_ore = 50
+    readers_module.note_ore(sw, ImageChecker(NO_ORE_PICTURE))
+    assert readers_module.read_ore(sw) is None
+    sw.game.started = time.time()
+    frames_before = len(sw.frames)
+    module._report(sw, [], [], False, "不锁定")
+    line = left_line(sw)
+    assert "极矿石：没读到" in line
+    assert "50" not in line
+    assert len(sw.frames) == frames_before
+
+
+def test_report_with_memory_does_not_log_missing_ore_sample_after_join_read_ore(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """能读内存、collect_samples 开着：对话里 note_ore 记下一张 ore 样本图，join 里 read_ore 存了样本，
+    之后 _report 不应该再打「不存 ore 样本」的日志（那是误导：这一局的样本已经存过了）。
+    """
+    monkeypatch.setattr(readers_module, "read_ore", REAL_READ_ORE)
+    monkeypatch.setattr(memory_module, "ore_count", lambda sw: 996)
+    monkeypatch.setattr(GameConfig, "root", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(GameConfig, "collect_samples", True)
+    caplog.set_level(logging.DEBUG)
+    sw = make_lair_session([NO_ORE_PICTURE])
+    readers_module.note_ore(sw, ImageChecker(ORE_SAMPLE))
+    assert readers_module.read_ore(sw) == 996
+    sw.game.started = time.time()
+    module._report(sw, [], [], False, "不锁定")
+    assert "不存 ore 样本" not in caplog.text
 
 
 def test_report_attaches_screenshots_saved_since_the_run_started(

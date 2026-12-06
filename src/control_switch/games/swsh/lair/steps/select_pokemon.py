@@ -226,8 +226,10 @@ def _report(
             outcome += "，重启游戏保留路线"
     lines.append(f"处理：{outcome}")
     lines.append(f"锁定：{lock}")
-    left = [f"极矿石 {readers.read_ore(sw)} 个"]
-    left += [f"{ball} {count} 个" for ball, count in readers.read_balls(sw).items()]
+    ore = readers.read_ore(sw)
+    left = ["极矿石：没读到" if ore is None else f"极矿石 {ore} 个"]
+    balls = readers.read_balls(sw)
+    left += [f"{ball} {count} 个" for ball, count in balls.items()] or ["球：没读到"]
     lines.append(f"剩余：{'，'.join(left)}")
 
     report = "\n".join(lines)

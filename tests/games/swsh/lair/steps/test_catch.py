@@ -801,3 +801,37 @@ def test_walker_now_returns_none_and_warns_when_replay_raises(
     sw.game.candidates = []
     assert run_plan_module.walker_now(sw) is None
     assert any("按 seed 推队伍出错" in record.getMessage() for record in caplog.records)
+
+
+# ---------------------------------------------------------------- 没破解时看到过的球（screen_readers.read_balls）
+
+
+def screen_readers_module() -> ModuleType:
+    """lair/screen_readers.py 这个模块（用到时才导入，实现没做时只有用到它的用例失败）。"""
+    return importlib.import_module("control_switch.games.swsh.lair.screen_readers")
+
+
+def test_screen_readers_read_balls_has_both_balls_after_catching_with_two_kinds(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    fake_images: ImageFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """普通关用究极球抓一次，首领用大师球抓一次（选球界面上各看到一种）：screen_readers.read_balls(sw)
+    的结果是 {究极球: 25, 大师球: 2}（画面上的数量 ×26、×3 各减扔出去的 1 个）。
+    """
+    monkeypatch.setattr(GameConfig, "base_ball", "究极球")
+    monkeypatch.setattr(GameConfig, "legendary_ball", "大师球")
+    sw = make_lair_session(
+        [
+            *throw_ball(fake_images, name="究极球", count="×26"),
+            swap_menu(fake_images),
+            black(fake_images),
+            *throw_ball(fake_images, name="大师球", count="×3"),
+        ]
+    )
+    setup_first_stage(sw, prepare_run)
+    catch(sw)
+    sw.game.num_caught = 3
+    catch(sw)
+    assert screen_readers_module().read_balls(sw) == {"究极球": 25, "大师球": 2}

@@ -118,7 +118,7 @@ def _catch_pokemon(sw: LairSession, boss: bool) -> None:
     logging.info(f"选好了{ball}，还有 {count}")
     digits = re.sub(r"\D", "", count)
     if digits:
-        sw.game.balls[ball] = int(digits) - 1
+        sw.game.record_ball(ball, int(digits) - 1)
 
     press_until(
         sw,

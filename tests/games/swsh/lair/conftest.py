@@ -145,6 +145,9 @@ class FakeImage:
             return self._ratio_fn(rect, lower)
         return self._ratios.get((rect, lower), 0.0)
 
+    def has_color(self, rect: Rect, lower: Hsv, upper: Hsv, min_ratio: float) -> bool:
+        return self.color_ratio(rect, lower, upper) > min_ratio
+
     def selected(self, rects: Sequence[Rect]) -> int:
         if isinstance(self._selected, int):
             return self._selected
