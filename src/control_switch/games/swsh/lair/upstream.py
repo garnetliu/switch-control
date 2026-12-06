@@ -15,11 +15,18 @@
   它给的那只按 seed 算（Walker.offer），不在租借宝可梦里就不换。
   （PokemonAutomation 不知道会给谁，用的是「对首领 m 排中间的那只租借」。）
 
+没有 seed（没破解的机器）时看画面上的实际情况算，用 Scorer.team_score：
+- 路线：只认节点的属性，不认是哪只（type_route_score）。上游的 type_vs_boss 是按每条路线上的属性对首领的克制算，
+  这里每个节点的分是「有这个属性的租借宝可梦对首领的平均分」，再照 route_score 的权重合起来；属性没读到的节点按全部租借的平均算。
+- 抓到后换不换：「不换」和「自己换成刚抓到的（满血）」两种队伍比队伍分（decide_catch_now），读不出刚抓到的是谁时自己血最少才换。
+- 研究员：给的是哪只看不出来，取这一局还没见过的租借宝可梦里对首领打分排中间的那只当作给的（guess_scientist_offer），
+  再和抓到后换不换一样比（decide_scientist_now）。队友会不会换人看不出来，两边都不算。
+
 随机数的用法见 Lair.fate；研究员那里自己换的话，三个队友各抽一个之后，紧接着那个数当洗牌种子，洗出来的给自己。
 路上没记录过的位置按没有事件算，那里其实有研究员或背包客的话，后面推的会错。
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 
 from control_switch.games.swsh.field import Field
@@ -48,6 +55,7 @@ class Scorer:
         self.rentals = list(data.rental_damages())
         self._matchups: dict[tuple[str, str, tuple[str, ...]], float] = {}
         self._averages: dict[tuple[str, str], float] = {}
+        self._type_matchups: dict[str, float] = {}
 
     def matchup(self, attacker: str, defender: str, team: Sequence[str] = ()) -> float:
         """attacker 带着具体的队友 team 对 defender 的相性（选法不用，探索脚本在用）。"""
@@ -110,6 +118,18 @@ class Scorer:
             self._averages[key] = max(scores[0], (scores[0] + scores[1]) / 2)
         return self._averages[key]
 
+    def type_matchup(self, type_id: str | None) -> float:
+        """属性是 type_id 的节点的分：有这个属性的租借宝可梦对首领的平均分；type_id 是 None（没读到）或没有宝可梦是这个属性，
+        按全部租借宝可梦的平均。
+        """
+        key = type_id or ""
+        if key not in self._type_matchups:
+            rentals = self.data.rental_pokemon()
+            names = [name for name in self.rentals if type_id in rentals[name]["type_ids"]]
+            scores = [self.average_matchup(name, self.boss) for name in names or self.rentals]
+            self._type_matchups[key] = sum(scores) / len(scores)
+        return self._type_matchups[key]
+
     def starter_score(self, name: str) -> float:
         return self.average_matchup(name, self.boss)
 
@@ -117,6 +137,13 @@ class Scorer:
         return sum(
             weight * self.average_matchup(name, self.boss)
             for weight, name in zip((1, 2, 3), opponents, strict=True)
+        )
+
+    def type_route_score(self, types: Sequence[str | None]) -> float:
+        """只知道每一关节点的属性（没读到是 None）时的路线分：权重同 route_score，每个节点的分见 type_matchup。"""
+        return sum(
+            weight * self.type_matchup(type_id)
+            for weight, type_id in zip((1, 2, 3), types, strict=True)
         )
 
     def team_score(
@@ -331,6 +358,72 @@ def best_path(
     ]
     score, path = max(scored, key=lambda item: item[0])
     return path, score
+
+
+def best_type_path(
+    scorer: Scorer, types: dict[str, list[str | None]], map_type: str
+) -> tuple[Path, float]:
+    """只知道每个节点的属性时路线分最高的路线和它的分。types 是 {层号: [这一层每个节点的属性]}，没读到的是 None；
+    几条路一样高取 paths 里靠前的（最左边的）。
+    """
+    scored = [
+        (scorer.type_route_score([types[str(row)][col] for row, col in path]), path)
+        for path in paths(map_type)
+    ]
+    score, path = max(scored, key=lambda item: item[0])
+    return path, score
+
+
+def _compare_new(
+    scorer: Scorer, team: Sequence[str], hps: Sequence[float], lives: int, new: str
+) -> tuple[bool, dict[str, float]]:
+    """「不换」是现在的队伍，「换」是自己换成 new（满血）：比队伍分，换的更高才换，一样高不换。"""
+    scores = {
+        "不换": scorer.team_score(team, hps, lives),
+        "换": scorer.team_score([new, *team[1:]], [1.0, *hps[1:]], lives),
+    }
+    return scores["换"] > scores["不换"], scores
+
+
+def decide_catch_now(
+    scorer: Scorer,
+    team: Sequence[str],
+    hps: Sequence[float],
+    lives: int,
+    caught: str | None,
+) -> tuple[bool, dict[str, float]]:
+    """没有 seed 时抓到后换不换：team 是现在的队伍（第一只是自己），hps 是每只的血量比例，lives 是剩几条命，
+    caught 是刚抓到的那只。返回 (换不换, {"换": 分, "不换": 分})，比法见 _compare_new。
+
+    队友会不会拿走刚抓到的看不出来，「不换」里不算。读不出刚抓到的是谁（caught 是 None）时照上游：
+    自己血最少才换（血量一样多不换），分是空的。
+    """
+    if caught is None:
+        return hps[0] < min(hps[1:]), {}
+    return _compare_new(scorer, team, hps, lives, caught)
+
+
+def guess_scientist_offer(scorer: Scorer, seen: Collection[str]) -> str | None:
+    """研究员会给哪只：画面上不显示，照上游取没见过的租借宝可梦（不在 seen 里的）里对首领打分排中间的那只
+    （按分从低到高排，取第 len ÷ 2 个，个数是偶数时取中间两只里高的）。都见过了返回 None。
+    """
+    unseen = sorted((name for name in scorer.rentals if name not in seen), key=scorer.starter_score)
+    return unseen[len(unseen) // 2] if unseen else None
+
+
+def decide_scientist_now(
+    scorer: Scorer,
+    team: Sequence[str],
+    hps: Sequence[float],
+    lives: int,
+    offer: str | None,
+) -> tuple[bool, dict[str, float]]:
+    """没有 seed 时研究员那里换不换：offer 是当作给的那只（guess_scientist_offer），None 不换、分是空的。
+    其余同 decide_catch_now（比法见 _compare_new）。
+    """
+    if offer is None:
+        return False, {}
+    return _compare_new(scorer, team, hps, lives, offer)
 
 
 def plan_choices(scorer: Scorer, walker: Walker) -> list[Choice]:

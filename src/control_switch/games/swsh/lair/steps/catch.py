@@ -6,10 +6,15 @@ import re
 from control_switch.actions import press_until, wait_until
 from control_switch.games.swsh.lair import readers, run_plan
 from control_switch.games.swsh.lair.session import LairSession
+from control_switch.games.swsh.lair.team_status import UNKNOWN_POKEMON
 
 
 def catch(sw: LairSession) -> str:
-    """抓当前这只；首领抓完返回 "select_pokemon"，普通对手先读打完的血量、定换不换再抓，返回 "path"。"""
+    """抓当前这只；首领抓完返回 "select_pokemon"，普通对手抓完在换不换的界面决定换不换，返回 "path"。
+
+    读和算分开：「捕捉 / 不捕捉」界面和换不换的界面都调读的函数（readers 里按机器配置决定读不读，只记进 game），
+    算换不换只在换不换的界面做（_decide）。
+    """
     boss = sw.game.in_boss_battle
     wait_until(
         sw,
@@ -22,62 +27,36 @@ def catch(sw: LairSession) -> str:
         sw.game.save()
         logging.info("抓了首领，这一局结束")
         return "select_pokemon"
-    _update_hps(sw)
-    take = _decide(sw)
+    readers.record_hps_after_battle(sw)
     _catch_pokemon(sw, boss)
-    _swap_pokemon(sw, take)
+    _swap_pokemon(sw)
     sw.game.save()
     return "path"
 
 
-def _update_hps(sw: LairSession) -> None:
-    """读打完这一场的血量写进 game.team，换不换和后面研究员那里都按它算。
-
-    读不出来（RuntimeError）写警告，还用这一场开始时读到的血量。
-    """
-    try:
-        sw.game.team = readers.read_hps_after_battle(sw)
-    except RuntimeError as error:
-        logging.warning(f"打完的血量没读出来，用这一场开始时的：{error}")
-
-
-def _decide(sw: LairSession) -> bool:
-    """这一关抓到后自己换不换：照开局算好的做（game.planned，见 run_plan.decide_step），决定记进 game.choices。
-
-    队伍有一只不是满血或者命数少了，就用打完这一场的血量（_update_hps）和命数重算这一项；
-    对不上开局算好的，从现在重算后面的选择。算不出来（存档里没有 seed 之类）按不换。
-    """
+def _stage_encounter(sw: LairSession) -> str | None:
+    """这一关的对手：路线图上这一关记着的（能读内存的是按 seed 算的，没破解的是战斗里读到的）；没记着是 None。"""
     maps = sw.game.maps
     assert maps is not None
     row, col = maps["route"][maps["current_index"]]
-    name = maps["rows"][str(row)][col]["encounter"]
-    found = run_plan.walker_now(sw)
-    if found is None:
-        logging.warning("队伍会怎么变没算出来，按不换")
-        take = False
-    else:
-        scorer, walker = found
-        # 路线上记着研究员、实际却没遇到就走到了这一关：那个研究员按没有出现跳过（不用随机数）
-        while walker.next_event() == "scientist":
-            logging.warning("路线上记着的研究员没遇到，按没有算")
-            walker.index += 1
-        if walker.opponents[walker.caught] != name:
-            logging.warning(
-                f"按 seed 推的这一只是 {walker.opponents[walker.caught]}，实际是 {name}"
-            )
-        hps = run_plan.current_hps(sw)
-        decision = run_plan.decide_step(sw, "catch", scorer, walker, hps)
-        take = decision.take
-        state = run_plan.hp_text(hps, sw.game.lives)
-        if decision.followed:
-            logging.info(f"{name}：按开局算好的{'换' if take else '不换'}（{state}）")
-        else:
-            scores = decision.scores
-            logging.info(
-                f"{name}：抓了不换 {scores['不换']:.2f}，抓了换 {scores['换']:.2f}（{state}）"
-            )
-    sw.game.choices.append(take)
-    return take
+    return maps["rows"][str(row)][col]["encounter"] or None
+
+
+def _caught_name(sw: LairSession, read: str | None) -> str | None:
+    """刚抓到的是谁：路线图上这一关记着的优先（战斗里读到的对手，或者按 seed 算的）；没记着就用换不换的界面上读到的 read。
+    都没有是 None。
+    """
+    return _stage_encounter(sw) or read
+
+
+def _decide(sw: LairSession, read: str | None = None) -> bool:
+    """这一关抓到后自己换不换（算和判定都在 run_plan.decide_catch），决定记进 game.choices。
+
+    read 是换不换的界面上读到的刚抓到的那只（没读到或没读过是 None）。
+    """
+    decision = run_plan.decide_catch(sw, _caught_name(sw, read))
+    sw.game.choices.append(decision.take)
+    return decision.take
 
 
 def _catch_pokemon(sw: LairSession, boss: bool) -> None:
@@ -129,43 +108,36 @@ def _catch_pokemon(sw: LairSession, boss: bool) -> None:
     sw.game.num_caught += 1
 
 
-def _swap_pokemon(sw: LairSession, take: bool) -> None:
-    """等换不换的界面，按 take 换或不换，等结果并按结果更新队伍。"""
+def _swap_pokemon(sw: LairSession) -> None:
+    """等换不换的界面，读界面上的数据，决定换不换，按决定选，等结果并按结果更新队伍。"""
     image = wait_until(
         sw,
         lambda screen: screen.has_text(sw.config.rects.swap_options[0], "替换"),
         "换不换的界面",
     )
-
-    maps = sw.game.maps
-    assert maps is not None
-    row, col = maps["route"][maps["current_index"]]
-    caught_name = maps["rows"][str(row)][col]["encounter"]
-    sw.game.caught.append(caught_name)
+    read = readers.record_swap_screen(sw, image)
+    caught = _caught_name(sw, read)
+    recorded = _stage_encounter(sw)
+    if recorded and read and recorded != read:
+        logging.warning(
+            f"换不换的界面上读到刚抓到的是 {read}，路线图上这一关记的是 {recorded}，用后一个"
+        )
+    sw.game.caught.append(caught or "")
     # 这一关是自己现在这只打的
     sw.game.fielded.append(sw.game.team[0][0])
-
-    hp_lines = sorted(
-        image.text_lines(sw.config.rects.swap_hp),
-        key=lambda line: line[1][0][1],
-    )
-    hps = [found for text, _ in hp_lines if (found := re.fullmatch(r"(\d+)/(\d+)", text))]
-    if len(hps) == 4 and all(int(found[2]) for found in hps):
-        sw.game.team = [
-            (name, int(found[1]) / int(found[2])) for (name, _), found in zip(sw.game.team, hps)
-        ]
-
-    _apply_swap(sw, caught_name, take)
+    _apply_swap(sw, caught, _decide(sw, read))
 
 
-def _apply_swap(sw: LairSession, caught_name: str, take: bool) -> None:
+def _apply_swap(sw: LairSession, caught: str | None, take: bool) -> None:
     """选换或不换，等画面变黑。
 
-    换了就把自己这只记成新抓的、满血，研究员要用；队友换没换这里看不到，等下一场战斗重新读队伍。
+    换了就把自己这只记成新抓的、满血（读不出是谁就记成不知道，下一场战斗再读），研究员要用；
+    队友换没换这里看不到，等下一场战斗重新读队伍。
     """
     own_name = sw.game.team[0][0]
+    new_name = caught or UNKNOWN_POKEMON
 
-    logging.info(f"决定{'换成 ' + caught_name if take else '不换，继续用 ' + own_name}")
+    logging.info(f"决定{'换成 ' + new_name if take else '不换，继续用 ' + own_name}")
     # 换按 A，不换按 B，一直按到画面变黑
     press_until(
         sw,
@@ -174,5 +146,5 @@ def _apply_swap(sw: LairSession, caught_name: str, take: bool) -> None:
         "换不换之后的黑屏",
     )
     if take:
-        sw.game.team[0] = (caught_name, 1.0)
+        sw.game.team[0] = (new_name, 1.0)
         sw.game.save()

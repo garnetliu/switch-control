@@ -36,6 +36,14 @@ class Samples(Protocol):
         """内存读到极矿石数量之后调。"""
         ...
 
+    def route_frame(self, sw: "LairSession", image: ImageChecker) -> None:
+        """开场镜头往上移动、等路线图出现的过程中，每截到一帧调一次（读路线图要的连续画面）。"""
+        ...
+
+    def route_scan_done(self, sw: "LairSession") -> None:
+        """路线图出现、不再截帧之后调一次。"""
+        ...
+
 
 class NoSamples:
     """什么都不做：不按键、不写文件。"""
@@ -53,4 +61,10 @@ class NoSamples:
         pass
 
     def ore(self, sw: "LairSession", count: int) -> None:
+        pass
+
+    def route_frame(self, sw: "LairSession", image: ImageChecker) -> None:
+        pass
+
+    def route_scan_done(self, sw: "LairSession") -> None:
         pass

@@ -102,10 +102,25 @@ class ImageChecker:
         （真机截图上 0.01 秒对 0.5 秒）。识别结果的置信度低于 0.5 时当作没有字，
         所以空的区域也能直接用来判断「有没有字」。要读多行的区域用 text_lines。
         """
+        return self._recognize(self._area(self._bgr, rect))
+
+    def read_white_text(self, rect: Rect) -> str:
+        """只看区域里的白色像素（饱和度低、很亮），其他都抹成白底，再识别一行文字。
+
+        白字红边的名字压在 NPC 的帽子、脸这类花的背景上时，直接识别会被背景带偏，只留白色笔画就读得出来。
+        没有文字返回空字符串。
+        """
+        max_saturation, min_value = 40, 215
+        area = self._area(self._bgr, rect)
+        hsv = cv2.cvtColor(area, cv2.COLOR_BGR2HSV)
+        white = (hsv[..., 1] < max_saturation) & (hsv[..., 2] > min_value)
+        black_on_white = np.where(white, 0, 255).astype(np.uint8)
+        return self._recognize(cv2.cvtColor(black_on_white, cv2.COLOR_GRAY2BGR))
+
+    def _recognize(self, area: np.ndarray) -> str:
+        """识别一块区域里的一行文字，置信度低于 0.5 当作没有字。"""
         min_text_score = 0.5
-        result, _ = self._ocr(
-            self._area(self._bgr, rect), use_det=False, use_cls=False, use_rec=True
-        )
+        result, _ = self._ocr(area, use_det=False, use_cls=False, use_rec=True)
         if not result:
             return ""
         text = str(result[0][0])

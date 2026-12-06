@@ -21,7 +21,7 @@ from .battle_menus import battle_menu_shown, cheer_menu_shown, move_list_shown
 from .screen_text import normalize, save_screenshot
 from .session import LairSession
 from .sprite_icons import match_score
-from .team_status import TeamStatus
+from .team_status import UNKNOWN_POKEMON, TeamStatus
 
 __all__ = [
     "close_move_list",
@@ -30,6 +30,7 @@ __all__ = [
     "open_opponent_list",
     "read_opponent",
     "read_team",
+    "stage_type_of",
     "wait_battle_screen",
 ]
 
@@ -150,7 +151,7 @@ def _settled(sw: LairSession, what: str) -> ImageChecker:
 def read_team(sw: LairSession) -> TeamStatus:
     """队伍四只的名字、血量比例，和自己四个招式的 PP。
 
-    第一只是 game.team[0]；三个队友按图标库认，血量按血条的颜色算，倒下的（图标是纯色）是 0。
+    第一只是 game.team[0]（不知道是谁时，UNKNOWN_POKEMON，读左下角的名字认）；三个队友按图标库认，血量按血条的颜色算，倒下的（图标是纯色）是 0。
     认不出的名字、读不出的血量沿用 game.team 里原来的，记警告。
     PP：战斗菜单上就按 A 打开招式列表读四格「现在/上限」再退出，已经在招式列表上就直接读；读不出的那格当满 PP。
     """
@@ -158,17 +159,37 @@ def read_team(sw: LairSession) -> TeamStatus:
     if not previous:
         raise RuntimeError("不知道自己带的是哪只（game.team 是空的），没法看画面读队伍")
     image = wait_battle_screen(sw)
-    team = [(previous[0][0], _read_hp(sw, image, sw.config.rects.own_hp_bar, _old_hp(previous, 0)))]
+    own = previous[0][0]
+    if own == UNKNOWN_POKEMON:
+        own = _read_own_name(sw, image)
+        logging.info(f"自己带的是 {own}（画面左下角读到的）")
+    team = [(own, _read_hp(sw, image, sw.config.rects.own_hp_bar, _old_hp(previous, 0)))]
     for index in range(len(sw.config.rects.ally_icons)):
         team.append(_read_ally(sw, image, index, previous))
-    return TeamStatus(team=team, own_pp=_read_own_pp(sw, image, previous[0][0]))
+    return TeamStatus(team=team, own_pp=_read_own_pp(sw, image, own))
+
+
+def _read_own_name(sw: LairSession, image: ImageChecker) -> str:
+    """左下角自己的名字对应的 name_id（自己带的是谁不知道时用，比如研究员换了之后）。
+
+    同名不同样子的分不出，取第一只并记警告；认不出抛 RuntimeError。
+    """
+    texts = [normalize(image.read_text(sw.config.rects.own_name))]
+    candidates = _named(_rental_names(sw), texts, fuzzy=True)
+    if not candidates:
+        save_screenshot(sw, image, "own-unrecognized")
+        raise RuntimeError(f"读不出自己带的是哪只：{texts}")
+    if len(candidates) > 1:
+        logging.warning(f"自己有几种样子分不出，取第一只：{candidates}")
+    return candidates[0]
 
 
 def read_opponent(sw: LairSession) -> str:
     """对手的 name_id。
 
     第 4 场首领已知（game.boss）直接用首领。其他按顶部的名字在数据文件里找，读不到隔 1 秒重读，共 3 次
-    （前两次名字要完整出现，最后一次允许认错一两个字），还不行抛 RuntimeError、存截图。
+    （前两次名字要完整出现，最后一次允许认错一两个字），每次先直接读，认不出再只留白色笔画读一遍（名字压在 NPC 的帽子、脸上时用），
+    还不行抛 RuntimeError、存截图。
     同名不同样子的（有 11 种）：先用路线图上这一关的属性挑，还分不出就**按 Y 打开宝可梦列表、认对手卡片上的图标、
     再按 B 退回战斗菜单**（所以调用时要在战斗菜单上）；还是分不出取第一只并记警告。
     """
@@ -182,7 +203,11 @@ def read_opponent(sw: LairSession) -> str:
         attempt += 1
         image = capture(sw, "对手的名字")
         texts = [normalize(image.read_text(sw.config.rects.opponent_name))]
-        candidates = _named(pool, texts, fuzzy=attempt == attempts)
+        candidates = _named(pool, texts, fuzzy=False)
+        if not candidates:
+            # 名字压在 NPC 的帽子、脸上时直接读会被背景带偏，只留白色笔画再读一遍
+            texts.append(normalize(image.read_white_text(sw.config.rects.opponent_name)))
+            candidates = _named(pool, texts, fuzzy=attempt == attempts)
         if candidates:
             return _pick_opponent(sw, candidates)
         if attempt == attempts:
@@ -416,7 +441,7 @@ def _pick_opponent(sw: LairSession, candidates: list[str]) -> str:
     拿对手卡片上的小图标和对手图标库比；都分不出取第一只并记警告。
     """
     if len(candidates) > 1:
-        stage_type = _stage_type(sw)
+        stage_type = stage_type_of(sw)
         matched = [
             name_id
             for name_id in candidates
@@ -472,7 +497,7 @@ def _opponent_icon_area(sw: LairSession, image: ImageChecker) -> np.ndarray:
     return area
 
 
-def _stage_type(sw: LairSession) -> str | None:
+def stage_type_of(sw: LairSession) -> str | None:
     """路线图上现在这一关记着的属性，没有路线图返回 None。"""
     maps = sw.game.maps
     if maps is None or not 0 <= maps["current_index"] < len(maps["route"]):

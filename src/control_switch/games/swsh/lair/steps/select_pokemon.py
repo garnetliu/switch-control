@@ -15,6 +15,7 @@ from control_switch.actions import (
 )
 from control_switch.games.swsh.lair import readers
 from control_switch.games.swsh.lair.session import LairSession
+from control_switch.games.swsh.lair.team_status import UNKNOWN_POKEMON
 from control_switch.verify import ImageChecker
 from control_switch.verify.text import levenshtein
 
@@ -158,10 +159,16 @@ def _report(
     language = sw.config.language
     maps = game.maps
 
+    def known(name_id: str) -> bool:
+        # 没破解时没读到的宝可梦（没遇到的关、认不出的）是空字符串或 UNKNOWN_POKEMON
+        return name_id not in ("", UNKNOWN_POKEMON)
+
     def name(name_id: str) -> str:
-        return sw.data.pokemon_object(name_id).name(language)
+        return sw.data.pokemon_object(name_id).name(language) if known(name_id) else "?"
 
     def types(name_id: str) -> str:
+        if not known(name_id):
+            return "?"
         return "/".join(t.get(language, "?") for t in sw.data.pokemon_object(name_id).types)
 
     won = game.num_caught == 4

@@ -87,9 +87,10 @@ class GameData:
     def name_id(self, species: int, form: int) -> str:
         """把游戏里的 species/form 转成项目数据里的 name_id。
 
-        租借宝可梦里战斗中会变形态的（莫鲁贝可的空腹花纹、谜拟丘的现形、古月鸟的吞食形态）按平常的形态算。
+        租借宝可梦里战斗中会变形态的（莫鲁贝可的空腹花纹、谜拟丘的现形、古月鸟的吞食形态、樱花儿的晴天形态）
+        按平常的形态算。
         """
-        battle_form_species = (877, 778, 845)
+        battle_form_species = (877, 778, 845, 421)
         if species in battle_form_species:
             form = 0
         name_id = self._form_name_ids().get((species, form))

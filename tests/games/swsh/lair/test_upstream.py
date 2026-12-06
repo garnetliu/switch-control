@@ -20,6 +20,7 @@ from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.game_data import GameData
 from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.plan import Path as Route
+from control_switch.games.swsh.lair.plan import paths
 from control_switch.games.swsh.lair.snapshot import Choice
 
 BOSS = "tapu-lele"
@@ -859,3 +860,189 @@ def test_decide_scientist_swapped_in_own_slot_counts_as_full_hp(
     keep.scientist(False)
     assert scores["换"] == pytest.approx(scorer.team_score(swap.team))
     assert scores["不换"] == pytest.approx(discounted_score(scorer, keep.team, hps, 4))
+
+
+# ---- decide_catch_now：没有 seed 时抓到后换不换（只看队伍、血量、命数和刚抓到的那只）----
+
+NOW_TEAM = ["pangoro", "maractus", "galvantula", "cofagrigus"]
+FULL = [1.0, 1.0, 1.0, 1.0]
+
+
+def expected_now_scores(
+    scorer: upstream.Scorer,
+    caught: str,
+    hps: Sequence[float],
+    lives: int,
+) -> dict[str, float]:
+    """「不换」是现在的队伍，「换」是自己换成刚抓到的（满血）：都用 Scorer.team_score 算。"""
+    return {
+        "不换": scorer.team_score(NOW_TEAM, hps, lives),
+        "换": scorer.team_score([caught, *NOW_TEAM[1:]], [1.0, *hps[1:]], lives),
+    }
+
+
+def test_decide_catch_now_swaps_when_caught_makes_better_team(scorer: upstream.Scorer) -> None:
+    """全部满血：刚抓到的 rhydon（对 tapu-lele 比 pangoro 强）换进来的队伍分（9.09）比不换（8.59）高，换。"""
+    take, scores = upstream.decide_catch_now(scorer, NOW_TEAM, FULL, 4, "rhydon")
+    assert take is True
+    assert scores == pytest.approx(expected_now_scores(scorer, "rhydon", FULL, 4))
+    assert scores["换"] == pytest.approx(9.087723295557533)
+    assert scores["不换"] == pytest.approx(8.585583058900703)
+
+
+def test_decide_catch_now_keeps_own_when_caught_makes_worse_team(scorer: upstream.Scorer) -> None:
+    """全部满血：刚抓到的 fraxure 换进来的队伍分（7.71）比不换（8.59）低，不换。"""
+    take, scores = upstream.decide_catch_now(scorer, NOW_TEAM, FULL, 4, "fraxure")
+    assert take is False
+    assert scores == pytest.approx(expected_now_scores(scorer, "fraxure", FULL, 4))
+
+
+def test_decide_catch_now_counts_lives_when_own_is_hurt(scorer: upstream.Scorer) -> None:
+    """自己只剩 10% 血：剩 4 条命时不换的分（7.77）还是比换成 fraxure（7.71）高，不换；
+    剩 2 条命时不换的分掉到 6.95，换成满血的 fraxure 更高，换。
+    """
+    hps = [0.1, 1.0, 1.0, 1.0]
+    assert upstream.decide_catch_now(scorer, NOW_TEAM, hps, 4, "fraxure")[0] is False
+    take, scores = upstream.decide_catch_now(scorer, NOW_TEAM, hps, 2, "fraxure")
+    assert take is True
+    assert scores == pytest.approx(expected_now_scores(scorer, "fraxure", hps, 2))
+
+
+@pytest.mark.parametrize(
+    ("hps", "expected"),
+    [([0.2, 0.9, 0.8, 0.7], True), ([0.9, 0.2, 0.8, 0.7], False)],
+)
+def test_decide_catch_now_without_caught_swaps_only_when_own_has_lowest_hp(
+    scorer: upstream.Scorer, hps: list[float], expected: bool
+) -> None:
+    """读不出刚抓到的是谁（caught 是 None）：自己血最少才换（上游的做法），队友里有血更少的就不换。"""
+    assert upstream.decide_catch_now(scorer, NOW_TEAM, hps, 4, None)[0] is expected
+
+
+# ---- 没有 seed 时按属性选路线 ----
+
+BEST_TYPE = "steel"
+WORST_TYPE = "fighting"
+
+
+def types_with_path(target: Route) -> dict[str, list[str | None]]:
+    """每层节点的属性：target 经过的三个节点是 steel（对 tapu-lele 平均分最高），其余都是 fighting（最低）。"""
+    types: dict[str, list[str | None]] = {
+        "1": [WORST_TYPE] * 2,
+        "2": [WORST_TYPE] * 4,
+        "3": [WORST_TYPE] * 4,
+    }
+    for row, col in target:
+        types[str(row)][col] = BEST_TYPE
+    return types
+
+
+def test_scorer_type_matchup_orders_types_by_average_rental_matchup(
+    scorer: upstream.Scorer,
+) -> None:
+    """Scorer.type_matchup：对 tapu-lele，钢属性的租借宝可梦平均分（4.47）最高，格斗（2.67）最低。"""
+    assert scorer.type_matchup("steel") == pytest.approx(4.472305674729193)
+    assert scorer.type_matchup("fighting") == pytest.approx(2.667481694889945)
+
+
+@pytest.mark.parametrize("type_id", [None, "no-such-type"])
+def test_scorer_type_matchup_falls_back_to_average_of_all_rentals(
+    scorer: upstream.Scorer, type_id: str | None
+) -> None:
+    """Scorer.type_matchup：属性是 None（没读到）或者没有租借宝可梦是这个属性，取全部租借宝可梦的平均（3.15）。"""
+    assert scorer.type_matchup(type_id) == pytest.approx(3.1533556232420614)
+
+
+def test_scorer_type_route_score_weights_nodes_one_two_three(scorer: upstream.Scorer) -> None:
+    """Scorer.type_route_score：三个节点的权重是 1、2、3。"""
+    steel, fighting = scorer.type_matchup("steel"), scorer.type_matchup("fighting")
+    assert scorer.type_route_score(["steel", "fighting", "fighting"]) == pytest.approx(
+        steel + 2 * fighting + 3 * fighting
+    )
+    assert scorer.type_route_score(["fighting", "fighting", "steel"]) == pytest.approx(
+        fighting + 2 * fighting + 3 * steel
+    )
+
+
+@pytest.mark.parametrize("map_type", ["2x2", "2x3", "3x2"])
+@pytest.mark.parametrize("index", [0, 3, -1])
+def test_best_type_path_picks_the_route_through_best_type_nodes(
+    scorer: upstream.Scorer, map_type: str, index: int
+) -> None:
+    """best_type_path：每种地图类型里，只有 paths() 里某一条路线的三个节点是 steel、其余节点都是 fighting，
+    选出的就是这一条，分是 1×steel + 2×steel + 3×steel。
+    """
+    target = paths(map_type)[index]
+    path, score = upstream.best_type_path(scorer, types_with_path(target), map_type)
+    assert path == target
+    assert score == pytest.approx(6 * scorer.type_matchup(BEST_TYPE))
+
+
+@pytest.mark.parametrize("map_type", ["2x2", "2x3", "3x2"])
+def test_best_type_path_takes_first_route_when_all_types_are_unknown(
+    scorer: upstream.Scorer, map_type: str
+) -> None:
+    """best_type_path：所有节点的属性都没读到（None），每条路线分一样，取 paths() 里的第一条（最左边的），
+    分是 6 × 全部租借的平均。
+    """
+    types: dict[str, list[str | None]] = {"1": [None] * 2, "2": [None] * 4, "3": [None] * 4}
+    path, score = upstream.best_type_path(scorer, types, map_type)
+    assert path == paths(map_type)[0]
+    assert score == pytest.approx(6 * 3.1533556232420614)
+
+
+# ---- 没有 seed 时研究员 ----
+
+
+def seen_except(scorer: upstream.Scorer, *unseen: str) -> set[str]:
+    """除了 unseen 里的几只，租借宝可梦都见过。"""
+    return set(scorer.rentals) - set(unseen)
+
+
+def test_guess_scientist_offer_takes_middle_one_of_unseen(scorer: upstream.Scorer) -> None:
+    """guess_scientist_offer：没见过的只有 pyukumuku（1.98）、amoonguss（3.01）、copperajah（5.52）三只，
+    对 tapu-lele 的分排中间的是 amoonguss。
+    """
+    seen = seen_except(scorer, "pyukumuku", "amoonguss", "copperajah")
+    assert upstream.guess_scientist_offer(scorer, seen) == "amoonguss"
+
+
+def test_guess_scientist_offer_takes_higher_of_middle_two_when_even(
+    scorer: upstream.Scorer,
+) -> None:
+    """guess_scientist_offer：没见过的是 pyukumuku（1.98）、amoonguss（3.01）、doublade（5.46）、copperajah（5.52）
+    四只，取中间两只里高的 doublade。
+    """
+    seen = seen_except(scorer, "pyukumuku", "amoonguss", "doublade", "copperajah")
+    assert upstream.guess_scientist_offer(scorer, seen) == "doublade"
+
+
+def test_guess_scientist_offer_is_none_when_all_rentals_are_seen(scorer: upstream.Scorer) -> None:
+    """guess_scientist_offer：租借宝可梦都见过了，返回 None。"""
+    assert upstream.guess_scientist_offer(scorer, set(scorer.rentals)) is None
+
+
+def test_decide_scientist_now_swaps_when_offer_makes_better_team(scorer: upstream.Scorer) -> None:
+    """decide_scientist_now：给的是 copperajah（5.52，比自己 pangoro 的 3.64 强），换，分和 team_score 一样。"""
+    take, scores = upstream.decide_scientist_now(scorer, NOW_TEAM, FULL, 4, "copperajah")
+    assert take is True
+    assert scores == pytest.approx(expected_now_scores(scorer, "copperajah", FULL, 4))
+
+
+def test_decide_scientist_now_keeps_own_when_offer_makes_worse_team(
+    scorer: upstream.Scorer,
+) -> None:
+    """decide_scientist_now：给的是 pyukumuku（1.98，比自己弱），不换。"""
+    take, scores = upstream.decide_scientist_now(scorer, NOW_TEAM, FULL, 4, "pyukumuku")
+    assert take is False
+    assert scores == pytest.approx(expected_now_scores(scorer, "pyukumuku", FULL, 4))
+
+
+def test_decide_scientist_now_without_offer_does_not_swap(scorer: upstream.Scorer) -> None:
+    """decide_scientist_now：offer 是 None（租借宝可梦都见过），不换，分是空的。"""
+    assert upstream.decide_scientist_now(scorer, NOW_TEAM, FULL, 4, None) == (False, {})
+
+
+def test_decide_catch_now_without_caught_returns_empty_scores(scorer: upstream.Scorer) -> None:
+    """decide_catch_now：caught 是 None 时没有分，是空字典；自己和队友血量一样多不换（严格更少才换）。"""
+    assert upstream.decide_catch_now(scorer, NOW_TEAM, [0.5, 0.5, 0.9, 0.9], 4, None) == (False, {})

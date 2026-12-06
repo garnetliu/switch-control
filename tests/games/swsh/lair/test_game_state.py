@@ -357,6 +357,69 @@ def test_finish_run_with_ore_at_minimum_does_not_lock_and_unlocks(config: GameCo
     assert state.lock_path is False
 
 
+def test_finish_run_locks_when_dynite_ore_was_never_read(config: GameConfig) -> None:
+    """finish_run：没破解的机器读不到极矿石（这一局没有给 dynite_ore 赋值，新建的状态里是起始值），
+    极矿石数量未知，不能拿它当成 0 个而不锁定：赢了、倒下次数和用时都在范围内，照样锁定这张图。
+    极矿石只在锁定后交罚款的那段对话里才显示，这里不锁定就永远锁不上了。
+    """
+    state = GameState(config, keep_path=True)
+    state.num_caught = 4
+    state.faints = [0, 0, 0]
+    state.started = time.time() - 300
+    locked, text = state.finish_run([])
+    assert locked is True
+    assert text == "锁定这张图"
+
+
+def won_state_from_file(config: GameConfig, text: str) -> GameState:
+    """状态文件是 text 的新建状态：赢了、用时和倒下次数在范围内，keep_path 开着。"""
+    config.game_state_file.parent.mkdir(parents=True, exist_ok=True)
+    config.game_state_file.write_text(text, encoding="utf-8")
+    state = GameState(config, keep_path=True)
+    state.num_caught = 4
+    state.faints = [0, 0, 0]
+    state.started = time.time() - 300
+    return state
+
+
+def test_old_state_file_with_low_dynite_ore_counts_as_known_and_does_not_lock(
+    config: GameConfig,
+) -> None:
+    """旧的状态文件里有 dynite_ore（那时都是读到过的）：极矿石是已知的，只剩 5 个时不锁定。"""
+    state = won_state_from_file(config, f"boss: {BOSS}\ndynite_ore: 5\n")
+    assert state.dynite_ore == 5
+    assert state.finish_run([]) == (False, "极矿石只剩 5 个，不锁定")
+
+
+def test_old_state_file_with_enough_dynite_ore_locks(config: GameConfig) -> None:
+    """旧的状态文件里有 dynite_ore: 50：已知而且够，锁定。"""
+    state = won_state_from_file(config, f"boss: {BOSS}\ndynite_ore: 50\n")
+    assert state.finish_run([])[0] is True
+
+
+def test_assigning_dynite_ore_makes_it_known_after_save_and_reload(config: GameConfig) -> None:
+    """给 dynite_ore 赋值（读到了）之后存档再读回来，极矿石还是已知的：只剩 3 个时不锁定。"""
+    state = GameState(config, keep_path=True)
+    state.dynite_ore = 3
+    state.save()
+    again = GameState(config, keep_path=True)
+    again.num_caught = 4
+    again.faints = [0, 0, 0]
+    again.started = time.time() - 300
+    assert again.finish_run([]) == (False, "极矿石只剩 3 个，不锁定")
+
+
+def test_unread_dynite_ore_stays_unknown_after_save_and_reload(config: GameConfig) -> None:
+    """没读到过极矿石的状态存档再读回来，还是未知：赢了照样锁定。"""
+    state = GameState(config, keep_path=True)
+    state.save()
+    again = GameState(config, keep_path=True)
+    again.num_caught = 4
+    again.faints = [0, 0, 0]
+    again.started = time.time() - 300
+    assert again.finish_run([])[0] is True
+
+
 def test_finish_run_locked_run_keeps_locking_when_winning(config: GameConfig) -> None:
     """finish_run：已经锁定、这一局赢了、胜率够，继续锁定，path_results 加一项。"""
     state = finished_run(config, keep_path=True)
@@ -520,3 +583,30 @@ def test_start_run_does_not_clear_planned(config: GameConfig) -> None:
     state.start_run()
     assert state.planned == [("catch", True)]
     assert GameState(config).planned == [("catch", True)]
+
+
+# ---------------------------------------------------------------- switch_boss
+
+
+def test_switch_boss_to_different_boss_clears_old_boss_records(config: GameConfig) -> None:
+    """switch_boss：换了首领，上一只的胜负、抓到的数量、闪光都清掉，boss 记成新的。"""
+    state = GameState(config)
+    state.lock_results = [True, False]
+    state.caught_total = 7
+    state.shinies = [{"time": "t", "round": 1, "stage": 1, "pokemon": "x"}]  # type: ignore[list-item]
+    state.switch_boss(OTHER_BOSS)
+    assert state.boss == OTHER_BOSS
+    assert state.lock_results == []
+    assert state.caught_total == 0
+    assert state.shinies == []
+
+
+def test_switch_boss_to_same_boss_keeps_records(config: GameConfig) -> None:
+    """switch_boss：首领没变，记录原样保留。"""
+    state = GameState(config)
+    state.lock_results = [True, False]
+    state.caught_total = 7
+    state.switch_boss(BOSS)
+    assert state.boss == BOSS
+    assert state.lock_results == [True, False]
+    assert state.caught_total == 7

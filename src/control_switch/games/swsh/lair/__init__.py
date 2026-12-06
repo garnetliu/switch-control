@@ -20,7 +20,8 @@ START = "initialize"
 # 这个脚本用的 Session
 SESSION = LairSession
 
-# 这个脚本需要的设备：screen（取图）、controller（按键）、memory（读写内存）
-REQUIRES = frozenset({"screen", "controller", "memory"})
+# 这个脚本需要的设备：screen（取图）、controller（按键）。memory（读内存）可有可无：
+# 能读内存的机器开局按 seed 算整局，没破解的机器按画面现算（见 run_plan.py）
+REQUIRES = frozenset({"screen", "controller"})
 
 # TITLE_IDS：能跑这个脚本的游戏的 Title ID，从所属游戏引用（见文件开头的 import）

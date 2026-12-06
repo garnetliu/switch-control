@@ -105,6 +105,7 @@ class FakeImage:
     """假截图：用字典说明各个区域上读到的文字、颜色占比、菜单这些，代替真的 ImageChecker。
 
     没有写到的区域，读到的文字是空字符串，颜色占比是 0，selected 是 -1，找不到菜单。
+    read_white_text 的文字用 white_texts 单独登记，没写到的区域也是空字符串。
     颜色占比也可以给一个函数 ratio_fn(区域, 颜色下限)，每次问的时候现算（画面要随着按键变化时用）。
     """
 
@@ -119,8 +120,12 @@ class FakeImage:
         menu: tuple[Rect, list[tuple[str, Rect]]] | None = None,
         lines: Mapping[Rect, list[tuple[str, Rect]]] | None = None,
         edge: float = 0.0,
+        white_texts: Mapping[Rect, str] | None = None,
     ) -> None:
         self._texts = dict(texts or {})
+        # read_white_text（只留白色笔画再识别）读到的文字，单独登记；读过的区域记在 white_reads
+        self._white_texts = dict(white_texts or {})
+        self.white_reads: list[Rect] = []
         self._black = black
         self._ratios = dict(ratios or {})
         self._ratio_fn = ratio_fn
@@ -134,6 +139,10 @@ class FakeImage:
 
     def read_text(self, rect: Rect) -> str:
         return self._texts.get(rect, "")
+
+    def read_white_text(self, rect: Rect) -> str:
+        self.white_reads.append(rect)
+        return self._white_texts.get(rect, "")
 
     def has_text(self, rect: Rect, text: str, min_similarity: float = 0.8) -> bool:
         return contains(self.read_text(rect), text, min_similarity)
@@ -205,13 +214,20 @@ def fake_images(monkeypatch: pytest.MonkeyPatch) -> FakeImages:
 def lair_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
     """GameConfig 的数据目录、运行状态、日志、战果和闪光截图目录都指到临时目录，计时设成最短。
 
-    data_dir 是把仓库里的 src/control_switch/games/swsh/data 复制过去的，path 步骤会写 lair_event_LUT.json，不能写仓库里的。
+    data_dir 里只有 lair_event_LUT.json 是从仓库的 src/control_switch/games/swsh/data 复制的（path 步骤会写它，不能写仓库里的），
+    其余文件都是软链接，指回仓库，只读。
     名单、打分参数固定成 FixedConfig 里的值，首领是 tapu-lele。
     要在创建 LairSession 之前用，所以要用 LairSession 的测试都要用到它。
     """
     root = tmp_path / "lair"
     data_dir = root / "data" / "swsh"
-    shutil.copytree(GameConfig.data_dir, data_dir)
+    data_dir.mkdir(parents=True)
+    written_file = "lair_event_LUT.json"
+    for source in GameConfig.data_dir.iterdir():
+        if source.name == written_file:
+            shutil.copy2(source, data_dir / source.name)
+        else:
+            (data_dir / source.name).symlink_to(source)
     for name, value in vars(FixedConfig).items():
         if not name.startswith("__"):
             monkeypatch.setattr(GameConfig, name, value)
@@ -409,6 +425,12 @@ class FakeSamples:
 
     def ore(self, sw: LairSession, count: int) -> None:
         self.calls.append(("ore", sw, count))
+
+    def route_frame(self, sw: LairSession, image: ImageChecker) -> None:
+        self.calls.append(("route_frame", sw, image))
+
+    def route_scan_done(self, sw: LairSession) -> None:
+        self.calls.append(("route_scan_done", sw))
 
 
 @pytest.fixture

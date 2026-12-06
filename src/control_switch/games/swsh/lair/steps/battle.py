@@ -74,13 +74,34 @@ def _create_war(sw: LairSession) -> War:
     """建这场对战的场上状态：自己、队友和对手。自己的 PP 用读到的剩余值。"""
     own_pp = _read_team(sw)
     own_name, own_hp = sw.game.team[0]
-    opponent = replace(sw.data.pokemon_object(readers.read_opponent(sw)))
+    opponent_name = readers.read_opponent(sw)
+    _note_opponent(sw, opponent_name)
+    opponent = replace(sw.data.pokemon_object(opponent_name))
     return War(
         own=replace(sw.data.pokemon_object(own_name), hp=own_hp, pp=own_pp),
         teammates=[replace(sw.data.pokemon_object(name), hp=hp) for name, hp in sw.game.team[1:]],
         opponent=opponent,
         max_move_rate=sw.data.max_move_rate(opponent.name_id),
     )
+
+
+def _note_opponent(sw: LairSession, name: str) -> None:
+    """对手是谁战斗里才读到（没破解没有 seed）：记进路线图这一关的 encounter，后面抓到后换不换、研究员、战报用；
+    第 4 场首领不知道是谁（选的是不指定）的记进 game.boss。已经记着的不改（能读内存的按 seed 算好了）。
+    """
+    game = sw.game
+    if game.in_boss_battle:
+        if not game.boss:
+            game.boss = name
+            logging.info(f"首领是 {name}")
+        return
+    maps = game.maps
+    if maps is None:
+        return
+    row, col = maps["route"][maps["current_index"]]
+    nodes = maps["rows"].get(str(row), [])
+    if col < len(nodes) and not nodes[col]["encounter"]:
+        nodes[col]["encounter"] = name
 
 
 def _read_team(sw: LairSession) -> list[int]:

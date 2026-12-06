@@ -5,10 +5,10 @@ from typing import cast
 
 from control_switch.actions import press_until, wait_until
 from control_switch.games.swsh.lair import run_plan
-from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.next_columns import next_columns
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.games.swsh.lair.steps.battle import Messages
+from control_switch.games.swsh.lair.team_status import UNKNOWN_POKEMON
 from control_switch.types import Rect
 from control_switch.verify import ImageChecker
 from control_switch.verify.text import contains
@@ -26,9 +26,7 @@ def path(sw: LairSession) -> str:
     states = ("battle", "backpacker", "scientist", "berry", "fork")
     maps = sw.game.maps
     assert maps is not None
-    if maps.get("layout") is None and sw.game.seed is not None:
-        # 旧的存档里没有布局编号（锁定的图沿用存档），按 seed 补上
-        maps["layout"] = Lair(sw.data, sw.game.seed).layout()
+    run_plan.fill_missing_layout(sw)
     # 这一段从哪个节点出发；选岔路之前遇到的事件记在这个节点上，之后遇到的记在走的那段路上
     start = maps["route"][maps["current_index"]]
     before: list[str] = []
@@ -223,65 +221,36 @@ def _handle_backpacker(sw: LairSession) -> None:
 
 
 def _handle_scientist(sw: LairSession) -> None:
-    """研究员问要不要换租借宝可梦：照开局算好的做（game.planned，见 run_plan.decide_step），决定记进 game.choices。
+    """研究员问要不要换租借宝可梦：换不换由 run_plan.decide_scientist 算（能读内存的照开局算好的做，没破解的按画面现算），
+    决定记进 game.choices。
 
-    队伍有一只不是满血或者命数少了，就用上一场开始时读到的血量和命数重算这一项；
-    对不上开局算好的，从现在重算后面的选择。重算和开局都按 seed 推的队伍
-    （upstream.Walker.offer 算它实际给哪只，不换时可能有一个 NPC 换），不用 game.team 的名字。
-    换之前画面上不会出现要换成哪只，所以这里不核对，算出来换就按 A，不换按 B；
-    按 seed 推出的整个队伍记进 game.expected_team，下一场战斗读到队伍后再核对（见 battle._read_team）。
-    路线上没记着这个研究员的，按不换，也不记决定和预期队伍。
+    换之前画面上不会出现要换成哪只，所以这里不核对，算出来换就按 A，不换按 B。
+    能读内存时按 seed 推出的整个队伍记进 game.expected_team，下一场战斗读到队伍后再核对（见 battle._read_team）；
+    没破解时换了以后自己是谁不知道，game.team[0] 先记成 UNKNOWN_POKEMON，下一场战斗读到再改。
     """
-    found = run_plan.walker_by_seed(sw)
-    give = None
-    take = False
-    followed = False
-    scores: dict[str, float] = {}
-    expected_team = None
-    if found is not None:
-        scorer, walker = found
-        if walker.next_event() == "scientist":
-            give = walker.offer()
-            decision = run_plan.decide_step(
-                sw, "scientist", scorer, walker, run_plan.current_hps(sw, walker.team)
-            )
-            take, scores, followed = decision.take, decision.scores, decision.followed
-            walker.scientist(take)
-            expected_team = list(walker.team)
-        else:
-            logging.warning(
-                "路线上没记着这个研究员，按不换（后面按 seed 推的队伍会错位）；"
-                "开局算好的对不上，从现在重算后面的选择"
-            )
-            run_plan.replan_from_now(sw, scorer, walker)
-            found = None
-
+    choice = run_plan.decide_scientist(sw)
     wait_until(
         sw,
         lambda screen: screen.has_text(sw.config.rects.black_center_line1, "希望交换成"),
         "研究员问换不换",
     )
     own = sw.game.team[0][0]
-    if followed:
-        score_text = "（按开局算好的）"
-    elif scores:
-        score_text = f"（换 {scores['换']:.2f}，不换 {scores['不换']:.2f}）"
-    else:
-        score_text = ""
     logging.info(
-        f"研究员：按 seed 算给的是 {give}，{'换' if take else '不换'}{score_text}，现在是 {own}"
+        f"研究员：{choice.who}，{'换' if choice.take else '不换'}{choice.score_text}，现在是 {own}"
     )
-    sw.click("A" if take else "B", 0)
+    sw.click("A" if choice.take else "B", 0)
     wait_until(
         sw,
         lambda screen: not screen.has_text(sw.config.rects.black_center_line1, "希望交换成"),
         "研究员问话消失",
     )
-    if found is not None:
-        sw.game.choices.append(take)
-    if take and give is not None:
-        sw.game.team[0] = (give, 1.0)
-    sw.game.expected_team = expected_team
+    if choice.record:
+        sw.game.choices.append(choice.take)
+    if choice.own_after is not None:
+        sw.game.team[0] = (choice.own_after, 1.0)
+        if choice.own_after == UNKNOWN_POKEMON:
+            logging.info("换了以后自己是谁不知道，等下一场战斗读队伍时再认")
+    sw.game.expected_team = choice.expected_team
     sw.game.save()
 
 

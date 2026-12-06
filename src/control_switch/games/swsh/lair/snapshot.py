@@ -35,6 +35,7 @@ class GameStateSnapshot(TypedDict):
     caught_total: int
     shinies: list[Shiny]
     dynite_ore: int
+    ore_known: bool
     team: list[tuple[str, float]]
     num_caught: int
     caught: list[str]

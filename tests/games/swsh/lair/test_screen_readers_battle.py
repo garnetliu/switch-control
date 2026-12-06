@@ -27,6 +27,7 @@ from control_switch.device import Devices
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.map import MapNode, Maps
 from control_switch.games.swsh.lair.session import LairSession
+from control_switch.games.swsh.lair.team_status import UNKNOWN_POKEMON
 from control_switch.settings import build_settings
 
 screen_readers: ModuleType = importlib.import_module(
@@ -209,6 +210,36 @@ def test_read_opponent_matches_memory_when_screen_is_a_battle_sample(
     assert screen_readers.read_opponent(sw) == answer["opponent"]
 
 
+@pytest.mark.parametrize("sample", BATTLE_SAMPLES, ids=lambda sample: sample.stem)
+def test_read_team_reads_own_name_from_screen_when_own_is_unknown(
+    make_screen_session: Callable[[bytes], LairSession], sample: Path
+) -> None:
+    """自己是谁不知道（game.team[0] 是 UNKNOWN_POKEMON，比如研究员换了之后）：读左下角的名字，
+    read_team 返回的第一只是样本答案里自己那只；
+    同名不同样子的（左下角的名字分不出）至少名字要对。
+    """
+    answer = answer_of(sample)
+    expected_names = [name for name, _ in answer["team"]]
+    sw = make_screen_session(sample.read_bytes())
+    sw.game.team = [(UNKNOWN_POKEMON, KEPT_HP), *((name, KEPT_HP) for name in KEPT_NAMES)]
+    status = screen_readers.read_team(sw)
+    own = status.team[0][0]
+    if own != expected_names[0]:
+        # 同名不同样子的（比如两种鬃岩狼人）左下角的名字分不出，取第一只并记警告：名字要一样
+        language = sw.config.language
+        rentals = sw.data.rental_pokemon()
+        assert rentals[own]["names"][language] == rentals[expected_names[0]]["names"][language]
+
+
+def test_read_team_raises_runtime_error_when_own_is_unknown_and_name_cannot_be_read(
+    noise_session: LairSession,
+) -> None:
+    """自己是谁不知道、画面上又读不出左下角的名字（噪点图）：抛 RuntimeError。"""
+    noise_session.game.team = [(UNKNOWN_POKEMON, 1.0), *((name, 1.0) for name in KEPT_NAMES)]
+    with pytest.raises(RuntimeError):
+        screen_readers.read_team(noise_session)
+
+
 def test_read_team_keeps_old_names_and_hps_and_warns_when_nothing_can_be_read(
     noise_session: LairSession, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -246,6 +277,37 @@ def test_read_opponent_returns_boss_without_reading_screen_in_fourth_battle_when
     noise_session.game.num_caught = 3
     noise_session.game.boss = "yveltal"
     assert screen_readers.read_opponent(noise_session) == "yveltal"
+
+
+def test_read_opponent_reads_name_in_fourth_battle_when_boss_is_unknown(
+    noise_session: LairSession,
+) -> None:
+    """第 4 场（num_caught 是 3）game.boss 是空字符串（选的是「不指定」，首领还不知道）：不能直接返回首领
+    （也不能把算分用的水君当成首领），要去读画面；噪点图读不出，抛 RuntimeError。
+    """
+    noise_session.game.num_caught = 3
+    noise_session.game.boss = ""
+    with pytest.raises(RuntimeError):
+        screen_readers.read_opponent(noise_session)
+
+
+# 名字被 NPC 的帽子和脸挡住、OCR 读不出的对手截图：{文件名: 对手的 name_id}（真机 2026-12-06 读不出名字崩溃的那一场）
+HARD_NAME_SAMPLES = {"20261206-170223": "scolipede"}
+
+
+@pytest.mark.parametrize("stem", HARD_NAME_SAMPLES)
+def test_read_opponent_recognizes_name_drawn_over_an_npc(
+    make_screen_session: Callable[[bytes], LairSession], stem: str
+) -> None:
+    """对手名字是白字红边「蜈蚣王」，背后正好是 NPC 的帽子和脸，OCR 只认出「主」：
+    第 2 场（路线图上这一关是虫属性）read_opponent 要认出 scolipede，不能抛「读不出对手的名字」。
+    """
+    picture = SAMPLES_DIR / "opponent_unrecognized" / f"{stem}.jpg"
+    expected = HARD_NAME_SAMPLES[stem]
+    sw = make_screen_session(picture.read_bytes())
+    sw.game.num_caught = 1
+    sw.game.maps = stage_maps(sw, expected)
+    assert screen_readers.read_opponent(sw) == expected
 
 
 # battle 样本按 Y 之后的列表截图：没有列表样本的 battle 样本，按 Y 之后画面不变
@@ -337,6 +399,17 @@ def test_read_opponent_raises_runtime_error_when_misread_name_is_equally_close_t
     sw.game.num_caught = 0
     with pytest.raises(RuntimeError):
         screen_readers.read_opponent(sw)
+
+
+def test_read_opponent_does_not_read_white_text_when_name_is_read_directly(
+    make_screen_session: Callable[[bytes], LairSession], fake_images: Any
+) -> None:
+    """名字区域直接就读出了「古空棘鱼」：返回 relicanth，不再用 read_white_text 多读一遍（每帧多花一次 OCR）。"""
+    token = fake_images.add(texts={GameConfig.rects.opponent_name: "古空棘鱼"})
+    sw = make_screen_session(token)
+    sw.game.num_caught = 0
+    assert screen_readers.read_opponent(sw) == "relicanth"
+    assert fake_images.image(token).white_reads == []
 
 
 def test_read_team_waits_for_panels_to_finish_sliding_in_before_reading(

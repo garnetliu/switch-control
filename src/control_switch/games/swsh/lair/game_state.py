@@ -34,6 +34,7 @@ class GameState:
                 caught_total=0,
                 shinies=[],
                 dynite_ore=0,
+                ore_known=False,
                 team=[],
                 num_caught=0,
                 caught=[],
@@ -69,8 +70,10 @@ class GameState:
         # 抓到 boss 的次数就是 lock_results 里赢的局数
         self.caught_total: int = state.get("caught_total", 0)
         self.shinies: list[Shiny] = state.get("shinies", [])
-        # 极矿石的数量，join 开头（_prepare_run）每一局从内存读一次
-        self.dynite_ore = state.get("dynite_ore", 0)
+        # 极矿石的数量，join 开头（_prepare_run）每一局读一次。没读到过（没破解的机器只在锁定后交罚款那段对话里才看得到）
+        # 不知道有多少，不能当成 0 个：ore_known 是 False，dynite_ore 是起始的 0。旧存档里的数量都是读到过的
+        self._dynite_ore: int = state.get("dynite_ore", 0)
+        self.ore_known: bool = state.get("ore_known", "dynite_ore" in state)
         # 队伍名字和 hp，第一个是自己
         self.team: list[tuple[str, float]] = [
             cast(tuple[str, float], tuple(item)) for item in state.get("team", [])
@@ -110,6 +113,16 @@ class GameState:
         self.started: float = state.get("started", 0.0)
         # 这一局选的是不是「不指定」：join 设，select_pokemon 看到就只打这一局
         self.unspecified: bool = state.get("unspecified", False)
+
+    @property
+    def dynite_ore(self) -> int:
+        return self._dynite_ore
+
+    @dynite_ore.setter
+    def dynite_ore(self, count: int) -> None:
+        """记下读到的极矿石数量，从此知道有多少个。"""
+        self._dynite_ore = count
+        self.ore_known = True
 
     @property
     def lives(self) -> int:
@@ -154,11 +167,7 @@ class GameState:
         """
         if self.lock_path and boss == self.boss and seed == self.seed:
             return True
-        if boss != self.boss:
-            self.lock_results = []
-            self.caught_total = 0
-            self.shinies = []
-        self.boss = boss
+        self.switch_boss(boss)
         self.seed = seed
         self.lock_path = False
         self.path_results = []
@@ -173,12 +182,20 @@ class GameState:
         self.save()
         return False
 
+    def switch_boss(self, boss: str) -> None:
+        """要刷的首领是 boss：和上一只不一样就清掉上一只的记录（胜负、抓到的数量、闪光）。不存档。"""
+        if boss != self.boss:
+            self.lock_results = []
+            self.caught_total = 0
+            self.shinies = []
+        self.boss = boss
+
     def finish_run(self, shinies: list[int]) -> tuple[bool, str]:
         """select_pokemon 结束时调用：记下这一局的胜负、抓到的数量和闪光，算锁定还是解锁，
         返回 (锁定, 写进战报的锁定情况)。shinies 是闪光的那几只在这一局抓到的顺序里的序号。
 
         带走了闪光不锁定。配置 keep_path 没开时也不锁定（keep path 要重启游戏，
-        下次和科学家说话要付极矿石）。极矿石不多于 lock_min_ore 个时也不锁定，已经锁定的解锁。
+        下次和科学家说话要付极矿石）。极矿石不多于 lock_min_ore 个时也不锁定，已经锁定的解锁；没读到过极矿石（ore_known 是 False）不知道有多少，不算少。
         锁定的图：只看锁定以来的胜负，见 _should_unlock；赢了的局不管用了多久、倒下几次都保持。
         没锁定的图：打赢、倒下次数和用时都在范围内，就锁定这张图。
         """
@@ -203,7 +220,7 @@ class GameState:
         elif not self._keep_path:
             self.lock_path = False
             lock = "没有开启 keep_path，不锁定"
-        elif self.dynite_ore <= config.lock_min_ore:
+        elif self.ore_known and self.dynite_ore <= config.lock_min_ore:
             self.lock_path = False
             lock = f"极矿石只剩 {self.dynite_ore} 个，不锁定"
         elif self.lock_path:
@@ -268,6 +285,7 @@ class GameState:
             caught_total=self.caught_total,
             shinies=self.shinies,
             dynite_ore=self.dynite_ore,
+            ore_known=self.ore_known,
             team=self.team,
             num_caught=self.num_caught,
             caught=self.caught,

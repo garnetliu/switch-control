@@ -334,11 +334,12 @@ def test_record_lair_events_creates_missing_file(tmp_path: Path) -> None:
     }
 
 
-@pytest.mark.parametrize("species", [877, 778, 845])
+@pytest.mark.parametrize("species", [877, 778, 845, 421])
 def test_name_id_treats_in_battle_form_change_as_the_normal_form(
     data: GameData, species: int
 ) -> None:
-    """name_id：莫鲁贝可（877）、谜拟丘（778）、古月鸟（845）战斗里会变形态（空腹花纹、现形、吞食形态），
+    """name_id：莫鲁贝可（877）、谜拟丘（778）、古月鸟（845）、樱花儿（421）战斗里会变形态
+    （空腹花纹、现形、吞食形态、晴天形态），
     内存里的 form 是 1，数据里没有这个形态，按形态 0 算，不抛 ValueError。
     """
     assert data.name_id(species, 1) == data.name_id(species, 0)

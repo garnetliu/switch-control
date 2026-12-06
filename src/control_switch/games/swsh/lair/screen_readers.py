@@ -2,26 +2,36 @@
 
 import logging
 import re
+from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from itertools import pairwise
+from typing import cast
 
 import cv2
 
 from control_switch.actions import capture, wait_until
 from control_switch.games.swsh.lair.game_config import RentalCardRects
+from control_switch.types import Rect
 from control_switch.verify import ImageChecker
 
-from .screen_battle import read_opponent, read_team
+from .map import MapType
+from .map_type_reader import LabelFinder, classify_map_type
+from .screen_battle import read_opponent, read_team, stage_type_of
 from .screen_text import normalize as _normalize
 from .screen_text import save_screenshot
 from .session import LairSession
 
 __all__ = [
+    "RouteMapReader",
+    "ScreenMap",
     "note_ore",
     "read_balls",
+    "read_caught",
     "read_opponent",
     "read_ore",
     "read_rentals",
+    "read_swap_hps",
     "read_team",
     "take_ore_screen",
     "wait_rental_dialog_gone",
@@ -135,6 +145,36 @@ def _similar(read: str, expected: str) -> bool:
     return bool(read) and SequenceMatcher(None, read, _normalize(expected)).ratio() >= min_ratio
 
 
+def read_swap_hps(sw: LairSession, image: ImageChecker) -> list[float] | None:
+    """换不换的界面上队伍四只的血量比例，自上而下（第一只是自己）；四行「现在/上限」没读全返回 None。"""
+    lines = sorted(image.text_lines(sw.config.rects.swap_hp), key=lambda line: line[1][0][1])
+    found = [match for text, _ in lines if (match := re.fullmatch(r"(\d+)/(\d+)", text))]
+    if len(found) != 4 or not all(int(match[2]) for match in found):
+        return None
+    return [int(match[1]) / int(match[2]) for match in found]
+
+
+def read_caught(sw: LairSession, image: ImageChecker) -> str | None:
+    """换不换的界面上刚抓到的那只（第二个选项旁边的新卡片）的 name_id，认不出是 None。
+
+    只读名字。名字对上几只（同名不同样子）时，用路线图上这一关的属性挑，还分不出就认不出。
+    """
+    name = _normalize(image.read_text(sw.config.rects.caught_name))
+    if not name:
+        return None
+    language = sw.config.language
+    rentals = sw.data.rental_pokemon()
+    named = [
+        name_id
+        for name_id, pokemon in rentals.items()
+        if _normalize(pokemon["names"][language]) == name
+    ]
+    if len(named) > 1:
+        stage_type = stage_type_of(sw)
+        named = [name_id for name_id in named if stage_type in rentals[name_id]["type_ids"]]
+    return named[0] if len(named) == 1 else None
+
+
 def note_ore(sw: LairSession, image: ImageChecker) -> None:
     """和科学家对话时每看到一张截图调一次：右上角那条橙色的细条出现，说明这时显示着极矿石数量，把这张截图记下。
 
@@ -200,3 +240,167 @@ def _read_ore_digits(sw: LairSession, image: ImageChecker) -> str:
     )
     whole = ImageChecker(cv2.cvtColor(padded, cv2.COLOR_GRAY2BGR))
     return whole.read_text(((0.0, 0.0), (1.0, 1.0)))
+
+
+# ---------------------------------------------------------------- 路线图（没有 seed 时看开场镜头）
+
+
+@dataclass(frozen=True)
+class ScreenMap:
+    """画面上读到的路线图：地图类型，和 {层号: 这一层每个节点的属性（从左到右，没认出来的是 None）}。"""
+
+    type: MapType
+    types: dict[str, list[str | None]]
+    # 首领的属性（地图上标的那一个，首领是双属性时也只标一个）；没读到是 None
+    boss: str | None = None
+
+
+class RouteMapReader:
+    """没有 seed 时，开场镜头往上移动的过程中一帧一帧看画面，读整张路线图：地图类型和每层每个节点的属性。
+
+    镜头从起点往上扫，画面上最多同时有三层标签：第 1 层 2 个、第 2 层和第 3 层各 4 个（每个标签是属性图标加文字）。
+    和 MapTypeReader 一样先在最左一列找，再按它的高度在另外三列的窄条里找；一帧里四列都找到的一排标签叫「整排」。
+    - 第 2、3 层：第 2 层的整排，地图类型按最高和最低标签的纵向间距定（classify_map_type，和 MapTypeReader 一样），
+      第几层按整排四个标签相邻的横向间距定（GameConfig.path_row_gaps，同一种地图类型里第 2、3 层的间距不一样）；
+      第 3 层的纵向间距和第 2 层不一样，只按横向间距认，最后只取和第 2 层投出来的类型一致的；每一层按各帧里出现次数最多的那一排属性定，地图类型按出现次数最多的定。
+    - 第 1 层：两个第 1 层标签常在的位置（FIRST_ROW_BANDS 两个窄条）里找，每个位置按出现次数多的属性。
+      别的层的标签从没出现在这两个位置里（7 份样本核对过）。
+    - 首领：画面中间偏上的窄条（BOSS_BAND）里找，镜头扫到最上面时才出现，按出现次数多的属性。
+    开场的选宝可梦界面也是这个脚本截到的帧，卡片上有属性标签，所以只看左上角有红心的帧（_map_shown）。
+    认不出的节点属性是 None（算分时按全部租借的平均）；没读到地图类型（没有一排对得上间距）抛 RuntimeError。
+    """
+
+    # 第 1 层两个标签的图标左边缘常在的位置（占画面宽度的比例），三种地图类型各量过样本，两边各留一点
+    FIRST_ROW_BANDS = ((0.28, 0.41), (0.68, 0.78))
+    # 首领标签的图标左边缘常在的位置
+    BOSS_BAND = (0.455, 0.62)
+
+    def __init__(self, sw: LairSession):
+        self._sw = sw
+        self._finder = LabelFinder(sw)
+        self._map_types: Counter[MapType] = Counter()
+        self._rows: dict[tuple[MapType, int], Counter[tuple[str, ...]]] = {}
+        self._first: tuple[Counter[str], Counter[str]] = (Counter(), Counter())
+        self._boss: Counter[str] = Counter()
+
+    def update(self, image: ImageChecker) -> MapType | None:
+        """吃一帧画面；已经读到地图类型时返回它，否则返回 None。不是路线图的帧（选宝可梦界面等）不算。"""
+        if self._map_shown(image):
+            width = image.bgr.shape[1]
+            for types, xs, spread in self._whole_rows(image, image.bgr.shape[0]):
+                gaps = [(right - left) / width for left, right in pairwise(xs)]
+                found = self._classify(gaps, spread)
+                if found is not None:
+                    map_type, layer = found
+                    # 地图类型只由第 2 层的整排投票（第 3 层的纵向间距和第 2 层不一样，认不出类型）
+                    if layer == 2:
+                        self._map_types[map_type] += 1
+                    self._rows.setdefault((map_type, layer), Counter())[types] += 1
+            self._vote_first_row(image)
+            self._vote_boss(image)
+        return self._map_types.most_common(1)[0][0] if self._map_types else None
+
+    def result(self) -> ScreenMap:
+        """读到的路线图。没读到地图类型抛 RuntimeError；第 2、3 层没读到的节点属性是 None。"""
+        if not self._map_types:
+            raise RuntimeError("没读到路线图类型")
+        map_type = self._map_types.most_common(1)[0][0]
+        rows: dict[int, list[str | None]] = {}
+        for layer in (2, 3):
+            counter = self._rows.get((map_type, layer))
+            rows[layer] = list(counter.most_common(1)[0][0]) if counter else [None] * 4
+        return ScreenMap(
+            type=map_type,
+            boss=self._boss.most_common(1)[0][0] if self._boss else None,
+            types={
+                "1": [votes.most_common(1)[0][0] if votes else None for votes in self._first],
+                "2": rows[2],
+                "3": rows[3],
+            },
+        )
+
+    @staticmethod
+    def _map_shown(image: ImageChecker) -> bool:
+        """画面是路线图：左上角有一排红色的心（命数）。选宝可梦界面等没有，它们的卡片上有属性标签，会被当成路线图的标签。"""
+        hearts: Rect = ((0.02, 0.035), (0.14, 0.07))
+        min_ratio = 0.1
+        # 红色的色相在 OpenCV 的 0～180 里跨过两头
+        red = image.color_ratio(hearts, (0, 150, 150), (8, 255, 255)) + image.color_ratio(
+            hearts, (172, 150, 150), (180, 255, 255)
+        )
+        return red >= min_ratio
+
+    def _classify(self, gaps: list[float], spread: float) -> tuple[MapType, int] | None:
+        """整排是哪种地图类型的第几层；不像路线图的一排返回 None。
+
+        gaps 是相邻四个标签的横向间距（占画面宽度的比例），spread 是最高和最低标签的纵向间距（占画面高度的比例）。
+        第 2 层的整排：地图类型按纵向间距定（classify_map_type，和 MapTypeReader 一样），只在这种类型的第 2 层里比横向间距。
+        第 3 层的纵向间距和第 2 层不一样、对不上 classify_map_type，只按横向间距在各种类型的第 3 层里比；
+        它是哪种类型的第 3 层，最后由第 2 层投出来的类型来取舍（result）。
+        横向间距和最像的那一层差得太多（平均差超过 path_row_gap_tolerance）返回 None。
+        """
+        config = self._sw.config
+        vertical_type = classify_map_type(config, spread)
+        errors = {
+            (map_type, layer): sum(abs(gap - standard) for gap, standard in zip(gaps, standards))
+            / len(gaps)
+            for map_type, layers in config.path_row_gaps.items()
+            for layer, standards in layers.items()
+            if layer == 3 or map_type == vertical_type
+        }
+        best = min(errors, key=lambda key: errors[key])
+        return (
+            (cast(MapType, best[0]), best[1])
+            if errors[best] <= config.path_row_gap_tolerance
+            else None
+        )
+
+    def _vote_first_row(self, image: ImageChecker) -> None:
+        """第 1 层两个标签常在的位置里找，找到的属性记一票。"""
+        for votes, (left, right) in zip(self._first, self.FIRST_ROW_BANDS):
+            for type_id, _ in self._finder.find(image, ((left, 0.0), (right, 1.0))):
+                votes[type_id] += 1
+
+    def _vote_boss(self, image: ImageChecker) -> None:
+        """首领标签常在的位置里找，找到的属性记一票。"""
+        left, right = self.BOSS_BAND
+        for type_id, _ in self._finder.find(image, ((left, 0.0), (right, 1.0))):
+            self._boss[type_id] += 1
+
+    def _whole_rows(
+        self, image: ImageChecker, height: int
+    ) -> list[tuple[tuple[str, ...], list[int], float]]:
+        """这一帧里所有的整排：(每列的属性, 每列图标左边缘的横坐标（像素）, 纵向间距（占画面高度的比例）)。"""
+        config = self._sw.config
+        width = image.bgr.shape[1]
+        columns = config.rects.path_columns
+        rise = round(config.label_rise * height)
+        drop = round(config.label_drop * height)
+        first: Rect = ((columns[0][0], 0.0), (columns[0][1], 1.0))
+        rows: list[tuple[tuple[str, ...], list[int], float]] = []
+        for type_id, x0, y in self._finder.locate(image, first):
+            top = max(y - rise, 0)
+            bottom = min(y + drop + self._finder.icon_height, height)
+            labels = [(type_id, round(columns[0][0] * width) + x0, y)]
+            for left, right in columns[1:]:
+                strip: Rect = ((left, top / height), (right, bottom / height))
+                near = [
+                    (other, round(left * width) + x, top + y2)
+                    for other, x, y2 in self._finder.locate(image, strip)
+                ]
+                if not near:
+                    break
+                labels.append(min(near, key=lambda label: abs(label[2] - y)))
+            ys = [label[2] for label in labels]
+            if (
+                len(labels) == len(columns)
+                and (max(ys) - min(ys)) <= config.row_max_spread * height
+            ):
+                rows.append(
+                    (
+                        tuple(label[0] for label in labels),
+                        [label[1] for label in labels],
+                        (max(ys) - min(ys)) / height,
+                    )
+                )
+        return rows

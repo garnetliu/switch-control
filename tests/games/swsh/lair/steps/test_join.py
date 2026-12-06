@@ -608,7 +608,7 @@ def test_join_selects_boss_starter_and_route_and_returns_path(
     DDOWN（大厅里移到单人挑战）、A（大厅里确认）、A（确认首发），返回 "path"；记下的有：这一局的 seed、首发（第 1 位）、路线、地图类型 2x2、
     路线图存了一张。Lair note 和 seed 各调 readers 的函数读了一次。
     """
-    monkeypatch.setattr(module, "MapTypeReader", FakeReader)
+    monkeypatch.setattr(run_plan_module(), "MapTypeReader", FakeReader)
     sw = make_lair_session(
         [
             legend_menu(fake_images),
@@ -656,7 +656,7 @@ def test_join_with_unspecified_boss_uses_boss_computed_from_seed(
     """
     caplog.set_level(logging.DEBUG)
     monkeypatch.setattr(GameConfig, "boss", None)
-    monkeypatch.setattr(module, "MapTypeReader", FakeReader)
+    monkeypatch.setattr(run_plan_module(), "MapTypeReader", FakeReader)
     sw = make_lair_session(
         [
             legend_menu(fake_images, selected=3),
@@ -698,7 +698,7 @@ def test_join_without_lair_notes_skips_legend_menu_and_uses_boss_computed_from_s
     DDOWN、A（大厅）、DDOWN、A（首发）。
     """
     caplog.set_level(logging.DEBUG)
-    monkeypatch.setattr(module, "MapTypeReader", FakeReader)
+    monkeypatch.setattr(run_plan_module(), "MapTypeReader", FakeReader)
     sw = make_lair_session(
         [
             plain(fake_images),
@@ -751,7 +751,7 @@ def test_join_records_whether_this_run_is_unspecified_and_saves_it(
     值也存进了状态文件。
     """
     monkeypatch.setattr(GameConfig, "boss", boss)
-    monkeypatch.setattr(module, "MapTypeReader", FakeReader)
+    monkeypatch.setattr(run_plan_module(), "MapTypeReader", FakeReader)
     menu = [legend_menu(fake_images, selected=3 if boss is None else 1)] if any(notes) else []
     sw = make_lair_session(
         [
@@ -1169,7 +1169,30 @@ def test_select_starter_replans_with_extra_random_numbers_when_rentals_on_screen
     assert controller.pressed == ["DDOWN", "DDOWN", "A"]
 
 
-def test_select_starter_selects_first_and_only_logs_when_machine_has_no_memory(
+def no_memory_starter_session(
+    make_screen: Callable[..., Any],
+    controller: Any,
+    fake_images: ImageFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    shown: list[str],
+    cursors: list[int],
+) -> LairSession:
+    """没破解（has_memory 是 False）的机器：readers.read_rentals 给 shown，屏幕依次是选首发界面和 cursors 里每个位置的光标。
+    run_plan.matching_lair 换成一调用就报错的函数：没破解不该按 seed 重算。
+    """
+
+    def forbid(*args: object) -> object:
+        raise AssertionError("没破解不该重算")
+
+    monkeypatch.setattr(run_plan_module(), "matching_lair", forbid)
+    monkeypatch.setattr(readers, "read_rentals", lambda sw: list(shown))
+    screen = make_screen([starter_screen(fake_images), *(cursor(fake_images, i) for i in cursors)])
+    sw = LairSession(build_settings({"memory": "none"}), Devices(screen, controller, None))
+    assert sw.has_memory is False
+    return sw
+
+
+def test_select_starter_without_memory_selects_highest_starter_score_and_logs_three_scores(
     lair_root: Path,
     make_screen: Callable[..., Any],
     controller: Any,
@@ -1178,32 +1201,89 @@ def test_select_starter_selects_first_and_only_logs_when_machine_has_no_memory(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """没破解（has_memory 是 False）：三只看画面认（readers.read_rentals），只把它们记进日志，
-    不算首发，选第一只（lock_pokemon_index 是 0）：光标在第 2 只时按 DDOWN 两次（第 2 → 第 3 → 第 1，往下会绕回去）
-    再按 A，返回 False；不调 _matching_lair，也不读 seed。
+    """没破解：界面上三只是 pangoro、rhydon、maractus，首领 tapu-lele，Scorer.starter_score 依次是 3.64、4.14、3.08
+    （用现有的 Scorer 跑出来的）。选最高的 rhydon（lock_pokemon_index 是 1）：光标在第 1 只，按 DDOWN 一次、A，返回 False；
+    日志里写三只的分数；不读 seed。
     """
     caplog.set_level(logging.DEBUG)
-
-    def forbid(*args: object) -> object:
-        raise AssertionError("没破解不该重算")
-
-    monkeypatch.setattr(module, "_matching_lair", forbid)
-    monkeypatch.setattr(readers, "read_rentals", lambda sw: ["a", "b", "c"])
-    screen = make_screen(
-        [
-            starter_screen(fake_images),
-            cursor(fake_images, 1),
-            cursor(fake_images, 2),
-            cursor(fake_images, 0),
-        ]
+    sw = no_memory_starter_session(
+        make_screen,
+        controller,
+        fake_images,
+        monkeypatch,
+        ["pangoro", "rhydon", "maractus"],
+        [0, 1],
     )
-    sw = LairSession(build_settings({"memory": "none"}), Devices(screen, controller, None))
-    assert sw.has_memory is False
+    assert module._select_starter(sw) is False
+    assert sw.game.lock_pokemon_index == 1
+    assert controller.pressed == ["DDOWN", "A"]
+    text = "\n".join(logged(caplog))
+    for score in ("3.64", "4.14", "3.08"):
+        assert score in text
+    assert "read_seed" not in fake_notes.calls
+
+
+def test_select_starter_without_memory_records_chosen_pokemon_as_own_in_game_team(
+    lair_root: Path,
+    make_screen: Callable[..., Any],
+    controller: Any,
+    fake_images: ImageFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """没破解：选完首发 game.team[0] 是选中的 rhydon、满血。没破解时第一场战斗 game.team 本来是空的，
+    而 screen_battle.read_team 要 game.team[0] 才知道自己带的是哪只。
+    """
+    sw = no_memory_starter_session(
+        make_screen,
+        controller,
+        fake_images,
+        monkeypatch,
+        ["pangoro", "rhydon", "maractus"],
+        [0, 1],
+    )
+    sw.game.team = []
+    module._select_starter(sw)
+    assert sw.game.team[0] == ("rhydon", 1.0)
+
+
+def test_select_starter_without_memory_skips_unreadable_card(
+    lair_root: Path,
+    make_screen: Callable[..., Any],
+    controller: Any,
+    fake_images: ImageFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """没破解：第 1 张卡片认不出（""），在读得出的 pangoro（3.64）和 rhydon（4.14）里选 rhydon：
+    lock_pokemon_index 是 2，光标从第 1 只往下按两次 DDOWN 再按 A。
+    """
+    sw = no_memory_starter_session(
+        make_screen,
+        controller,
+        fake_images,
+        monkeypatch,
+        ["", "pangoro", "rhydon"],
+        [0, 1, 2],
+    )
+    module._select_starter(sw)
+    assert sw.game.lock_pokemon_index == 2
+    assert controller.pressed == ["DDOWN", "DDOWN", "A"]
+    assert sw.game.team[0] == ("rhydon", 1.0)
+
+
+def test_select_starter_without_memory_selects_first_when_no_card_is_readable(
+    lair_root: Path,
+    make_screen: Callable[..., Any],
+    controller: Any,
+    fake_images: ImageFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """没破解：三张卡片都认不出：选第一只（lock_pokemon_index 是 0），光标已经在第 1 只，只按 A。"""
+    sw = no_memory_starter_session(
+        make_screen, controller, fake_images, monkeypatch, ["", "", ""], [0]
+    )
     assert module._select_starter(sw) is False
     assert sw.game.lock_pokemon_index == 0
-    assert controller.pressed == ["DDOWN", "DDOWN", "A"]
-    assert any("a" in message and "b" in message and "c" in message for message in logged(caplog))
-    assert "read_seed" not in fake_notes.calls
+    assert controller.pressed == ["A"]
 
 
 # ---------------------------------------------------------------- _move_starter_cursor
@@ -1276,7 +1356,7 @@ def test_move_starter_cursor_raises_runtime_error_when_cursor_keeps_missing_star
         module._move_starter_cursor(sw)
 
 
-# ---------------------------------------------------------------- _select_path、_check_map_type
+# ---------------------------------------------------------------- _select_path 读地图类型（有 seed）
 
 
 def test_select_path_keeps_route_when_locked_and_route_exists(
@@ -1310,7 +1390,7 @@ def second_row_maps(sw: LairSession) -> Maps:
     return maps
 
 
-def test_check_map_type_keeps_route_and_saves_picture_when_type_matches(
+def test_select_path_reads_map_type_keeps_route_and_saves_picture_when_type_matches(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
     fake_images: ImageFactory,
@@ -1325,14 +1405,14 @@ def test_check_map_type_keeps_route_and_saves_picture_when_type_matches(
     prepare_run(sw)
     long_map_timeout(sw, monkeypatch)
     maps = second_row_maps(sw)
-    module._check_map_type(sw)
+    module._select_path(sw, False)
     assert maps["type"] == "2x2"
     assert maps["route"] == ROUTE
     assert (sw.config.log_dir / "maps" / "2x2-4.jpg").exists()
     assert not any("按画面上的重新选路线" in message for message in logged(caplog))
 
 
-def test_check_map_type_reselects_route_when_screen_type_differs_from_seed(
+def test_select_path_reads_map_type_reselects_route_when_screen_type_differs_from_seed(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
     caplog: pytest.LogCaptureFixture,
@@ -1348,7 +1428,7 @@ def test_check_map_type_reselects_route_when_screen_type_differs_from_seed(
     maps = second_row_maps(sw)
     maps["type"] = cast(MapType, "2x3")
     maps["route"] = [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]
-    module._check_map_type(sw)
+    module._select_path(sw, False)
     assert maps["type"] == "2x2"
     assert maps["route"] == ROUTE
     assert sw.game.lock_pokemon_index == 0
@@ -1360,7 +1440,7 @@ def test_check_map_type_reselects_route_when_screen_type_differs_from_seed(
     assert "type: 2x2" in sw.config.game_state_file.read_text(encoding="utf-8")
 
 
-def test_check_map_type_assigns_route_when_there_is_none_yet(
+def test_select_path_reads_map_type_assigns_route_when_there_is_none_yet(
     make_lair_session: SessionFactory, prepare_run: PrepareRun, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """类型一样但还没有路线（route 是空的）：按画面上的类型选路线，路线是 (1,1) → (2,2) → (3,1)。"""
@@ -1369,11 +1449,11 @@ def test_check_map_type_assigns_route_when_there_is_none_yet(
     long_map_timeout(sw, monkeypatch)
     maps = second_row_maps(sw)
     maps["route"] = []
-    module._check_map_type(sw)
+    module._select_path(sw, False)
     assert maps["route"] == ROUTE
 
 
-def test_check_map_type_does_not_overwrite_saved_picture(
+def test_select_path_reads_map_type_does_not_overwrite_saved_picture(
     make_lair_session: SessionFactory, prepare_run: PrepareRun, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """这张路线图已经存过了：不再覆盖（文件内容不变）。"""
@@ -1384,21 +1464,21 @@ def test_check_map_type_does_not_overwrite_saved_picture(
     picture = sw.config.log_dir / "maps" / "2x2-4.jpg"
     picture.parent.mkdir(parents=True)
     picture.write_bytes(b"old")
-    module._check_map_type(sw)
+    module._select_path(sw, False)
     assert picture.read_bytes() == b"old"
 
 
-def test_check_map_type_raises_timeout_error_when_screen_stays_black(
+def test_select_path_reads_map_type_raises_timeout_error_when_screen_stays_black(
     make_lair_session: SessionFactory, prepare_run: PrepareRun, fake_images: ImageFactory
 ) -> None:
     """开场黑屏一直不结束：抛 TimeoutError，报错里有「开场黑屏结束」。"""
     sw = make_lair_session([black(fake_images)])
     prepare_run(sw)
     with pytest.raises(TimeoutError, match="开场黑屏结束"):
-        module._check_map_type(sw)
+        module._select_path(sw, False)
 
 
-def test_check_map_type_raises_timeout_error_when_route_screen_never_appears(
+def test_select_path_reads_map_type_raises_timeout_error_when_route_screen_never_appears(
     make_lair_session: SessionFactory, prepare_run: PrepareRun
 ) -> None:
     """一直看到的是地图类型画面，「要走哪条路」一直不出现：抛 TimeoutError，报错里有「路线图一直没有出现」。"""
@@ -1406,20 +1486,20 @@ def test_check_map_type_raises_timeout_error_when_route_screen_never_appears(
     prepare_run(sw)
     second_row_maps(sw)
     with pytest.raises(TimeoutError, match="路线图一直没有出现"):
-        module._check_map_type(sw)
+        module._select_path(sw, False)
 
 
-def test_check_map_type_raises_runtime_error_when_no_type_was_read(
+def test_select_path_reads_map_type_raises_runtime_error_when_no_type_was_read(
     make_lair_session: SessionFactory, prepare_run: PrepareRun
 ) -> None:
     """路线图出现之前一张认出地图类型的图都没有（直接就是「要走哪条路」）：抛 RuntimeError，报错里有「没读到路线图类型」。"""
     sw = make_lair_session([FORK])
     prepare_run(sw)
     with pytest.raises(RuntimeError, match="没读到路线图类型"):
-        module._check_map_type(sw)
+        module._select_path(sw, False)
 
 
-# ---------------------------------------------------------------- _matching_lair
+# ---------------------------------------------------------------- run_plan.matching_lair
 
 
 def test_matching_lair_returns_lair_when_first_three_match(
@@ -1427,7 +1507,7 @@ def test_matching_lair_returns_lair_when_first_three_match(
 ) -> None:
     """按 seed 算的前 3 只租借和界面上的一样：返回不多取随机数的 Lair。"""
     sw = make_lair_session()
-    lair = module._matching_lair(sw, SEED, ["pangoro", "galvantula", "maractus"])
+    lair = run_plan_module().matching_lair(sw, SEED, ["pangoro", "galvantula", "maractus"])
     assert lair.candidates()[:3] == ["pangoro", "galvantula", "maractus"]
 
 
@@ -1440,7 +1520,7 @@ def test_matching_lair_draws_extra_random_numbers_when_first_try_does_not_match(
     caplog.set_level(logging.DEBUG)
     sw = make_lair_session()
     shown = ["galvantula", "maractus", "cofagrigus"]
-    lair = module._matching_lair(sw, SEED, shown)
+    lair = run_plan_module().matching_lair(sw, SEED, shown)
     assert lair.candidates()[:3] == shown
     assert any("开头多取 1 个随机数后对上了" in message for message in logged(caplog))
 
@@ -1451,7 +1531,7 @@ def test_matching_lair_raises_runtime_error_when_nothing_matches(
     """多取 0 到 lair_extra_max 个随机数都对不上界面上的 3 只：抛 RuntimeError，报错里有「对不上」。"""
     sw = make_lair_session()
     with pytest.raises(RuntimeError, match="对不上"):
-        module._matching_lair(sw, SEED, ["没有", "这三", "只"])
+        run_plan_module().matching_lair(sw, SEED, ["没有", "这三", "只"])
 
 
 # ---------------------------------------------------------------- _path_diagram、_name、_display_width

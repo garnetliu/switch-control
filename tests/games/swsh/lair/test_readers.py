@@ -455,3 +455,35 @@ def test_readers_source_does_not_decide_which_samples_implementation_is_in_use()
         "battle_samples",
     ):
         assert word not in source, word
+
+
+def test_try_read_legends_without_memory_is_none_and_reads_nothing(
+    sw_without_memory: LairSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """try_read_legends：没破解返回 None，不去读存档。"""
+
+    def forbid(sw: object) -> object:
+        raise AssertionError("没破解不能读存档里的神兽")
+
+    monkeypatch.setattr(memory, "other_version", forbid)
+    assert readers.try_read_legends(sw_without_memory) is None
+
+
+def test_try_read_legends_with_memory_is_same_as_read_legends(
+    make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """try_read_legends：能读内存时就是 read_legends 的结果（同一个对象）。"""
+    legends = Legends(other_version=("a",), caught=("b",), ultra_beasts_unlocked=True)
+    monkeypatch.setattr(readers, "read_legends", lambda sw: legends)
+    assert readers.try_read_legends(make_lair_session()) is legends
+
+
+def test_try_read_lair_notes_without_memory_is_none_and_with_memory_is_the_notes(
+    sw_without_memory: LairSession,
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """try_read_lair_notes：没破解返回 None；能读内存时是 read_lair_notes 读到的列表。"""
+    monkeypatch.setattr(readers, "read_lair_notes", lambda sw: [785, 786, 716, 0])
+    assert readers.try_read_lair_notes(sw_without_memory) is None
+    assert readers.try_read_lair_notes(make_lair_session()) == [785, 786, 716, 0]

@@ -1,7 +1,7 @@
 """采样本：破解的机器跑脚本时，把要看画面的那一刻截图和内存读到的值一起存下来，当看画面的标准答案。
 
 用 swsh/lair-samples 启动时 session 里放的是 SampleCollector。样本存在 runs/samples/swsh-lair/{kind}/{时间}.png，
-答案存成同名的 .json。五种样本和答案的格式：
+答案存成同名的 .json。六种样本和答案的格式：
 - rentals/：选宝可梦界面的截图（左下角对话框消失之后）。三只租借宝可梦的 name_id 列表。
 - battle/：战斗菜单出来时的截图。{"team": [[name_id, 血量比例] × 4，第一只是自己], "opponent": 对手的 name_id,
   "num_caught": 这时已抓到几只, "boss": 这一局的首领}。队伍读完先存，对手读完补进 opponent。
@@ -9,6 +9,9 @@
 - opponent_list/：按 Y 打开的宝可梦列表（上面一张对手的卡片，卡片上有对手的小图标）。
   答案是 {"opponent": 对手的 name_id, "type_ids": 对手的属性}。
 - ore/：和科学家对话时右上角显示着极矿石数量的截图。极矿石数量（整数）。
+- route_map/{时间}/：一局开场镜头往上移动时截到的每一帧（001.png、002.png……，按截到的先后），
+  共用一个 answer.json：{"type": 地图类型, "rows": {"1": [[节点 1 的属性（宝可梦的一到两个属性，地图上标的是其中一个）], ...],
+  "2": ..., "3": ...}, "boss": [首领的属性], "boss_name": 首领的 name_id}。截到的帧先放在内存里，路线图出现之后一起写，不拖慢截图。
 为了截图多按的 A、Y、B 都在这里。样本只是收集素材，菜单没等到、没打开都只记警告，不影响脚本往下跑。
 """
 
@@ -40,6 +43,8 @@ class SampleCollector:
     def __init__(self) -> None:
         # 这一场刚存下的 battle 样本：读完队伍存下，读完对手补上对手
         self._battle_sample: Sample | None = None
+        # 这一局开场镜头截到的帧，路线图出现时一起写
+        self._route_frames: list[ImageChecker] = []
 
     def note_ore(self, sw: LairSession, image: ImageChecker) -> None:
         screen_readers.note_ore(sw, image)
@@ -91,6 +96,37 @@ class SampleCollector:
         shown = screen_readers.take_ore_screen(sw)
         if shown is not None:
             self._record(sw, "ore", count, shown)
+
+    def route_frame(self, sw: LairSession, image: ImageChecker) -> None:
+        # 答案是按 seed 算的，没破解的机器没有，不存
+        if sw.has_memory:
+            self._route_frames.append(image)
+
+    def route_scan_done(self, sw: LairSession) -> None:
+        frames, self._route_frames = self._route_frames, []
+        maps = sw.game.maps
+        if not frames or maps is None:
+            logging.warning("没有截到开场镜头的帧或者没有路线图，不存 route_map 样本")
+            return
+        rentals = sw.data.rental_pokemon()
+        answer = {
+            "type": maps["type"],
+            "rows": {
+                row: [rentals[node["encounter"]]["type_ids"] for node in nodes]
+                for row, nodes in maps["rows"].items()
+            },
+            "boss": sw.data.pokemon_object(sw.game.boss).type_ids,
+            "boss_name": sw.game.boss,
+        }
+        directory = sw.config.root / "runs" / "samples" / "swsh-lair" / "route_map"
+        directory = directory / time.strftime("%Y%m%d-%H%M%S")
+        directory.mkdir(parents=True, exist_ok=True)
+        for number, frame in enumerate(frames, start=1):
+            frame.save(str(directory / f"{number:03d}.png"))
+        (directory / "answer.json").write_text(
+            json.dumps(answer, ensure_ascii=False), encoding="utf-8"
+        )
+        logging.info(f"存了样本 route_map：{directory}，{len(frames)} 帧")
 
     @staticmethod
     def _record(

@@ -1,6 +1,7 @@
 import logging
 import time
 import unicodedata
+from collections.abc import Callable
 from typing import cast
 
 from control_switch.actions import (
@@ -12,9 +13,7 @@ from control_switch.actions import (
     wait_until,
 )
 from control_switch.games.swsh.lair import readers, run_plan
-from control_switch.games.swsh.lair.lair import Lair
-from control_switch.games.swsh.lair.map import Maps, MapType
-from control_switch.games.swsh.lair.map_type_reader import MapTypeReader
+from control_switch.games.swsh.lair.map import Maps
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.log import new_log
 from control_switch.verify import ImageChecker
@@ -86,7 +85,10 @@ def _read_legends(sw: LairSession) -> None:
     先按 Title ID 设 config.lair_other_version（这个版本遇不到的神兽）：不是剑或盾抛 RuntimeError，不吞。
     读不出抓过哪些神兽才用配置里手写的，只记一条警告。
     """
-    legends = readers.read_legends(sw)
+    legends = readers.try_read_legends(sw)
+    if legends is None:
+        logging.info("读不了内存，不读存档里的神兽（只有按 seed 算租借和首领要用）")
+        return
     sw.config.lair_other_version = legends.other_version
     if legends.caught is None or legends.ultra_beasts_unlocked is None:
         logging.warning(
@@ -146,8 +148,9 @@ def _select_target(sw: LairSession):
             logging.warning(
                 f"Lair note 里没有「{bosses[cast(str, sw.config.boss)].name()}」，这一局改成刷「{wanted}」"
             )
-        # 菜单顺序和 Lair note 一样，按位置选；菜单文字 OCR 会认错（「哞哞」读成「哗眸」）
-        move_menu_option(
+        # 菜单顺序和 Lair note 一样，按位置选；菜单文字 OCR 会认错（「哞哞」读成「哗眸」）。
+        # 没破解不知道位置，按文字找
+        chosen = move_menu_option(
             sw,
             image,
             index,
@@ -155,7 +158,7 @@ def _select_target(sw: LairSession):
             "选择传说Boss",
             rects.menu_search,
         )
-        logging.info(f"选择传说Boss选中了第 {index + 1} 项「{wanted}」")
+        logging.info(f"选择传说Boss选中了第 {chosen + 1} 项「{wanted}」")
     # 选好传说之后：「要保存目前为止的冒险记录吗？」→「是 / 否」→ 选「是」保存。
     # 一直按 A 到画面变黑（保存中）就停，参考 lib/game.py 的 _enter_game
     press_until(
@@ -200,11 +203,10 @@ def _lobby_menu_drawn(sw: LairSession, screen: ImageChecker, solo: str) -> bool:
 def _select_starter(sw: LairSession) -> bool:
     """选首发，返回是不是沿用了锁定的这张图。
 
-    首发和路线在大厅菜单读到 seed 时已经由 plan_run 选好了。屏幕只用来看光标停在哪只上；
-    宝可梦信息都从内存读取：读到的三只和 game.candidates 一样就直接选首发，
-    不一样就多取随机数重算（见 _matching_lair），从选首发起重新算。
-    队友等第一场战斗再读（见 battle._read_team），选初始界面读不到队伍地址。
-    不能读内存时三只看画面认（见 readers），没有 seed 算不出首发，先选第一只，真正的选法任务 15 再做。
+    读到选宝可梦界面上的三只（readers.read_rentals，没破解的看画面认），首发由 run_plan.plan_starter 定：
+    能读内存的机器开局在大厅菜单已经按 seed 选好，没破解的在这里按画面选。屏幕只用来看光标停在哪只上，把光标移到选中的那只。
+    能读内存时还要核对（run_plan.check_candidates）：读到的三只和 game.candidates 一样就直接选，不一样就多取随机数重算，
+    从选首发起重新算。队友等第一场战斗再读（见 battle._read_team），选初始界面读不到队伍地址。
     """
     # 不能用面板高亮判断界面是否出来：刚切出来时面板还在淡入，选中位置会看错
     wait_until(
@@ -214,91 +216,55 @@ def _select_starter(sw: LairSession) -> bool:
     )
 
     shown = readers.read_rentals(sw)
-    if not sw.has_memory:
-        logging.info(f"选宝可梦界面上的三只 {shown}，没破解不能算首发，选第一只")
-        sw.game.lock_pokemon_index = 0
-        _move_starter_cursor(sw)
-        sw.click("A", 0)
-        return False
-    kept = sw.game.lock_path
-    if shown != sw.game.candidates:
-        seed = sw.game.seed
-        assert seed is not None
-        logging.warning(
-            f"选宝可梦界面上的三只 {shown} 和开局算的 {sw.game.candidates} 对不上，"
-            "多取随机数重算整局的选择"
-        )
-        run_plan.assign_lair(sw, _matching_lair(sw, seed, shown))
-        sw.game.lock_path = False
-        kept = False
+    run_plan.plan_starter(sw, shown)
+    kept = run_plan.check_candidates(sw, shown)
     if not kept:
         _log_map(sw)
-
     _move_starter_cursor(sw)
     sw.click("A", 0)
     return kept
 
 
 def _select_path(sw: LairSession, kept: bool) -> None:
-    """路线在选首发时已经和首发一起定了。新的图还要等路线图出现，读画面上的地图类型对一下。
+    """决定这一局走哪条路线；沿用上一局的路线规划（kept）就不用再选。
 
+    怎么选看机器和有没有 seed，由 run_plan.select_route 定，这里只提供「开场镜头往上移动、一帧一帧看画面」。
     只决定走哪条，真正在岔路口移动光标是下一步 path 的事。
     """
     if kept and cast(Maps, sw.game.maps)["route"]:
         logging.info("沿用上一局的路线规划")
         _log_map(sw)
-    else:
-        _check_map_type(sw)
+    elif run_plan.select_route(sw, _scan_opening_shot):
+        _log_map(sw)
 
 
-def _check_map_type(sw: LairSession) -> None:
-    """开场镜头往上移动时读地图类型，等到路线图出现。
+def _scan_opening_shot(sw: LairSession, on_frame: Callable[[ImageChecker], object]) -> ImageChecker:
+    """开场镜头往上移动时一帧一帧截图，每帧交给 on_frame，到路线图出现（「要走哪条路」）为止，返回路线图出现时的那一帧。
 
-    读到的类型和 seed 算出来的不一样，按画面上的类型、首发不变重新选路线。
+    每帧也交给 sw.samples.route_frame（存样本用）。路线图出现时日志记处理了多少帧、用了多久。等了 wait.timeout 秒路线图还没出现抛 TimeoutError。
     """
     wait_until(sw, lambda screen: not screen.is_black(), "开场黑屏结束")
-    reader = MapTypeReader(sw)
-    deadline = time.monotonic() + sw.config.wait.timeout
-    seen: str | None = None
+    started = time.monotonic()
+    deadline = started + sw.config.wait.timeout
+    frames = 0
     while True:
         image = capture(sw, "读地图类型")
         if image.has_text(sw.config.rects.black_center_line1, "要走哪条路"):
-            break
-        if seen is None:
-            seen = reader.update(image)
+            sw.samples.route_scan_done(sw)
+            seconds = time.monotonic() - started
+            logging.info(f"开场镜头处理了 {frames} 帧，用了 {seconds:.1f} 秒")
+            return image
+        sw.samples.route_frame(sw, image)
+        on_frame(image)
+        frames += 1
         if time.monotonic() >= deadline:
             raise TimeoutError(f"等了 {sw.config.wait.timeout} 秒，路线图一直没有出现")
-    if seen is None:
-        raise RuntimeError("没读到路线图类型")
-    maps = sw.game.maps
-    assert maps is not None
-    # 每种地图类型、每个布局编号的路线图存一张，以后认图上的研究员、背包客、树果图标用
-    picture = sw.config.log_dir / "maps" / f"{seen}-{maps.get('layout')}.jpg"
-    if not picture.exists():
-        picture.parent.mkdir(parents=True, exist_ok=True)
-        image.save(str(picture))
-    if seen != maps["type"]:
-        logging.warning(
-            f"画面上的地图类型是 {seen}，seed 算出来的是 {maps['type']}，按画面上的重新选路线"
-        )
-        maps["type"] = cast(MapType, seen)
-        maps["route"] = []
-    if not maps["route"]:
-        _assign_route(sw)
-        sw.game.save()
-
-
-def _assign_route(sw: LairSession) -> None:
-    """首发已经定了，按现在的地图类型重新选路线，整局的选择也跟着重算。"""
-    seed = sw.game.seed
-    assert seed is not None and sw.game.lock_pokemon_index is not None
-    lair = _matching_lair(sw, seed, sw.game.candidates)
-    run_plan.plan_route(sw, lair, (sw.game.lock_pokemon_index,))
-    _log_map(sw)
 
 
 def _log_map(sw: LairSession) -> None:
-    """把租借的六只和整张路线图写进日志。"""
+    """把租借的六只和整张路线图写进日志。没有租借池（没破解，见 run_plan.plan_starter）不写。"""
+    if not sw.game.rental_pool:
+        return
     pool = [_name(sw, name_id) for name_id in sw.game.rental_pool]
     logging.info(
         f"租借的六只: 选宝可梦界面 {'、'.join(pool[:3])}；后面补上的 {'、'.join(pool[3:])}"
@@ -384,15 +350,20 @@ def _move_starter_cursor(sw: LairSession) -> None:
     )
 
 
-def _select_boss(sw: LairSession, target: str | None) -> tuple[str | None, int | None]:
+def _select_boss(sw: LairSession, target: str | None) -> tuple[str | None, int | str | None]:
     """读四个 Lair note，返回 (要刷的 boss 的 name_id, 它在传说菜单里的下标)。
 
     菜单按 Lair note 的顺序列出里面的 boss（不是 boss 的 note 不出现），最后一项是「不指定」。
     Lair note 里一只 boss 都没有时没有传说菜单，返回 (None, None)；
     target 是 None 就选「不指定」，返回的 name_id 也是 None，首领等读到 seed 再算；
     目标 target 还在就选它，不在就选菜单第一项。
+    读不了内存（没读到 Lair note）不知道菜单里有哪些首领：返回 (target, 菜单文字)，下标换成要找的文字
+    （目标的中文名，或者「不指定」），由 move_menu_option 按文字在菜单里找。
     """
-    species = readers.read_lair_notes(sw)
+    species = readers.try_read_lair_notes(sw)
+    if species is None:
+        text = "不指定" if target is None else sw.data.boss_pokemon()[target].name()
+        return target, text
     logging.debug(f"Lair notes: {species}")
     by_species = sw.data.boss_by_species()
     menu = [by_species[number] for number in species if number in by_species]
@@ -403,27 +374,3 @@ def _select_boss(sw: LairSession, target: str | None) -> tuple[str | None, int |
     if target in menu:
         return target, menu.index(target)
     return menu[0], 0
-
-
-def _matching_lair(sw: LairSession, seed: int, shown: list[str]) -> Lair:
-    """按 seed 算租借和遭遇，算出来的前 3 只租借要和选宝可梦界面上的 3 只（shown）一样。
-
-    不一样就在开头多取 1 个随机数重算，最多多取 lair_extra_max 个；都对不上抛 RuntimeError。
-    """
-    tried = []
-    for extra in range(sw.config.lair_extra_max + 1):
-        lair = Lair(sw.data, seed, extra)
-        first = lair.candidates()[:3]
-        if first == shown:
-            if extra:
-                logging.warning(
-                    f"seed {seed} 按原来的算法前 3 只租借是 {tried[0]}，界面上是 {shown}；"
-                    f"开头多取 {extra} 个随机数后对上了。"
-                    f"配置里的 lair_caught（已经抓到的神兽）可能少写了"
-                )
-            return lair
-        tried.append(first)
-    raise RuntimeError(
-        f"seed {seed} 算出来的前 3 只租借和界面上的 {shown} 对不上，"
-        f"多取 0 到 {sw.config.lair_extra_max} 个随机数依次算出 {tried}"
-    )

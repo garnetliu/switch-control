@@ -152,21 +152,67 @@ def test_catch_normal_stage_takes_new_pokemon_when_decision_is_to_swap(
     assert sw.game.choices == [True]
 
 
-def test_catch_updates_team_hp_from_swap_screen(
+def test_catch_with_memory_does_not_read_hps_from_swap_screen(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
     fake_images: ImageFactory,
 ) -> None:
-    """换不换的界面上队伍血量四行（画面上顺序是乱的，按位置自上而下排）：team 里每只的血量比例按这个顺序更新。"""
+    """能读内存：换不换的界面上队伍血量四行（80/100 之类）不读，team 里的血量还是在「捕捉 / 不捕捉」界面读到的
+    （这里 read_hps_after_battle 原样返回 game.team，全部满血）。
+    """
     sw = make_lair_session([*throw_ball(fake_images), swap_menu(fake_images), black(fake_images)])
     setup_first_stage(sw, prepare_run)
     catch(sw)
-    assert sw.game.team == [
-        ("pangoro", 1.0),
-        ("maractus", 0.8),
-        ("galvantula", 0.6),
-        ("cofagrigus", 0.4),
-    ]
+    assert sw.game.team == [(name, 1.0) for name in TEAM]
+
+
+def test_catch_decides_after_ball_is_thrown_on_the_swap_screen(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    fake_images: ImageFactory,
+    controller: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """能读内存：换不换在换不换的界面上才算和判定（不是在「捕捉 / 不捕捉」界面、抓之前）：
+    upstream.decide_catch 被调用的那一刻，已经按过 A（捕捉）、A（扔球）两个键，还没按选换或不换的键。
+    """
+    pressed_at_decision: list[int] = []
+
+    def decide(
+        scorer: upstream.Scorer,
+        walker: upstream.Walker,
+        hps: Sequence[float] | None = None,
+        lives: int = 4,
+    ) -> tuple[bool, dict[str, float]]:
+        pressed_at_decision.append(len(controller.pressed))
+        return False, {"不换": 2.0, "换": 1.0}
+
+    sw = make_lair_session([*throw_ball(fake_images), swap_menu(fake_images), black(fake_images)])
+    setup_first_stage(sw, prepare_run)
+    monkeypatch.setattr(upstream, "decide_catch", decide)
+    catch(sw)
+    assert pressed_at_decision
+    assert set(pressed_at_decision) == {2}
+
+
+def test_catch_with_memory_and_seed_decides_by_seed_not_by_screen(
+    make_lair_session: SessionFactory,
+    prepare_run: PrepareRun,
+    fake_images: ImageFactory,
+    controller: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """has_memory 是 True（有 seed）：换不换走按 seed 的 upstream.decide_catch，不走按画面的 upstream.decide_catch_now。"""
+
+    def forbid(*args: object, **kwargs: object) -> object:
+        raise AssertionError("有 seed 不该走按画面的算法")
+
+    force_decision(monkeypatch, True)
+    monkeypatch.setattr(upstream, "decide_catch_now", forbid, raising=False)
+    sw = make_lair_session([*throw_ball(fake_images), swap_menu(fake_images), black(fake_images)])
+    setup_first_stage(sw, prepare_run)
+    catch(sw)
+    assert controller.pressed == ["A", "A", "A"]
 
 
 @pytest.mark.parametrize(

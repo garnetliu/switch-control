@@ -1,11 +1,68 @@
 """读路线图第 2 层，判断地图类型。"""
 
+from typing import cast
+
 import cv2
 
 from control_switch.types import Rect
 from control_switch.verify import ImageChecker
 
+from .game_config import GameConfig
+from .map import MapType
 from .session import LairSession
+
+
+def classify_map_type(config: GameConfig, spread: float) -> MapType:
+    """第 2 层四个标签里最高和最低的间距（占画面高度的比例）最接近哪种地图类型。"""
+    closest = min(config.path_types, key=lambda standard: abs(standard - spread))
+    return cast(MapType, config.path_types[closest])
+
+
+class LabelFinder:
+    """在画面的一块区域里找路线图上的属性标签（图标加文字）。"""
+
+    # 一列里最多找几个标签：第 1、2、3 层
+    MAX_LABELS_PER_COLUMN = 3
+
+    def __init__(self, sw: LairSession):
+        self._sw = sw
+        self._icons = sw.data.type_icons()
+        self.icon_height = max(int(icon.shape[0]) for icon in self._icons.values())
+
+    def find(self, image: ImageChecker, rect: Rect) -> list[tuple[str, int]]:
+        """区域里所有过线的标签：(属性, 相对区域顶边的纵坐标)，按匹配度从高到低。"""
+        return [(type_id, y) for type_id, _, y in self.locate(image, rect)]
+
+    def locate(self, image: ImageChecker, rect: Rect) -> list[tuple[str, int, int]]:
+        """区域里所有过线的标签：(属性, 图标左边缘相对区域左边的横坐标, 相对区域顶边的纵坐标)，按匹配度从高到低。
+
+        每个属性图标只匹配一次，从匹配结果里取出多个峰值：取一个最高点，把它上下一个图标高度内
+        的结果清掉，再取下一个。不同属性在同一高度上都过线时，留匹配度高的那个。
+        """
+        config = self._sw.config
+        area = cv2.inRange(
+            image.crop(rect, "hsv"), config.label_icon_lower, config.label_icon_upper
+        )
+        candidates: list[tuple[float, str, int, int, int]] = []
+        for type_id, icon in self._icons.items():
+            icon_height = icon.shape[0]
+            if area.shape[0] < icon_height or area.shape[1] < icon.shape[1]:
+                continue
+            result = cv2.matchTemplate(area, icon, cv2.TM_CCOEFF_NORMED)
+            for _ in range(self.MAX_LABELS_PER_COLUMN):
+                _, score, _, location = cv2.minMaxLoc(result)
+                if score < config.label_icon_score:
+                    break
+                x, y = int(location[0]), int(location[1])
+                candidates.append((float(score), type_id, x, y, icon_height))
+                result[max(0, y - icon_height) : y + icon_height + 1, :] = -1.0
+        found: list[tuple[str, int, int, int]] = []
+        for _, type_id, x, y, icon_height in sorted(candidates, reverse=True):
+            if all(abs(y - other) > icon_height for _, _, other, _ in found):
+                found.append((type_id, x, y, icon_height))
+            if len(found) == self.MAX_LABELS_PER_COLUMN:
+                break
+        return [(type_id, x, y) for type_id, x, y, _ in found]
 
 
 class MapTypeReader:
@@ -17,13 +74,9 @@ class MapTypeReader:
     seed 里第 2、3 层每列有哪些属性是已知的，用它逐个判断标签属于第几层。
     """
 
-    # 一列里最多找几个标签：第 1、2、3 层
-    MAX_LABELS_PER_COLUMN = 3
-
     def __init__(self, sw: LairSession):
         self._sw = sw
-        self._icons = sw.data.type_icons()
-        self._icon_height = max(int(icon.shape[0]) for icon in self._icons.values())
+        self._finder = LabelFinder(sw)
         self._allowed: dict[int, list[set[str]]] = {2: [], 3: []}
         if sw.game.maps is not None:
             rentals = sw.data.rental_pokemon()
@@ -33,7 +86,7 @@ class MapTypeReader:
         # 读出地图类型的那一帧实际找标签的范围：最左一列，加上另外三列的窄条；存判定截图时画出来
         self.rects: tuple[Rect, ...] = ()
 
-    def update(self, image: ImageChecker) -> str | None:
+    def update(self, image: ImageChecker) -> MapType | None:
         """吃一帧画面；这一帧里第 2 层四列都读到时返回地图类型，否则返回 None。"""
         config = self._sw.config
         height = image.bgr.shape[0]
@@ -42,57 +95,24 @@ class MapTypeReader:
         drop = round(config.label_drop * height)
         left, right = config.rects.path_first_column
         first: Rect = ((left, 0.0), (right, 1.0))
-        for type_id, y in self._find_labels(image, first):
+        for type_id, y in self._finder.find(image, first):
             top = max(y - rise, 0)
-            bottom = min(y + drop + self._icon_height, height)
+            bottom = min(y + drop + self._finder.icon_height, height)
             labels = [(0, type_id, y)]
             strips: list[Rect] = []
             for col, (left, right) in enumerate(columns[1:], start=1):
                 rect = ((left, top / height), (right, bottom / height))
                 strips.append(rect)
                 labels.extend(
-                    (col, other, top + y2) for other, y2 in self._find_labels(image, rect)
+                    (col, other, top + y2) for other, y2 in self._finder.find(image, rect)
                 )
             second = self._second_row(labels, height)
             if len(second) < 4:
                 continue
             self.rects = (first, *strips)
             ys = [y for _, y in second.values()]
-            spread = (max(ys) - min(ys)) / height
-            closest = min(config.path_types, key=lambda standard: abs(standard - spread))
-            return config.path_types[closest]
+            return classify_map_type(config, (max(ys) - min(ys)) / height)
         return None
-
-    def _find_labels(self, image: ImageChecker, rect: Rect) -> list[tuple[str, int]]:
-        """区域里所有过线的标签：(属性, 相对区域顶边的纵坐标)，按匹配度从高到低。
-
-        每个属性图标只匹配一次，从匹配结果里取出多个峰值：取一个最高点，把它上下一个图标高度内
-        的结果清掉，再取下一个。不同属性在同一高度上都过线时，留匹配度高的那个。
-        """
-        config = self._sw.config
-        area = cv2.inRange(
-            image.crop(rect, "hsv"), config.label_icon_lower, config.label_icon_upper
-        )
-        candidates: list[tuple[float, str, int, int]] = []
-        for type_id, icon in self._icons.items():
-            icon_height = icon.shape[0]
-            if area.shape[0] < icon_height or area.shape[1] < icon.shape[1]:
-                continue
-            result = cv2.matchTemplate(area, icon, cv2.TM_CCOEFF_NORMED)
-            for _ in range(self.MAX_LABELS_PER_COLUMN):
-                _, score, _, location = cv2.minMaxLoc(result)
-                if score < config.label_icon_score:
-                    break
-                y = int(location[1])
-                candidates.append((float(score), type_id, y, icon_height))
-                result[max(0, y - icon_height) : y + icon_height + 1, :] = -1.0
-        found: list[tuple[str, int, int]] = []
-        for _, type_id, y, icon_height in sorted(candidates, reverse=True):
-            if all(abs(y - other) > icon_height for _, other, _ in found):
-                found.append((type_id, y, icon_height))
-            if len(found) == self.MAX_LABELS_PER_COLUMN:
-                break
-        return [(type_id, y) for type_id, y, _ in found]
 
     def _second_row(
         self, labels: list[tuple[int, str, int]], height: int

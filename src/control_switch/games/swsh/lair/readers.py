@@ -5,6 +5,7 @@
 用 memory.xxx(sw) 的写法调，测试里才能换掉模块上的函数。
 """
 
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -28,6 +29,10 @@ __all__ = [
     "read_rentals",
     "read_seed",
     "read_team",
+    "record_hps_after_battle",
+    "record_swap_screen",
+    "try_read_lair_notes",
+    "try_read_legends",
 ]
 
 
@@ -70,6 +75,16 @@ def read_lair_notes(sw: LairSession) -> list[int]:
     return memory.read_lair_notes(sw)
 
 
+def try_read_legends(sw: LairSession) -> Legends | None:
+    """能读内存时同 read_legends；不能读内存返回 None（神兽名单只有按 seed 算租借和首领要用，没破解用配置里的）。"""
+    return read_legends(sw) if sw.has_memory else None
+
+
+def try_read_lair_notes(sw: LairSession) -> list[int] | None:
+    """能读内存时同 read_lair_notes；不能读内存返回 None（不知道传说菜单里有哪些首领、什么顺序）。"""
+    return read_lair_notes(sw) if sw.has_memory else None
+
+
 def read_seed(sw: LairSession) -> int:
     """这一局的冒险 seed。"""
     _require_memory(sw, "读 seed")
@@ -104,6 +119,33 @@ def read_hps_after_battle(sw: LairSession) -> list[tuple[str, float]]:
     """打赢之后（「捕捉 / 不捕捉」的界面上）我方四只的血量比例，第一只是自己；极巨化的按普通状态算，倒下的按满血算。"""
     _require_memory(sw, "读打完的血量")
     return memory.read_hps_after_battle(sw)
+
+
+def record_hps_after_battle(sw: LairSession) -> None:
+    """「捕捉 / 不捕捉」的界面上调：能读内存时读打完的血量记进 game.team；不能读内存时什么都不做（血量在换不换的界面看画面读，
+    见 record_swap_screen）。读不出来（RuntimeError）记警告，game.team 还是这一场开始时读到的。
+    """
+    if not sw.has_memory:
+        return
+    try:
+        sw.game.team = read_hps_after_battle(sw)
+    except RuntimeError as error:
+        logging.warning(f"打完的血量没读出来，用这一场开始时的：{error}")
+
+
+def record_swap_screen(sw: LairSession, image: ImageChecker) -> str | None:
+    """换不换的界面上调，image 是这个界面的截图：不能读内存时看画面读队伍四只的血量记进 game.team，
+    返回刚抓到的那只的 name_id（认不出是 None）；能读内存时血量已经在「捕捉 / 不捕捉」的界面读过，
+    这里什么都不读，返回 None（刚抓到的是谁由调用的地方按路线图上这一关记着的取）。
+    """
+    if sw.has_memory:
+        return None
+    hps = screen_readers.read_swap_hps(sw, image)
+    if hps is None:
+        logging.warning("换不换的界面上队伍的血量没读全，用原来的")
+    else:
+        sw.game.team = [(name, hp) for (name, _), hp in zip(sw.game.team, hps)]
+    return screen_readers.read_caught(sw, image)
 
 
 def read_opponent(sw: LairSession) -> str:
