@@ -39,6 +39,7 @@ from control_switch.types import Rect
 module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.steps.join")
 readers: ModuleType = importlib.import_module("control_switch.games.swsh.lair.readers")
 join = module.join
+memory: ModuleType = importlib.import_module("control_switch.games.swsh.lair.memory")
 select_pokemon: ModuleType = importlib.import_module(
     "control_switch.games.swsh.lair.steps.select_pokemon"
 )
@@ -360,6 +361,32 @@ def test_join_does_not_fail_when_read_balls_returns_empty(
     sw = make_lair_session([screens["menu"], screens["gone"]])
     at_start_run = prepare_run(sw, monkeypatch, controller)
     assert at_start_run.ore == 37
+
+
+def test_join_with_memory_hands_every_dialog_screenshot_to_samples_note_ore(
+    make_lair_session: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    controller: Any,
+    screens: dict[str, bytes],
+    fake_images: ImageFactory,
+    attach_fake_samples: Callable[[LairSession], Any],
+    root_logger: logging.Logger,
+) -> None:
+    """能读内存：_prepare_run 过科学家对话时看到的每张截图（开场白菜单前、对话框消失前各一轮）都经 readers.note_ore
+    交给 sw.samples.note_ore(sw, 这张截图)，按看到的顺序、一张不漏；之后 read_ore 读到 37 时调 sw.samples.ore(sw, 37)。
+    """
+    monkeypatch.setattr(readers, "read_ore", REAL_READ_ORE)
+    monkeypatch.setattr(memory, "ore_count", lambda sw: 37)
+    sw = make_lair_session([screens["dialog"], screens["menu"], screens["menu"], screens["gone"]])
+    fake = attach_fake_samples(sw)
+    prepare_run(sw, monkeypatch, controller)
+    noted = [call[2] for call in fake.calls if call[0] == "note_ore"]
+    expected = [fake_images.image(screens[name]) for name in ("dialog", "menu", "menu", "gone")]
+    assert noted == expected
+    assert [call[1] for call in fake.calls] == [sw] * len(fake.calls)
+    assert fake.calls[-1][0] == "ore"
+    assert fake.calls[-1][2] == 37
+    assert [call[0] for call in fake.calls].count("ore") == 1
 
 
 def test_join_without_memory_notes_ore_screen_in_dialog_and_records_count_read_from_it(

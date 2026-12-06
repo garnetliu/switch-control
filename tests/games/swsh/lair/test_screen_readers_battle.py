@@ -8,7 +8,7 @@
 - battle_transition/：和 battle/ 一样，但是战斗菜单刚出来、左上角的队友面板和自己的血条还在往里滑的画面。
 - opponent_list/：战斗菜单上按 Y 打开宝可梦列表之后的截图，答案是 {"opponent": name_id, "type_ids": [...]}。
   同名的 .battle.png 是按 Y 之前的战斗菜单截图（同一场战斗里隔几秒截的），只放对手有同名不同样子的几只。
-样本是破解的机器上开 collect_samples 跑出来的，目录里没有样本时依赖样本的测试一条都不会跑。
+样本是破解的机器上用 swsh/lair-samples 跑出来的，目录里没有样本时依赖样本的测试一条都不会跑。
 """
 
 import importlib

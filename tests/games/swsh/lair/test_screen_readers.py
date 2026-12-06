@@ -2,7 +2,7 @@
 
 read_rentals 在选宝可梦界面认三只租借宝可梦。素材是 tests/games/swsh/lair/samples/rentals/ 下的样本：
 同名的 .png（对话框消失后的截图）和 .json（当时内存读到的三只 name_id），每个样本一条。
-样本是破解的机器上开 collect_samples 跑出来的，目录里没有样本时这些测试一条都不会跑。
+样本是破解的机器上用 swsh/lair-samples 跑出来的，目录里没有样本时这些测试一条都不会跑。
 """
 
 import copy

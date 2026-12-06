@@ -376,8 +376,6 @@ class GameConfig(BaseConfig):
 
     # 要找的传说宝可梦，数据文件里的 name_id；None 是在研究员那里选「不指定」，首领从 seed 算（Lair.boss）
     boss: str | None = "yveltal"
-    # 开着时，能读内存的机器在要看画面的那一刻存截图和内存读到的值（见 samples.py），当看画面的标准答案
-    collect_samples: bool = False
     # 数据文件和图片资源
     data_dir = Path(str(files("control_switch.games.swsh") / "data"))
     # 运行状态快照：YAML 文件 runs/state/game.yaml

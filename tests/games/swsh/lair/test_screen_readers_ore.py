@@ -1,7 +1,7 @@
 """control_switch.games.swsh.lair.screen_readers 里极矿石的部分：read_ore(sw) -> int | None。
 
 素材是 tests/games/swsh/lair/samples/ore/ 下的样本：同名的 .png（和科学家对话时、右上角显示着极矿石的截图）
-和 .json（当时内存读到的极矿石数量，一个整数）。样本是破解的机器上开 collect_samples 跑出来的，
+和 .json（当时内存读到的极矿石数量，一个整数）。样本是破解的机器上用 swsh/lair-samples 跑出来的，
 目录里没有样本时依赖样本的测试一条都不会跑。
 """
 

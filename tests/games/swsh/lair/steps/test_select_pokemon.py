@@ -27,6 +27,13 @@ from control_switch.games.swsh.lair.session import LairSession
 from control_switch.verify import ImageChecker
 
 readers_module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.readers")
+
+
+def collector_module() -> ModuleType:
+    """lair/sample_collector.py 这个模块（用到的时候才导入，实现没做时只有用到它的用例失败）。"""
+    return importlib.import_module("control_switch.games.swsh.lair.sample_collector")
+
+
 memory_module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.memory")
 REAL_READ_ORE = readers_module.read_ore
 ORE_SAMPLE = (
@@ -990,21 +997,22 @@ def test_report_with_memory_does_not_log_missing_ore_sample_after_join_read_ore(
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """能读内存、collect_samples 开着：对话里 note_ore 记下一张 ore 样本图，join 里 read_ore 存了样本，
+    """能读内存、session 里是真的 SampleCollector：对话里 note_ore 记下一张 ore 样本图，join 里 read_ore 存了样本，
     之后 _report 不应该再打「不存 ore 样本」的日志（那是误导：这一局的样本已经存过了）。
     """
     monkeypatch.setattr(readers_module, "read_ore", REAL_READ_ORE)
     monkeypatch.setattr(memory_module, "ore_count", lambda sw: 996)
     monkeypatch.setattr(GameConfig, "root", tmp_path)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(GameConfig, "collect_samples", True)
     caplog.set_level(logging.DEBUG)
     sw = make_lair_session([NO_ORE_PICTURE])
+    sw.samples = collector_module().SampleCollector()
     readers_module.note_ore(sw, ImageChecker(ORE_SAMPLE))
     assert readers_module.read_ore(sw) == 996
     sw.game.started = time.time()
     module._report(sw, [], [], False, "不锁定")
     assert "不存 ore 样本" not in caplog.text
+    assert len(list((tmp_path / "runs" / "samples" / "swsh-lair" / "ore").glob("*.png"))) == 1
 
 
 def test_report_attaches_screenshots_saved_since_the_run_started(

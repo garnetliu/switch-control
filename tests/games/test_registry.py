@@ -39,8 +39,8 @@ def test_load_script_has_non_empty_title_ids(name: str) -> None:
 
 
 def test_scripts_table_has_all_game_scripts() -> None:
-    """SCRIPTS 里正好是 swsh/lair、sv/outbreak、sv/incubator 三个名字。"""
-    assert set(SCRIPTS) == {"swsh/lair", "sv/outbreak", "sv/incubator"}
+    """SCRIPTS 里正好是 swsh/lair、swsh/lair-samples、sv/outbreak、sv/incubator 四个名字。"""
+    assert set(SCRIPTS) == {"swsh/lair", "swsh/lair-samples", "sv/outbreak", "sv/incubator"}
 
 
 def test_sv_incubator_loads_with_initialize_start_and_session_class() -> None:

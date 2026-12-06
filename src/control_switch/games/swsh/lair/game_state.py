@@ -3,7 +3,7 @@
 import logging
 import os
 import time
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 from ruamel.yaml import YAML
 
@@ -12,9 +12,6 @@ from control_switch.verify import ImageChecker
 from .game_config import GameConfig
 from .map import Maps
 from .snapshot import MAX_LIVES, Choice, GameStateSnapshot, Shiny
-
-if TYPE_CHECKING:
-    from .samples import Sample
 
 
 class GameState:
@@ -80,8 +77,6 @@ class GameState:
         ]
         # 按 seed 预期的整个队伍（名字），研究员那里记下，下一场战斗读到队伍后核对并清成 None；不存档
         self.expected_team: list[str] | None = None
-        # 采样本时这一场刚存下的 battle 样本：读完队伍存下，读完对手补上对手；不存档
-        self.battle_sample: Sample | None = None
         # 这一局读到的、只在这一局有效的数据，都不存档，join 过科学家的对话之前由 clear_run_readings 清掉：
         # 和科学家对话时右上角显示着极矿石数量的那一张截图（读极矿石时取走）；
         # 没破解时这一局读到的极矿石（None 是看了没读到）和读过了没有；这一局在选球界面看到过的球和数量

@@ -7,6 +7,7 @@ from types import ModuleType
 # REQUIRES（需要的设备）、TITLE_IDS（能跑的游戏的 Title ID）
 SCRIPTS = {
     "swsh/lair": "control_switch.games.swsh.lair",
+    "swsh/lair-samples": "control_switch.games.swsh.lair.with_samples",
     "sv/outbreak": "control_switch.games.sv.outbreak",
     "sv/incubator": "control_switch.games.sv.incubator",
 }

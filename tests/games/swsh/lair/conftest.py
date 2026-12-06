@@ -21,6 +21,7 @@ from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.game_data import GameData
 from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.session import LairSession
+from control_switch.games.swsh.lair.team_status import TeamStatus
 from control_switch.settings import Settings, build_settings
 from control_switch.types import Hsv, Rect
 from control_switch.verify import ImageChecker
@@ -383,3 +384,40 @@ def make_key_session(
         return sw
 
     return factory
+
+
+# ---------------------------------------------------------------- 假的 SampleCollector
+
+
+class FakeSamples:
+    """假的采样本接口：记下每次调用，什么都不做。calls 里每项是 (方法名, sw, 其余参数)。"""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[Any, ...]] = []
+
+    def note_ore(self, sw: LairSession, image: ImageChecker) -> None:
+        self.calls.append(("note_ore", sw, image))
+
+    def rentals(self, sw: LairSession, name_ids: list[str]) -> None:
+        self.calls.append(("rentals", sw, name_ids))
+
+    def battle_team(self, sw: LairSession, status: TeamStatus) -> None:
+        self.calls.append(("battle_team", sw, status))
+
+    def battle_opponent(self, sw: LairSession, name_id: str) -> None:
+        self.calls.append(("battle_opponent", sw, name_id))
+
+    def ore(self, sw: LairSession, count: int) -> None:
+        self.calls.append(("ore", sw, count))
+
+
+@pytest.fixture
+def attach_fake_samples() -> Callable[[LairSession], FakeSamples]:
+    """返回一个函数：把 session 里的采样本接口（sw.samples）换成 FakeSamples，返回它。"""
+
+    def attach(sw: LairSession) -> FakeSamples:
+        fake = FakeSamples()
+        sw.samples = fake
+        return fake
+
+    return attach
