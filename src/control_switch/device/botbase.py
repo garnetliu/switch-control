@@ -4,11 +4,8 @@
 两种连接对外的方法完全一样。connect_botbase(machine) 按配置建连接，返回 Botbase。
 """
 
-import atexit
-import signal
 import socket
 import struct
-import threading
 import time
 from typing import Any, Protocol, cast
 
@@ -17,16 +14,6 @@ import usb.util
 
 from .base import Controller, Memory, Screen
 from .switches import Machine
-
-
-def _exit_on_signal(signum: int, _frame):
-    """收到终止信号时走正常退出流程，让 atexit 注册的 close 把 USB 关掉。"""
-    raise SystemExit(128 + signum)
-
-
-def _hex(value: int) -> str:
-    """摇杆坐标转成 botbase 要的十六进制文本，负数写成 -0x...。"""
-    return f"-{abs(value):#x}" if value < 0 else f"{value:#x}"
 
 
 class Connection(Protocol):
@@ -58,18 +45,18 @@ class _WifiConnection(Connection):
 
     def send(self, cmd: str) -> None:
         if self.sock is None:
-            raise ConnectionError("not connected")
+            raise ConnectionError("Wi-Fi 连接已经关了")
         self.sock.sendall((cmd + "\r\n").encode())
 
     def _readline(self) -> str:
         """读取一行返回值，读到 \\n 为止，返回去掉首尾空白的文本。"""
         if self.sock is None:
-            raise ConnectionError("not connected")
+            raise ConnectionError("Wi-Fi 连接已经关了")
         buf = b""
         while not buf.endswith(b"\n"):
             chunk = self.sock.recv(65536)
             if not chunk:
-                raise ConnectionError("switch closed connection")
+                raise ConnectionError("Switch 断开了 Wi-Fi 连接")
             buf += chunk
         return buf.decode().strip()
 
@@ -240,6 +227,11 @@ class Botbase(Screen, Controller, Memory):
     def __init__(self, connection: Connection):
         self._connection = connection
 
+    @staticmethod
+    def _hex(value: int) -> str:
+        """摇杆坐标转成 botbase 要的十六进制文本，负数写成 -0x...。"""
+        return f"-{abs(value):#x}" if value < 0 else f"{value:#x}"
+
     def _send(self, cmd: str):
         self._connection.send(cmd)
 
@@ -262,7 +254,7 @@ class Botbase(Screen, Controller, Memory):
         x, y: 范围 -STICK_MAX 到 STICK_MAX，x 正数向右，y 正数向上。
         hold: 保持的秒数。
         """
-        self._send(f"setStick {side} {_hex(x)} {_hex(y)}")
+        self._send(f"setStick {side} {self._hex(x)} {self._hex(y)}")
         time.sleep(hold)
         self._send(f"setStick {side} 0x0 0x0")
 
@@ -276,7 +268,7 @@ class Botbase(Screen, Controller, Memory):
 
     def press_stick(self, side: str, x: int, y: int):
         """把摇杆推到 (x, y) 并一直保持，直到 release_stick。参数同 stick。"""
-        self._send(f"setStick {side} {_hex(x)} {_hex(y)}")
+        self._send(f"setStick {side} {self._hex(x)} {self._hex(y)}")
 
     def release_stick(self, side: str):
         """摇杆回中。"""
@@ -315,22 +307,12 @@ class Botbase(Screen, Controller, Memory):
         """把 data 写到游戏 heap 上 offset 处（和 peek 同一个基址）。"""
         self._send(f"poke {offset:#x} 0x{data.hex()}")
 
-    def peek_main(self, offset: int, size: int) -> bytes:
-        """读游戏主程序（main）上 offset 处的 size 个字节。"""
-        return self._request_bytes(f"peekMain {offset:#x} {size:#x}")
-
-    def pointer_peek(self, jumps: list[int], size: int) -> bytes:
-        """按指针链读 size 个字节。
+    def pointer_all(self, jumps: list[int]) -> int:
+        """按指针链算出绝对地址，不读数据。
 
         jumps 是 [main 上的偏移, 中间的偏移..., 最后的偏移]，例如 [[main+A]+B]+C 写成 [A, B, C]：
-        从 main+A 读出地址，加 B 再读出地址，最后加 C 不再读地址，直接读数据。
+        从 main+A 读出地址，加 B 再读出地址，最后加 C 得到绝对地址。
         """
-        return self._request_bytes(
-            f"pointerPeek {size:#x} " + " ".join(f"{jump:#x}" for jump in jumps)
-        )
-
-    def pointer_all(self, jumps: list[int]) -> int:
-        """按指针链算出绝对地址，不读数据。jumps 的写法和 pointer_peek 一样。"""
         data = self._request_bytes("pointerAll " + " ".join(f"{jump:#x}" for jump in jumps))
         return int.from_bytes(data, "little" if self._connection.pointer_little_endian else "big")
 
@@ -348,7 +330,7 @@ class Botbase(Screen, Controller, Memory):
 
 
 def connect_botbase(machine: Machine) -> Botbase:
-    """按配置连接：usb 走 USB，否则走 Wi-Fi（要 ip 和端口，缺了抛 ValueError）。退出时自动关闭。"""
+    """按配置连接：usb 走 USB，否则走 Wi-Fi（要 ip 和端口，缺了抛 ValueError）。用完要调 close（入口在退出时关）。"""
     connection: Connection
     if machine.connection == "usb":
         connection = _UsbConnection()
@@ -363,10 +345,4 @@ def connect_botbase(machine: Machine) -> Botbase:
                 f"src/control_switch/switches.toml 的 [switch.{machine.switch}] 用 WiFi 连接，要写 port，一般是 6000"
             )
         connection = _WifiConnection(machine.ip, machine.port)
-    botbase = Botbase(connection)
-    atexit.register(botbase.close)
-    if threading.current_thread() is threading.main_thread():
-        # SIGKILL 拦不住；SIGTERM、SIGHUP 转成正常退出，退出时 atexit 会关掉 USB
-        for sig in (signal.SIGTERM, signal.SIGHUP):
-            signal.signal(sig, _exit_on_signal)
-    return botbase
+    return Botbase(connection)

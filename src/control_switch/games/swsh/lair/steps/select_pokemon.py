@@ -7,16 +7,16 @@ from pathlib import Path
 
 from control_switch.actions import (
     capture,
-    menu_options,
-    move_menu_option,
     press_until,
     press_until_changed,
     restart,
     wait_until,
 )
+from control_switch.games.swsh.actions import menu_options, move_menu_option
 from control_switch.games.swsh.lair import readers
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.games.swsh.lair.team_status import UNKNOWN_POKEMON
+from control_switch.games.swsh.verify import selected
 from control_switch.types import Rect
 from control_switch.verify import ImageChecker
 from control_switch.verify.text import levenshtein
@@ -66,7 +66,7 @@ def _check_shiny(sw: LairSession) -> tuple[list[int], list[float], list[Path]]:
     # 从资料页退回带走宝可梦的列表
     press_until(
         sw,
-        lambda: sw.click("B", 0),
+        lambda: sw.controller.click("B", 0),
         lambda screen: screen.has_text(
             sw.config.rects.result_title, "选1只要带回去的宝可梦", label="带走宝可梦的界面"
         ),
@@ -119,7 +119,7 @@ def _save_screenshot(sw: LairSession, image: ImageChecker, kind: str, shiny: boo
     image.save(str(path))
     logging.info(f"战果截图: {path}")
     if shiny:
-        sw.click("CAPTURE", 0)
+        sw.controller.click("CAPTURE", 0)
     return path
 
 
@@ -291,7 +291,7 @@ def _take(sw: LairSession, shinies: list[int]) -> None:
 def _move_list_cursor(sw: LairSession, index: int) -> None:
     """把带走列表的光标移到第 index 只（按抓到的顺序，从 0 开始）。"""
     rows = list(sw.config.rects.result_rows[: sw.game.num_caught])
-    current = capture(sw, "带走列表的光标").selected(rows, label="带走列表的光标")
+    current = selected(capture(sw, "带走列表的光标"), rows, label="带走列表的光标")
     # press_until 先推一下再看画面，光标已经在这一只上就不能推
     if current == index:
         return
@@ -299,8 +299,10 @@ def _move_list_cursor(sw: LairSession, index: int) -> None:
     direction = 1 if index < current else -1
     press_until(
         sw,
-        lambda: sw.stick("LEFT", 0, direction * sw.controller.STICK_MAX, sw.config.wait.stick_tick),
-        lambda screen: screen.selected(rows, label="带走列表的光标") == index,
+        lambda: sw.controller.stick(
+            "LEFT", 0, direction * sw.controller.STICK_MAX, sw.config.stick_tick
+        ),
+        lambda screen: selected(screen, rows, label="带走列表的光标") == index,
         f"列表光标移到第 {index + 1} 只",
     )
 
@@ -311,7 +313,7 @@ def _find_shiny(sw: LairSession) -> tuple[list[float], list[Path]]:
     # 光标在列表第一只上，按 A 弹出菜单，菜单的位置是固定的
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda screen: screen.has_text(rects.result_view_ability, "查看能力", label="战果菜单"),
         "「选择 / 查看能力 / 取消」",
     )
@@ -324,13 +326,13 @@ def _find_shiny(sw: LairSession) -> tuple[list[float], list[Path]]:
         sw,
         image,
         "查看能力",
-        lambda: sw.click("DDOWN", 0),
+        lambda: sw.controller.click("DDOWN", 0),
         "战果菜单",
         rects.result_option_menu,
     )
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda screen: not screen.has_text(rects.result_view_ability, "查看能力", label="战果菜单"),
         "进资料页",
     )
@@ -368,7 +370,7 @@ def _find_shiny(sw: LairSession) -> tuple[list[float], list[Path]]:
             break
         press_until(
             sw,
-            lambda: sw.stick("LEFT", 0, -sw.controller.STICK_MAX, sw.config.wait.stick_tick),
+            lambda: sw.controller.stick("LEFT", 0, -sw.controller.STICK_MAX, sw.config.stick_tick),
             lambda screen, before=shown: _summary_name(sw, screen) not in ("", before),
             "资料页换到下一只",
         )
@@ -383,7 +385,7 @@ def _option_menu_drawn(sw: LairSession, screen: ImageChecker) -> bool:
     options = menu_options(screen, sw.config.rects.result_option_menu)
     if len(options) != 3 or levenshtein(options[1][0], "查看能力") > 1:
         return False
-    return screen.selected([rect for _, rect in options], label="战果菜单的光标") == 0
+    return selected(screen, [rect for _, rect in options], label="战果菜单的光标") == 0
 
 
 def _summary_name(sw: LairSession, image: ImageChecker) -> str:
@@ -409,19 +411,21 @@ def _back_to_scientist(sw: LairSession) -> None:
     def shown(screen: ImageChecker) -> bool:
         return (
             screen.has_text(rects.white_center_line1, "不带宝可梦回去", label="不带走的确认")
-            and screen.selected(yes_no, label="不带走的确认") >= 0
+            and selected(screen, yes_no, label="不带走的确认") >= 0
         )
 
-    press_until_changed(sw, lambda: sw.click("B", 0), box, "按 B 弹出不带走的确认")
+    press_until_changed(sw, lambda: sw.controller.click("B", 0), box, "按 B 弹出不带走的确认")
     image = wait_until(sw, shown, "不带走的确认")
-    if image.selected(yes_no, label="不带走的确认") != 0:
-        press_until_changed(sw, lambda: sw.click("DUP", 0), box, "不带走的确认的光标移一格")
+    if selected(image, yes_no, label="不带走的确认") != 0:
+        press_until_changed(
+            sw, lambda: sw.controller.click("DUP", 0), box, "不带走的确认的光标移一格"
+        )
         wait_until(
             sw,
-            lambda screen: shown(screen) and screen.selected(yes_no, label="不带走的确认") == 0,
+            lambda screen: shown(screen) and selected(screen, yes_no, label="不带走的确认") == 0,
             "不带走的确认的光标在「是」上",
         )
-    press_until_changed(sw, lambda: sw.click("A", 0), box, "确认不带走")
+    press_until_changed(sw, lambda: sw.controller.click("A", 0), box, "确认不带走")
 
 
 def _shiny_value(image: ImageChecker, sw: LairSession) -> float:
@@ -452,8 +456,8 @@ def _press_until_black(sw: LairSession) -> None:
     """
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda screen: screen.is_black(),
         "转场黑屏",
-        timeout=sw.config.wait.timeout * 2,
+        timeout=sw.config.wait_timeout * 2,
     )

@@ -12,7 +12,7 @@ def box_drop(sw: IncubatorSession) -> None:
     """
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda s: not verify.is_box_selecting(s),
         "放下宝可梦",
         interval=1.0,

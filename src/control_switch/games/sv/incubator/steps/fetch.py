@@ -9,10 +9,10 @@ import time
 from typing import Literal
 
 from control_switch.actions import capture
+from control_switch.actions.follow import Press, Push, follow, push
 from control_switch.games.sv import actions
 from control_switch.games.sv import verify as sv_verify
 from control_switch.games.sv.actions import sandwich
-from control_switch.types import Press, Push
 
 from ..session import IncubatorSession
 from ..types import TeamType
@@ -65,7 +65,7 @@ def _open_picnic(sw: IncubatorSession) -> None:
     从放生过来镜头不一定在身后。刚回到野外时按键会被吞掉（真机上 L 没生效，镜头还在人前面），先等 1 秒。
     """
     time.sleep(1.0)
-    sw.click("L", 0.72)
+    sw.controller.click("L", 0.72)
     actions.open_picnic(sw)
 
 
@@ -75,7 +75,7 @@ def _open_picnic(sw: IncubatorSession) -> None:
 def _eat_egg_sandwich(sw: IncubatorSession) -> bool:
     """走到桌子前做超级花生酱三明治，做完吃掉。没有食谱、材料不够时返回 False。"""
     # 开了野餐，往前走到桌子前
-    sw.follow((Push(0.0, 1.0, 0.24, 0.32),))
+    follow(sw, (Push(0.0, 1.0, 0.24, 0.32),))
     sandwich.clear_mons_in_front(sw)
     if not sandwich.enter_recipe_list(sw):
         return False
@@ -115,7 +115,7 @@ def _look_at_basket(sw: IncubatorSession) -> BasketState:
             none_since = None
             if now >= deadline:
                 return "unknown"
-        time.sleep(config.wait.interval)
+        time.sleep(config.capture_interval)
 
 
 def _check_basket(sw: IncubatorSession, need: int, collected: int) -> int:
@@ -145,32 +145,32 @@ def _check_basket(sw: IncubatorSession, need: int, collected: int) -> int:
                 logging.info("和篮子说完话了")
                 return collected
             logging.info("去和篮子说话")
-            sw.click("A", 0.24)
+            sw.controller.click("A", 0.24)
         elif state == "dialog":
             last_prompt = None
-            sw.click("B", 0.24)
+            sw.controller.click("B", 0.24)
             checked = True
         elif state == "prompt":
             if last_prompt is not None:
                 logging.warning("连着出了两次选择框，重复上一次按的键")
-                sw.click(last_prompt, 0.64)
+                sw.controller.click(last_prompt, 0.64)
             elif pending_refuse:
                 logging.info("确认不要这个蛋")
-                sw.click("A", 0.64)
+                sw.controller.click("A", 0.64)
                 pending_refuse = False
             elif collected < need:
                 collected += 1
                 logging.info(f"收下一个蛋 {collected}/{need}")
-                sw.click("A", 0.64)
+                sw.controller.click("A", 0.64)
                 last_prompt = "A"
             else:
                 logging.info("蛋已经够了，不要这个蛋")
-                sw.click("B", 0.64)
+                sw.controller.click("B", 0.64)
                 last_prompt = "B"
                 pending_refuse = True
         else:
             logging.warning("没认出画面，转一下视角再看")
-            sw.push("RIGHT", -1.0, 0.0, 0.24)
+            push(sw, "RIGHT", -1.0, 0.0, 0.24)
 
 
 def _wait_for_basket(sw: IncubatorSession, seconds: int) -> None:
@@ -180,14 +180,15 @@ def _wait_for_basket(sw: IncubatorSession, seconds: int) -> None:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return
-        sw.click("L", 0)
+        sw.controller.click("L", 0)
         time.sleep(min(30.0, remaining))
 
 
 def _walk_to_basket(sw: IncubatorSession) -> None:
     """从桌子正前方走到篮子前。"""
     # 先收起坐骑，绕过桌子，转向篮子，靠近，中间按 L 转镜头（上游 collect_eggs_after_sandwich）
-    sw.follow(
+    follow(
+        sw,
         (
             Press("PLUS", 0.84),
             Push(0.0, 1.0, 0.32, 0.48),
@@ -206,7 +207,7 @@ def _walk_to_basket(sw: IncubatorSession) -> None:
             Push(0.0, -1.0, 0.2, 0.48),
             Push(0.0, 1.0, 0.08, 0.48),
             Press("L", 0.48),
-        )
+        ),
     )
 
 

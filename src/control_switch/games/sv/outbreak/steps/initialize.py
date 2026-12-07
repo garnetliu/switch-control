@@ -3,7 +3,6 @@
 import logging
 import time
 
-from control_switch.clients.log import new_log
 from control_switch.games.sv.actions import exit_to_overworld, save_game
 
 from ..actions import (
@@ -25,7 +24,7 @@ def initialize(sw: OutbreakSession) -> str:
     config 里填错的值一开始就抛错；人不在要刷的那张地图，存档之后、重启之前抛错。
     """
     config = sw.config
-    new_log(sw.config.log_dir, sw.switch, "start")
+    sw.log.new_round()
     check_config(sw)
     # 启动时可能停在主菜单、盒子或野餐里，先退回野外：存档和做三明治都要从野外开始
     exit_to_overworld(sw)

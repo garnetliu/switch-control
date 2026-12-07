@@ -5,9 +5,9 @@ import time
 from typing import Literal
 
 from control_switch.actions import capture
+from control_switch.actions.follow import Push, follow
 from control_switch.games.sv import verify as sv_verify
 from control_switch.games.sv.session import SvSession
-from control_switch.types import Push
 from control_switch.verify import ImageChecker
 
 from .recipes import selected_recipe_cell
@@ -38,7 +38,7 @@ def sandwich_state(sw: SvSession) -> SandwichState:
             return "dialog"
         if time.monotonic() >= deadline:
             return "unknown"
-        time.sleep(config.wait.interval)
+        time.sleep(config.capture_interval)
 
 
 def enter_recipe_list(sw: SvSession) -> bool:
@@ -47,7 +47,7 @@ def enter_recipe_list(sw: SvSession) -> bool:
     按 A 之后等 0.8 秒；最多 60 秒。
     """
     logging.info("在桌子前打开食谱列表")
-    sw.click("A", 0.8)
+    sw.controller.click("A", 0.8)
     start = time.monotonic()
     opened_menu = False
     while True:
@@ -56,12 +56,12 @@ def enter_recipe_list(sw: SvSession) -> bool:
         state = sandwich_state(sw)
         if state == "picnic":
             logging.info("回到了野餐的画面，第一下 A 可能被吞了，往前走一点再按 A")
-            sw.follow((Push(0.0, 1.0, 0.8, 0.32),))
-            sw.click("A", 0.8)
+            follow(sw, (Push(0.0, 1.0, 0.8, 0.32),))
+            sw.controller.click("A", 0.8)
         elif state == "menu":
             logging.info("看到「做料理」的选择箭头，按 A 进食谱列表")
             opened_menu = True
-            sw.click("A", 0.8)
+            sw.controller.click("A", 0.8)
         elif state == "recipes":
             logging.info("看到食谱列表")
             # 等列表画完
@@ -71,7 +71,7 @@ def enter_recipe_list(sw: SvSession) -> bool:
             if opened_menu:
                 logging.warning("选了「做料理」之后出了对话，没有材料")
                 return False
-            sw.click("A", 0.8)
+            sw.controller.click("A", 0.8)
         else:
             raise RuntimeError("30 秒了还是认不出桌子前是什么画面，进不了食谱列表")
 
@@ -95,7 +95,7 @@ def clear_mons_in_front(sw: SvSession) -> None:
                 return
             if time.monotonic() >= deadline:
                 break
-            time.sleep(sw.config.wait.interval)
+            time.sleep(sw.config.capture_interval)
         logging.info("有宝可梦挡在前面，吹口哨等 30 秒")
-        sw.click("R", 0)
+        sw.controller.click("R", 0)
     raise TimeoutError("20 分钟了，前面的宝可梦还是没让开")

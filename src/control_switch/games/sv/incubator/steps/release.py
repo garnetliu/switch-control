@@ -187,7 +187,9 @@ def _swap_parent(sw: IncubatorSession, slot: Cursor, new: Mon) -> None:
     _choose_operation(sw, 1, 0)
     has_item = read_stable(sw, verify.operation_has_item, "操作菜单有没有「收回持有物」")
     # 多按一下 A 会把刚拿起来的放回原处，隔 1 秒才补按
-    press_until(sw, lambda: sw.click("A", 0), verify.is_box_selecting, "拿起旧亲代", interval=1.0)
+    press_until(
+        sw, lambda: sw.controller.click("A", 0), verify.is_box_selecting, "拿起旧亲代", interval=1.0
+    )
     wait_until(sw, lambda s: verify.box_cursor(s, config) is not None, "拿起来之后光标的箭头")
     box_goto(sw, sw.boxes.egg)
     box_move_cursor(sw, *slot)
@@ -216,15 +218,15 @@ def _take_item(sw: IncubatorSession) -> None:
     _switch_tab(sw, 1, "持有物")
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda s: sv_verify.has_dialog_box(s, config),
         "持有物的菜单",
         1,
     )
     # 光标默认在第 0 行「移动」，往下两行是「收回」
-    sw.click("DDOWN", 0.3)
-    sw.click("DDOWN", 0.3)
-    sw.click("A", 0)
+    sw.controller.click("DDOWN", 0.3)
+    sw.controller.click("DDOWN", 0.3)
+    sw.controller.click("A", 0)
     wait_until(sw, lambda s: not sv_verify.has_dialog_box(s, config), "收回持有物")
 
 
@@ -245,17 +247,17 @@ def _give_item(sw: IncubatorSession, item: str) -> None:
     _switch_tab(sw, 1, "持有物")
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda s: sv_verify.has_dialog_box(s, config),
         "持有物的菜单",
         1,
     )
     # 光标默认在第 0 行「携带」
-    sw.click("A", 0)
+    sw.controller.click("A", 0)
     wait_until(sw, lambda s: bool(s.read_text(title, label="包包口袋名")), "包包")
     press_until(
         sw,
-        lambda: sw.click("DRIGHT", 0),
+        lambda: sw.controller.click("DRIGHT", 0),
         lambda s: s.read_text(title, label="包包口袋名") == "道具",
         "包包的「道具」口袋",
         interval=1.0,
@@ -267,7 +269,7 @@ def _give_item(sw: IncubatorSession, item: str) -> None:
     for _ in range(limit):
         if item in current:
             break
-        sw.click("DDOWN", 0.2)
+        sw.controller.click("DDOWN", 0.2)
         current = read_stable(
             sw, lambda s: s.read_text(name, label="选中的道具") or None, "包包里选中的道具"
         )
@@ -278,18 +280,18 @@ def _give_item(sw: IncubatorSession, item: str) -> None:
     # 第一下 A 出小菜单，第二下 A 选「携带」
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda s: "携带了" in s.read_text(dialog, label="携带对话"),
         f"带上{item}",
         interval=1.0,
     )
-    sw.click("A", 0)
+    sw.controller.click("A", 0)
     wait_until(
         sw, lambda s: "携带了" not in s.read_text(dialog, label="携带对话"), "关掉携带了的对话"
     )
     press_until(
         sw,
-        lambda: sw.click("B", 0),
+        lambda: sw.controller.click("B", 0),
         lambda s: verify.box_tab(s) == 1,
         "从包包回到盒子",
         interval=2.0,
@@ -306,13 +308,15 @@ def _move_item(sw: IncubatorSession, box: int, slot: Cursor) -> None:
     _switch_tab(sw, 1, "持有物")
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda s: sv_verify.has_dialog_box(s, config),
         "持有物的菜单",
         1,
     )
     # 光标默认在第 0 行「移动」
-    press_until(sw, lambda: sw.click("A", 0), verify.is_box_selecting, "拿起持有物", interval=1.0)
+    press_until(
+        sw, lambda: sw.controller.click("A", 0), verify.is_box_selecting, "拿起持有物", interval=1.0
+    )
     wait_until(sw, lambda s: verify.box_cursor(s, config) is not None, "拿起持有物之后光标的箭头")
     box_goto(sw, box)
     box_move_cursor(sw, *slot)
@@ -327,7 +331,7 @@ def _switch_tab(sw: IncubatorSession, tab: int, name: str) -> None:
     # 切换有一小段动画，隔 1 秒才补按，不然会多切一个
     press_until(
         sw,
-        lambda: sw.click("X", 0),
+        lambda: sw.controller.click("X", 0),
         lambda s: verify.box_tab(s) == tab,
         f"切到「{name}」模式",
         interval=1.0,
@@ -342,7 +346,7 @@ def _choose_operation(sw: IncubatorSession, col: int, target: int) -> None:
     config = sw.config
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda s: sv_verify.has_dialog_box(s, config),
         "盒子的操作菜单",
         1,
@@ -357,7 +361,7 @@ def _release_one(sw: IncubatorSession, col: int) -> None:
     _choose_operation(sw, col, 4)
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda s: sv_verify.is_prompt(s, config),
         "放生确认",
         interval=1,
@@ -370,7 +374,7 @@ def _release_one(sw: IncubatorSession, col: int) -> None:
     # 按 A 选「是」，直到第一行出现「放生了」
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda s: "放生了" in s.read_text(first_line, label="放生对话"),
         f"已将{name}放生了",
         interval=1,
@@ -378,7 +382,7 @@ def _release_one(sw: IncubatorSession, col: int) -> None:
     wait_until(sw, lambda s: "再见" in s.read_text(second_line, label="放生对话"), f"再见，{name}")
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda s: not sv_verify.has_dialog_box(s, config),
         "放生后对话框消失",
         interval=1,

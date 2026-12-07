@@ -1,9 +1,10 @@
-"""菜单：认出菜单的选项，把光标移到目标选项。"""
+"""剑盾的菜单：画面右侧的白色框，选中项是深色底。认出菜单的选项，把光标移到目标选项。"""
 
 import logging
 from collections.abc import Callable
 
 from control_switch.actions.press_until import press_until
+from control_switch.games.swsh.verify import find_menu, selected
 from control_switch.session import Session
 from control_switch.types import Rect
 from control_switch.verify import ImageChecker
@@ -22,7 +23,7 @@ def menu_last_item(
     """
     if dialog is not None and not screen.read_text(dialog, label="菜单前的对话"):
         return ""
-    found = screen.find_menu(area, label="菜单")
+    found = find_menu(screen, area, label="菜单")
     if found is None:
         return ""
     _, options = found
@@ -31,7 +32,7 @@ def menu_last_item(
 
 def menu_options(screen: ImageChecker, area: Rect) -> list[tuple[str, Rect]]:
     """area 里的菜单的选项（文字，位置），从上到下；没有菜单返回空列表。"""
-    found = screen.find_menu(area, label="菜单")
+    found = find_menu(screen, area, label="菜单")
     if found is None:
         return []
     _, options = found
@@ -72,7 +73,7 @@ def move_menu_option(
         index = target
 
     for _ in range(len(rects)):
-        current = image.selected(rects, label=f"{what}的选中项")
+        current = selected(image, rects, label=f"{what}的选中项")
         if current == index:
             if label is not None:
                 logging.info(f"{what}选中了「{label}」")
@@ -81,7 +82,7 @@ def move_menu_option(
             sw,
             move,
             lambda screen, before=current: (
-                screen.selected(rects, label=f"{what}的选中项") not in (before, -1)
+                selected(screen, rects, label=f"{what}的选中项") not in (before, -1)
             ),
             f"{what}的光标移一格",
             # 选中的底色是慢慢换过去的，换的过程中认不出选中了哪一项；隔 0.5 秒就补按会多移一格

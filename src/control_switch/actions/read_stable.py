@@ -42,4 +42,4 @@ def read_stable(
             return value
         if now >= deadline:
             raise TimeoutError(f"等了 {timeout} 秒，读到的一直不稳定：{what}")
-        time.sleep(sw.config.wait.interval)
+        time.sleep(sw.config.capture_interval)

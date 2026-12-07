@@ -1,22 +1,14 @@
 """按 src/control_switch/switches.toml 创建设备：选了 botbase 的共用同一个 Botbase，只连接一次。"""
 
 from collections.abc import Collection
-from typing import NamedTuple
 
-from .base import Controller, Memory, Screen
+from .base import Controller, Devices, Screen
 from .botbase import Botbase, connect_botbase
-from .capture_card import open_capture_card
-from .check import DeviceCheckError, check_requires
+from .capture_card import CaptureCard, open_capture_card
+from .check import check_memory_required
+from .errors import DeviceCheckError
 from .serial_pad import open_serial_pad
-from .switches import Machine, load_machine
-
-
-class Devices(NamedTuple):
-    """取图、按键、读写内存的设备，memory 没有配置时是 None。"""
-
-    screen: Screen
-    controller: Controller
-    memory: Memory | None
+from .switches import Machine
 
 
 def create_devices(switch: str, requires: Collection[str]) -> Devices:
@@ -26,8 +18,9 @@ def create_devices(switch: str, requires: Collection[str]) -> Devices:
     打开顺序：采集卡、单片机、botbase；后面的失败时先把前面已经打开的关掉再抛错。
     取图、按键、内存都不用 botbase 时不连 botbase。
     """
-    machine = load_machine(switch)
-    check_requires(machine, requires)
+    machine = Machine.load(switch)
+    # 只看配置就知道缺读内存的设备时，一个设备都不连
+    check_memory_required(requires, machine.memory != "none")
     opened: list[Screen | Controller] = []
     try:
         screen = open_capture_card(machine) if machine.screen == "capture" else None
@@ -70,3 +63,24 @@ def _connect_if_used(machine: Machine, used: list[str]) -> Botbase | None:
     except OSError as error:
         way = "USB" if machine.connection == "usb" else "WiFi"
         raise DeviceCheckError(f"{'、'.join(used)}：botbase（{way}）连接失败：{error}") from error
+
+
+def open_capture_card_for(switch: str) -> CaptureCard:
+    """只打开 switch 这台机器的采集卡，不连别的设备；配置里取图不是 capture 时抛 DeviceCheckError。
+
+    给只看画面的脚本用（scripts/view_capture.py）。
+    """
+    machine = Machine.load(switch)
+    if machine.screen != "capture":
+        raise DeviceCheckError(f"取图：这台机器的 screen 是 {machine.screen}，不是 capture")
+    return open_capture_card(machine)
+
+
+def close_devices(devices: Devices) -> None:
+    """关闭设备：几样共用同一个对象（botbase）的只关一次，没有的跳过。"""
+    closed: list[object] = []
+    for device in devices:
+        if device is None or any(device is done for done in closed):
+            continue
+        closed.append(device)
+        device.close()

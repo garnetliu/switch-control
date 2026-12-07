@@ -6,16 +6,14 @@ from typing import cast
 
 from control_switch.actions import (
     capture,
-    menu_last_item,
-    menu_options,
-    move_menu_option,
     press_until,
     wait_until,
 )
-from control_switch.clients.log import new_log
+from control_switch.games.swsh.actions import menu_last_item, menu_options, move_menu_option
 from control_switch.games.swsh.lair import readers, run_plan
 from control_switch.games.swsh.lair.map import Maps
 from control_switch.games.swsh.lair.session import LairSession
+from control_switch.games.swsh.verify import selected
 from control_switch.verify import ImageChecker
 from control_switch.verify.text import levenshtein
 
@@ -41,7 +39,7 @@ def _prepare_run(sw: LairSession) -> None:
     再一直按 B，直到对话框消失。按键超时抛 TimeoutError。
     """
     # 每一局一个日志文件：新的一局从这里开始，换一个新文件
-    new_log(sw.config.log_dir, sw.switch, "start")
+    sw.log.new_round()
     # 上一局没出错，截图丢掉
     sw.frames.clear()
     # 极矿石和球都是这一局读到的，先清掉上一局的
@@ -60,8 +58,8 @@ def _prepare_run(sw: LairSession) -> None:
         readers.note_ore(sw, screen)
         return not screen.read_text(rects.white_center_line1, label="开场白的对话框")
 
-    press_until(sw, lambda: sw.click("A", 0), opening_menu_shown, "开场白的菜单")
-    press_until(sw, lambda: sw.click("B", 0), dialog_gone, "对话框消失")
+    press_until(sw, lambda: sw.controller.click("A", 0), opening_menu_shown, "开场白的菜单")
+    press_until(sw, lambda: sw.controller.click("B", 0), dialog_gone, "对话框消失")
     # 罚款在上面的对话里已经付过了，这时读到的是付完之后的数量
     ore = readers.read_ore(sw)
     if ore is None:
@@ -136,7 +134,7 @@ def _select_target(sw: LairSession):
     else:
         image = press_until(
             sw,
-            lambda: sw.click("A", 0),
+            lambda: sw.controller.click("A", 0),
             lambda screen: _legend_menu_drawn(sw, screen),
             "传说菜单",
             0.5,
@@ -154,7 +152,7 @@ def _select_target(sw: LairSession):
             sw,
             image,
             index,
-            lambda: sw.click("DDOWN", 0),
+            lambda: sw.controller.click("DDOWN", 0),
             "选择传说Boss",
             rects.menu_search,
         )
@@ -163,7 +161,7 @@ def _select_target(sw: LairSession):
     # 一直按 A 到画面变黑（保存中）就停，参考 lib/game.py 的 _enter_game
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda screen: screen.is_black(),
         "保存时画面变黑",
     )
@@ -180,11 +178,11 @@ def _select_target(sw: LairSession):
         sw,
         image,
         solo,
-        lambda: sw.click("DDOWN", 0),
+        lambda: sw.controller.click("DDOWN", 0),
         "大厅菜单",
         area=sw.config.rects.lobby_menu,
     )
-    sw.click("A", 0)
+    sw.controller.click("A", 0)
     return boss
 
 
@@ -198,7 +196,7 @@ def _legend_menu_drawn(sw: LairSession, screen: ImageChecker) -> bool:
     if menu_last_item(screen, rects.menu_search, dialog=rects.white_center_line1) != "不指定":
         return False
     options = menu_options(screen, rects.menu_search)
-    return screen.selected([rect for _, rect in options], label="传说菜单的光标") == 0
+    return selected(screen, [rect for _, rect in options], label="传说菜单的光标") == 0
 
 
 def _lobby_menu_drawn(sw: LairSession, screen: ImageChecker, solo: str) -> bool:
@@ -210,7 +208,7 @@ def _lobby_menu_drawn(sw: LairSession, screen: ImageChecker, solo: str) -> bool:
     options = menu_options(screen, sw.config.rects.lobby_menu)
     if len(options) != 3 or options[1][0] != solo:
         return False
-    return screen.selected([rect for _, rect in options], label="大厅菜单的光标") == 0
+    return selected(screen, [rect for _, rect in options], label="大厅菜单的光标") == 0
 
 
 def _select_starter(sw: LairSession) -> bool:
@@ -236,7 +234,7 @@ def _select_starter(sw: LairSession) -> bool:
     if not kept:
         _log_map(sw)
     _move_starter_cursor(sw)
-    sw.click("A", 0)
+    sw.controller.click("A", 0)
     return kept
 
 
@@ -260,7 +258,7 @@ def _scan_opening_shot(sw: LairSession, on_frame: Callable[[ImageChecker], objec
     """
     wait_until(sw, lambda screen: not screen.is_black(), "开场黑屏结束")
     started = time.monotonic()
-    deadline = started + sw.config.wait.timeout
+    deadline = started + sw.config.wait_timeout
     frames = 0
     while True:
         image = capture(sw, "读地图类型")
@@ -273,7 +271,7 @@ def _scan_opening_shot(sw: LairSession, on_frame: Callable[[ImageChecker], objec
         on_frame(image)
         frames += 1
         if time.monotonic() >= deadline:
-            raise TimeoutError(f"等了 {sw.config.wait.timeout} 秒，路线图一直没有出现")
+            raise TimeoutError(f"等了 {sw.config.wait_timeout} 秒，路线图一直没有出现")
 
 
 def _log_map(sw: LairSession) -> None:
@@ -347,18 +345,18 @@ def _move_starter_cursor(sw: LairSession) -> None:
     rects = sw.config.rects.starter_candidates
     image = wait_until(
         sw,
-        lambda screen: screen.selected(rects, label="选宝可梦的光标") != -1,
+        lambda screen: selected(screen, rects, label="选宝可梦的光标") != -1,
         "选宝可梦的光标",
     )
     for _ in range(len(rects)):
-        current = image.selected(rects, label="选宝可梦的光标")
+        current = selected(image, rects, label="选宝可梦的光标")
         if current == sw.game.lock_pokemon_index:
             return
         image = press_until(
             sw,
-            lambda: sw.click("DDOWN", 0),
+            lambda: sw.controller.click("DDOWN", 0),
             lambda screen, before=current: (
-                screen.selected(rects, label="选宝可梦的光标") not in (before, -1)
+                selected(screen, rects, label="选宝可梦的光标") not in (before, -1)
             ),
             "选宝可梦的光标移一格",
         )

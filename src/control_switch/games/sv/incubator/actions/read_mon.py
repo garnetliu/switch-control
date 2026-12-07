@@ -42,7 +42,7 @@ def _read_ivs(sw: IncubatorSession) -> tuple[int, int] | None:
         try:
             image = press_until(
                 sw,
-                lambda: sw.click("PLUS", 0),
+                lambda: sw.controller.click("PLUS", 0),
                 verify.is_judge_page,
                 "评定页",
                 timeout=3.0,

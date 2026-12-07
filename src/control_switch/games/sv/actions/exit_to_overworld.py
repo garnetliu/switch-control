@@ -23,5 +23,5 @@ def exit_to_overworld(sw: SvSession) -> None:
             continue
         if presses >= exit_presses:
             raise RuntimeError(f"按了 {exit_presses} 次 B，还是回不到野外")
-        sw.click("B", config.wait.press_interval)
+        sw.controller.click("B", config.press_interval)
         presses += 1

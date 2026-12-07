@@ -389,6 +389,8 @@ class GameConfig(BaseConfig):
     rects = Rects()
     # 日志和出错时的截图
     log_dir = BaseConfig.root / "runs" / "logs" / "swsh-lair"
+    # 闪光的战果截图，几个脚本、几台机器共用这一个目录
+    shiny_dir = BaseConfig.root / "runs" / "shinys"
     # 路线图第 2 层四个标签里最高和最低的间距对应的地图类型，间距是占画面高度的比例。
     # 三种都是真机实测：换算到 1080 行的画面上，2x2 是 143 像素，2x3 是 180 像素，3x2 是 67 像素
     path_types: ClassVar[dict[float, str]] = {0.132: "2x2", 0.167: "2x3", 0.062: "3x2"}

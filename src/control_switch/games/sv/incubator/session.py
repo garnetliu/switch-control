@@ -1,5 +1,6 @@
 """孵蛋刷闪用的 Session：带着孵蛋过程中的状态。"""
 
+from control_switch.clients import Log
 from control_switch.device import Devices
 from control_switch.games.sv.session import SvSession
 
@@ -11,9 +12,10 @@ class IncubatorSession(SvSession):
     """步骤里用 sw.config、sw.parent_matched 等取。"""
 
     config: IncubatorConfig
+    CONFIG = IncubatorConfig
 
-    def __init__(self, switch: str, devices: Devices):
-        super().__init__(IncubatorConfig(), switch, devices)
+    def __init__(self, switch: str, devices: Devices, log: Log):
+        super().__init__(IncubatorConfig(), switch, devices, log)
         # 当前队伍是孵蛋还是拿蛋、亲代和 iv_target 一样的项数（同 Mon.matched），initialize 读出来
         self.team_type = TeamType.FETCH
         self.parent_matched: tuple[int, int, int] = (0, 0, 0)

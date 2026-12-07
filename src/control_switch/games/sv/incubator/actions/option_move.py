@@ -31,7 +31,7 @@ def option_move(
         up = (current - target) % options
         button, presses = ("DUP", up) if up < down else ("DDOWN", down)
         for _ in range(presses):
-            sw.click(button, interval)
+            sw.controller.click(button, interval)
         current = read_stable(sw, read_row, what)
     if current != target:
         raise RuntimeError(f"{what}：按了 {rounds} 轮还没选到第 {target} 项，现在是第 {current} 项")

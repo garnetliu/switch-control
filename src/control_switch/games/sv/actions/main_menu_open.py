@@ -19,7 +19,7 @@ def main_menu_open(sw: SvSession) -> None:
     for _ in range(rounds):
         press_until(
             sw,
-            lambda: sw.click("X", 0),
+            lambda: sw.controller.click("X", 0),
             lambda s: verify.is_main_menu(s, config),
             "主菜单",
             interval=1,

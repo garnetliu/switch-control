@@ -7,9 +7,9 @@
 import logging
 
 from control_switch.actions import capture, press_until, wait_until
+from control_switch.actions.follow import Press, Push, follow, push
 from control_switch.games.sv import actions
 from control_switch.games.sv import verify as sv_verify
-from control_switch.types import Press, Push
 from control_switch.verify import ImageChecker
 
 from .. import verify
@@ -41,13 +41,14 @@ def hatch(sw: IncubatorSession) -> str:
     # 骑上坐骑，往左后方走让人正对平台出去的路，转镜头，往前走 1 秒下平台。
     # 停在平台下面的空地上：从这里打开地图直接按 A 就能飞回闸口，转圈也不会卡住（真机上转了 45 秒）。
     # 以前走 2 秒到更远的空地，从那里飞不了
-    sw.follow(
+    follow(
+        sw,
         (
             Press("PLUS", 0.8),
             Push(-1.0, -1.0, 0.4, 0.4),
             Press("L", 0.72),
             Push(0.0, 1.0, 1.0, 0.0),
-        )
+        ),
     )
     actions.open_box(sw)
     if sw.team_type == TeamType.FETCH:
@@ -119,13 +120,13 @@ def _hatch_party(sw: IncubatorSession, eggs: int, last: bool) -> None:
         logging.info(f"孵蛋，队伍里还有 {left} 个")
         sw.eggs_in_party = left
         # 每个蛋之前都把镜头转到人面对的方向，转完等 1 秒
-        sw.click("L", 1)
+        sw.controller.click("L", 1)
         _do_egg_cycle_motion(sw)
         _handle_egg_hatching(sw)
         sw.eggs -= 1
     if last:
         logging.info("都孵完了，下坐骑")
-        sw.click("PLUS", 0.8)
+        sw.controller.click("PLUS", 0.8)
     sw.eggs_in_party = 0
     actions.open_box(sw)
     box_goto(sw, sw.boxes.egg)
@@ -140,9 +141,9 @@ def _do_egg_cycle_motion(sw: IncubatorSession) -> None:
     config = sw.config
     full = sw.controller.STICK_MAX
     while True:
-        sw.press_stick("LEFT", 0, full)
-        sw.press_stick("RIGHT", full, 0)
-        sw.press("LSTICK")
+        sw.controller.press_stick("LEFT", 0, full)
+        sw.controller.press_stick("RIGHT", full, 0)
+        sw.controller.press("LSTICK")
         try:
             image = wait_until(
                 sw,
@@ -152,9 +153,9 @@ def _do_egg_cycle_motion(sw: IncubatorSession) -> None:
                 timeout=600.0,
             )
         finally:
-            sw.release("LSTICK")
-            sw.release_stick("RIGHT")
-            sw.release_stick("LEFT")
+            sw.controller.release("LSTICK")
+            sw.controller.release_stick("RIGHT")
+            sw.controller.release_stick("LEFT")
         if not sv_verify.is_battle_menu(image, config):
             return
         _run_from_battle(sw)
@@ -167,7 +168,7 @@ def _run_from_battle(sw: IncubatorSession) -> None:
     option_move(sw, lambda s: _battle_row(s, config), 4, 3, "战斗菜单选中的一项")
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda s: sv_verify.is_overworld(s, config) and not sv_verify.has_dialog_box(s, config),
         "逃走后回到野外",
         interval=1,
@@ -194,10 +195,10 @@ def _handle_egg_hatching(sw: IncubatorSession) -> None:
     """蛋孵出来了：右摇杆往左推 0.76 秒把镜头转一下，一直按 A 过孵化的动画和对话，直到回到野外。"""
     config = sw.config
     logging.info("孵出了一个")
-    sw.push("RIGHT", -1.0, 0.0, 0.76)
+    push(sw, "RIGHT", -1.0, 0.0, 0.76)
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda s: sv_verify.is_overworld(s, config),
         "孵化结束回到野外",
     )

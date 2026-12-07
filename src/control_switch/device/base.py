@@ -1,6 +1,6 @@
 """设备的接口：取图、按键、读写内存各一个。具体用什么硬件实现，由 device 下的其他模块决定。"""
 
-from typing import ClassVar, Protocol, runtime_checkable
+from typing import ClassVar, NamedTuple, Protocol, runtime_checkable
 
 from control_switch.types import Picture
 
@@ -79,3 +79,11 @@ class Memory(Protocol):
         ...
 
     def close(self) -> None: ...
+
+
+class Devices(NamedTuple):
+    """取图、按键、读写内存的设备，memory 没有配置时是 None。"""
+
+    screen: Screen
+    controller: Controller
+    memory: Memory | None

@@ -14,14 +14,14 @@ def close_picnic(sw: SvSession) -> None:
     timeout = 25.0
     press_until(
         sw,
-        lambda: sw.click("Y", 0),
+        lambda: sw.controller.click("Y", 0),
         lambda s: verify.is_prompt(s, config),
         "结束野餐的确认",
         timeout=timeout,
     )
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda s: verify.is_overworld(s, config),
         "回到野外",
         timeout=timeout,

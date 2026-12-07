@@ -79,13 +79,20 @@ _COLORS = (
     (0, 255, 255),
     (200, 0, 128),
 )
-# macOS 自带的中文字体
-_FONT_FILE = "/System/Library/Fonts/Hiragino Sans GB.ttc"
+# 写说明用的中文字体，按顺序找第一个有的：macOS、Linux（Noto CJK）、Windows（微软雅黑）
+_FONT_FILES = (
+    "/System/Library/Fonts/Hiragino Sans GB.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+    "C:/Windows/Fonts/msyh.ttc",
+)
 
 
 def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    """写说明用的字体，没有 macOS 的中文字体时用 PIL 自带的（中文会显示成方块）。"""
-    try:
-        return ImageFont.truetype(_FONT_FILE, size)
-    except OSError:
-        return ImageFont.load_default(size)
+    """写说明用的字体；一个中文字体都找不到时用 PIL 自带的（中文会显示成方块）。"""
+    for path in _FONT_FILES:
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size)

@@ -12,6 +12,8 @@ class IncubatorConfig(SvConfig):
     """孵蛋刷闪的配置。"""
 
     log_dir = SvConfig.root / "runs" / "logs" / "incubator"
+    # 孵出闪光时的截图，几个脚本、几台机器共用这一个目录
+    shiny_dir = SvConfig.root / "runs" / "shinys"
 
     # ---- 玩法 ----
     # 野餐队伍里的百变怪（不是亲代），盒子面板上读到的种类名

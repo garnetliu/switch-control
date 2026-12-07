@@ -1,13 +1,12 @@
 """用单片机（伊机控固件）按键：电脑通过 TTL 串口发报文，单片机当成手柄插在 Switch 底座上。"""
 
-import atexit
 import time
 from typing import ClassVar, Protocol
 
 import serial
 
 from .base import Controller
-from .check import DeviceCheckError
+from .errors import DeviceCheckError
 from .switches import Machine
 
 
@@ -21,26 +20,6 @@ class SerialPort(Protocol):
     def reset_input_buffer(self) -> None: ...
 
     def close(self) -> None: ...
-
-
-def _pack(raw: bytes) -> bytes:
-    """按 7 位一组打包，最后一个字节最高位置 1（EasyCon SwitchReport.GetBytes）。"""
-    n = 0
-    bits = 0
-    out: list[int] = []
-    for b in raw:
-        n = (n << 8) | b
-        bits += 8
-        while bits >= 7:
-            bits -= 7
-            out.append((n >> bits) & 0x7F)
-            n &= (1 << bits) - 1
-    out[-1] |= 0x80
-    return bytes(out)
-
-
-def _describe(reply: bytes) -> str:
-    return reply.hex().upper() if reply else "空"
 
 
 class SerialPad(Controller):
@@ -75,6 +54,57 @@ class SerialPad(Controller):
         self._held_buttons = 0
         self._held_sticks: dict[str, tuple[int, int]] = {}
 
+    @staticmethod
+    def _pack(raw: bytes) -> bytes:
+        """按 7 位一组打包，最后一个字节最高位置 1（EasyCon SwitchReport.GetBytes）。"""
+        n = 0
+        bits = 0
+        out: list[int] = []
+        for b in raw:
+            n = (n << 8) | b
+            bits += 8
+            while bits >= 7:
+                bits -= 7
+                out.append((n >> bits) & 0x7F)
+                n &= (1 << bits) - 1
+        out[-1] |= 0x80
+        return bytes(out)
+
+    @staticmethod
+    def _check_side(side: str) -> None:
+        """摇杆只有 LEFT、RIGHT 两个，别的抛 ValueError。"""
+        if side not in ("LEFT", "RIGHT"):
+            raise ValueError(f"side 只能是 LEFT 或 RIGHT，现在是 {side}")
+
+    @staticmethod
+    def _describe(reply: bytes) -> str:
+        """单片机的回应写成十六进制，没收到写「空」。"""
+        return reply.hex().upper() if reply else "空"
+
+    @classmethod
+    def _command(cls, port: SerialPort, data: bytes, expected: int, step: str) -> None:
+        """发一条命令，读 1 个字节，不是 expected 就关串口抛 DeviceCheckError。"""
+        hint = "检查 TTL 的接线和波特率"
+        try:
+            port.write(data)
+            reply = port.read(1)
+        except OSError as error:
+            port.close()
+            raise DeviceCheckError(f"按键：单片机没有回应（{step}，{error}），{hint}") from error
+        if reply != bytes([expected]):
+            port.close()
+            raise DeviceCheckError(
+                f"按键：单片机没有回应（{step}，收到 {cls._describe(reply)}），{hint}"
+            )
+
+    @classmethod
+    def connect(cls, port: SerialPort) -> "SerialPad":
+        """在打开的串口上和单片机握手，停掉它里面存的脚本，返回 SerialPad；单片机没回应时关串口抛 DeviceCheckError。"""
+        port.reset_input_buffer()
+        cls._command(port, b"\xa5\xa5\x81", 0x80, "握手")
+        cls._command(port, b"\xa5\x84", 0x83, "停脚本")
+        return cls(port)
+
     def _packet(
         self,
         extra_buttons: int = 0,
@@ -94,7 +124,7 @@ class SerialPad(Controller):
             *sticks.get("LEFT", center),
             *sticks.get("RIGHT", center),
         ]
-        return _pack(bytes(raw))
+        return self._pack(bytes(raw))
 
     def _axis(self, value: int, *, up_is_positive: bool = False) -> int:
         """-STICK_MAX 到 STICK_MAX 换成 0 到 255，中心 128。"""
@@ -104,8 +134,7 @@ class SerialPad(Controller):
 
     def _stick_position(self, side: str, x: int, y: int) -> tuple[int, int]:
         """摇杆坐标换成报文里的 (x, y)，side 不对抛 ValueError。"""
-        if side not in ("LEFT", "RIGHT"):
-            raise ValueError(f"side 只能是 LEFT 或 RIGHT，现在是 {side}")
+        self._check_side(side)
         return self._axis(x), self._axis(y, up_is_positive=True)
 
     def click(self, button: str, delay: float = 0.15) -> None:
@@ -153,8 +182,7 @@ class SerialPad(Controller):
 
     def release_stick(self, side: str) -> None:
         """摇杆回中。"""
-        if side not in ("LEFT", "RIGHT"):
-            raise ValueError(f"side 只能是 LEFT 或 RIGHT，现在是 {side}")
+        self._check_side(side)
         self._held_sticks.pop(side, None)
         self._send(self._packet())
 
@@ -188,25 +216,11 @@ class SerialPad(Controller):
             return
         if reply == bytes([busy]):
             raise ConnectionError("单片机回 FE：它还在跑里面存的脚本，没有收按键")
-        raise ConnectionError(f"单片机回应不对，收到 {_describe(reply)}")
-
-
-def _command(port: SerialPort, data: bytes, expected: int, step: str) -> None:
-    """发一条命令，读 1 个字节，不是 expected 就关串口抛 DeviceCheckError。"""
-    hint = "检查 TTL 的接线和波特率"
-    try:
-        port.write(data)
-        reply = port.read(1)
-    except OSError as error:
-        port.close()
-        raise DeviceCheckError(f"按键：单片机没有回应（{step}，{error}），{hint}") from error
-    if reply != bytes([expected]):
-        port.close()
-        raise DeviceCheckError(f"按键：单片机没有回应（{step}，收到 {_describe(reply)}），{hint}")
+        raise ConnectionError(f"单片机回应不对，收到 {self._describe(reply)}")
 
 
 def open_serial_pad(machine: Machine) -> SerialPad:
-    """打开串口，握手，停掉单片机里存的脚本。"""
+    """打开串口，握手，停掉单片机里存的脚本。用完要调 close（入口在退出时关）。"""
     if machine.serial_port is None:
         raise ValueError(
             f"src/control_switch/switches.toml 的 [switch.{machine.switch}] 的 controller 是 serial，要写 serial_port"
@@ -215,9 +229,4 @@ def open_serial_pad(machine: Machine) -> SerialPad:
         port = serial.Serial(machine.serial_port, machine.serial_baud, timeout=0.5)
     except (serial.SerialException, OSError) as error:
         raise DeviceCheckError(f"按键：串口 {machine.serial_port} 打不开：{error}") from error
-    port.reset_input_buffer()
-    _command(port, b"\xa5\xa5\x81", 0x80, "握手")
-    _command(port, b"\xa5\x84", 0x83, "停脚本")
-    pad = SerialPad(port)
-    atexit.register(pad.close)
-    return pad
+    return SerialPad.connect(port)

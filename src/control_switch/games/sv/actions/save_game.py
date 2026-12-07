@@ -31,23 +31,23 @@ def save_game(sw: SvSession) -> None:
         if verify.is_overworld(image, config):
             if saved:
                 return
-            sw.click("X", press_wait)
+            sw.controller.click("X", press_wait)
         elif verify.is_prompt(image, config):
-            sw.click("A", press_wait)
+            sw.controller.click("A", press_wait)
             confirmed_at = now
         elif verify.is_dialog(image, config):
-            sw.click("B", press_wait)
+            sw.controller.click("B", press_wait)
             saved = True
             confirmed_at = None
         elif verify.has_dialog_box(image, config):
             # 字还在一个个出来，等它出完
-            time.sleep(config.wait.interval)
+            time.sleep(config.capture_interval)
         elif verify.is_main_menu(image, config):
             if confirmed_at is None:
-                sw.click("B" if saved else "R", press_wait)
+                sw.controller.click("B" if saved else "R", press_wait)
             else:
-                time.sleep(config.wait.interval)
+                time.sleep(config.capture_interval)
         else:
-            time.sleep(config.wait.interval)
+            time.sleep(config.capture_interval)
         if now >= deadline:
             raise TimeoutError(f"等了 {timeout} 秒，还是没存完档")

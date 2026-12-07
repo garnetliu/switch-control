@@ -3,13 +3,13 @@
 import logging
 import time
 
+from control_switch.actions.follow import Push, follow
 from control_switch.games.sv.actions import open_picnic
 from control_switch.games.sv.actions.sandwich import (
     clear_mons_in_front,
     enter_recipe_list,
     make_free_sandwich,
 )
-from control_switch.types import Push
 
 from ..actions import leave_picnic_to_menu, load_sandwich
 from ..session import OutbreakSession
@@ -25,10 +25,10 @@ def sandwich(sw: OutbreakSession) -> str:
     logging.info(f"做三明治：{recipe.filling}，{'、'.join(recipe.condiments)}")
     # 桌子摆在人面前，镜头不在身后时往前推走不到桌子；刚回到野外时按键会被吞掉，先等 1 秒
     time.sleep(1.0)
-    sw.click("L", 0.72)
+    sw.controller.click("L", 0.72)
     open_picnic(sw)
     # 开了野餐，往前走到桌子前
-    sw.follow((Push(0.0, 1.0, 0.24, 0.32),))
+    follow(sw, (Push(0.0, 1.0, 0.24, 0.32),))
     clear_mons_in_front(sw)
     if not enter_recipe_list(sw):
         raise RuntimeError(

@@ -18,7 +18,7 @@ def capture(sw: Session, what: str) -> ImageChecker:
     （真机上系统报过内存不足），所以压成 JPEG 再记；还只留最近 5000 张，等得再久内存也不会一直涨。
     """
     max_frames = 5000
-    data = sw.pixel_peek()
+    data = sw.screen.pixel_peek()
     image = ImageChecker(data)
     if not isinstance(data, bytes):
         ok, encoded = cv2.imencode(".jpg", data, [cv2.IMWRITE_JPEG_QUALITY, 80])

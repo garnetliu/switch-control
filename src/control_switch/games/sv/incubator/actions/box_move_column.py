@@ -17,11 +17,11 @@ def box_move_column(sw: IncubatorSession, source: Cursor, target: Cursor) -> Non
     box_hold(sw, "MINUS")
     press_until(
         sw,
-        lambda: sw.click("DDOWN", 0),
+        lambda: sw.controller.click("DDOWN", 0),
         lambda s: verify.box_cursor(s, config) == (place, bottom, col),
         "选到一列的最下面",
     )
-    sw.click("A", 0)
+    sw.controller.click("A", 0)
     # 拿起一整列后光标会从最下面跳回这一列最上面，跳之前就读位置会按错的起点算路线
     wait_until(sw, lambda s: verify.box_cursor(s, config) == source, "拿起之后光标回到这一列最上面")
     box_move_cursor(sw, *target)

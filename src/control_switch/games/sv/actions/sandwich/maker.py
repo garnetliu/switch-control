@@ -74,7 +74,7 @@ def run_sandwich_maker(sw: SvSession, read_powers: bool = False) -> list[str]:
     # 加了面包之后连按 A 5 秒插签子
     deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline:
-        sw.click("A", 0.2)
+        sw.controller.click("A", 0.2)
     logging.info("三明治做好了")
     return finish_eating(sw, read_powers)
 
@@ -99,7 +99,7 @@ def finish_eating(sw: SvSession, read_powers: bool = False) -> list[str]:
     while True:
         press_until(
             sw,
-            lambda: sw.click("A", 0),
+            lambda: sw.controller.click("A", 0),
             back_at_picnic,
             "吃完三明治回到野餐",
             timeout=max(deadline - time.monotonic(), 0.0),

@@ -81,21 +81,20 @@ class Pkhex:
     """PKHeX.Core API 的客户端。服务用 docker/pkhex-reader 启动。"""
 
     DEFAULT_API_URL = "http://127.0.0.1:8787"
+    # 连不上时每次重试前等几秒，全用完还连不上就报错
     RETRY_DELAYS = (1, 2, 4, 8)
-    _LEGACY_SUFFIX = "/api/v1/execute"
 
     def __init__(self, api_url: str | None = None):
-        url = (api_url or self.DEFAULT_API_URL).rstrip("/")
-        # 兼容旧的 .env：PKHEX_API_URL 以前写的是 execute 的完整地址
-        url = url.removesuffix(self._LEGACY_SUFFIX).rstrip("/")
-        self._api_url = url
+        self._api_url = (api_url or self.DEFAULT_API_URL).rstrip("/")
 
-    def parse(self, format: PokemonFormat, records: Sequence[bytes]) -> list[PokemonRecord]:
+    def parse(self, pokemon_format: PokemonFormat, records: Sequence[bytes]) -> list[PokemonRecord]:
         """解析一批加密的宝可梦，条数和顺序和 records 一样。"""
         if not records:
             return []
         path = "pokemon/parse"
-        payload = self._post(path, {"format": format, "records": [r.hex() for r in records]})
+        payload = self._post(
+            path, {"format": pokemon_format, "records": [r.hex() for r in records]}
+        )
         items = self._field(path, payload, "pokemon")
         if len(items) != len(records):
             raise RuntimeError(
@@ -103,10 +102,10 @@ class Pkhex:
             )
         return [self._to_record(path, item) for item in items]
 
-    def set_ball(self, format: PokemonFormat, data: bytes, ball: str) -> bytes:
+    def set_ball(self, pokemon_format: PokemonFormat, data: bytes, ball: str) -> bytes:
         """把一只加密的宝可梦的球改成 ball，返回改好、重新加密的数据。"""
         path = "pokemon/set_ball"
-        payload = self._post(path, {"format": format, "data": data.hex(), "ball": ball})
+        payload = self._post(path, {"format": pokemon_format, "data": data.hex(), "ball": ball})
         return bytes.fromhex(self._field(path, payload, "data"))
 
     def crypt_block(self, key: int, data: bytes) -> bytes:
@@ -180,36 +179,29 @@ class Pkhex:
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        try:
-            for attempt in range(len(self.RETRY_DELAYS) + 1):
-                try:
-                    with urllib.request.urlopen(request, timeout=15) as response:
-                        payload: dict[str, Any] = json.load(response)
-                    return payload
-                except urllib.error.HTTPError as error:
-                    # 服务有回应，是请求本身不对（比如球名不对回 400），重试没有用
-                    raise RuntimeError(
-                        f"PKHeX API {path} 请求失败：{self._error_detail(error)}"
-                    ) from error
-                except (
-                    urllib.error.URLError,
-                    TimeoutError,
-                    ConnectionError,
-                    json.JSONDecodeError,
-                ):
-                    if attempt == len(self.RETRY_DELAYS):
-                        raise
-                    time.sleep(self.RETRY_DELAYS[attempt])
-        except (
-            urllib.error.URLError,
-            TimeoutError,
-            ConnectionError,
-            json.JSONDecodeError,
-        ) as exc:
-            raise RuntimeError(
-                f"无法调用 PKHeX API（{self._api_url}），请确认 switch-pkhex-api 容器正在运行"
-            ) from exc
-        raise AssertionError("unreachable")  # pragma: no cover
+        unreachable: Exception | None = None
+        for delay in (*self.RETRY_DELAYS, None):
+            try:
+                with urllib.request.urlopen(request, timeout=15) as response:
+                    payload: dict[str, Any] = json.load(response)
+                return payload
+            except urllib.error.HTTPError as error:
+                # 服务有回应，是请求本身不对（比如球名不对回 400），重试没有用
+                raise RuntimeError(
+                    f"PKHeX API {path} 请求失败：{self._error_detail(error)}"
+                ) from error
+            except (
+                urllib.error.URLError,
+                TimeoutError,
+                ConnectionError,
+                json.JSONDecodeError,
+            ) as error:
+                unreachable = error
+            if delay is not None:
+                time.sleep(delay)
+        raise RuntimeError(
+            f"无法调用 PKHeX API（{self._api_url}），请确认 switch-pkhex-api 容器正在运行"
+        ) from unreachable
 
     @staticmethod
     def _error_detail(error: urllib.error.HTTPError) -> str:

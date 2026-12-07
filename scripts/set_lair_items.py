@@ -8,6 +8,7 @@
 
 import sys
 
+from control_switch.clients import Log
 from control_switch.device import create_devices
 from control_switch.device.base import Memory
 from control_switch.games.swsh.lair.game_config import GameConfig
@@ -55,7 +56,8 @@ def main(argv: list[str] | None = None) -> None:
         "究极球": (a.ball_pouch_offset, a.ball_pouch_slots, config.ball_items["究极球"]),
     }
     devices = create_devices(switch, frozenset({"memory"}))
-    sw = Session(config, switch, devices)
+    # 只改道具数量，不开日志文件，结果用 print 输出
+    sw = Session(config, switch, devices, Log(config.log_dir, switch))
     try:
         for name, (pouch_offset, slots, item) in items.items():
             old = _set_count(sw.memory, a.items + pouch_offset, slots, item, TARGET)

@@ -1,4 +1,5 @@
-# 每台 Switch 用什么设备。各项的意思见 README「机器配置」。
+# 机器配置的示例。复制成同目录下的 switches.toml（不进 git），照自己的接法取消注释一节 [switch.名字]。
+# 各项的意思见 README「机器配置」。
 
 # 破解机，USB 连 botbase
 # [switch.living]
@@ -44,23 +45,3 @@
 # controller = "serial"
 # serial_port = "/dev/cu.usbserial-xxxx"
 # memory = "none"
-
-[switch.lite]
-screen = "capture"
-capture_device = 0
-controller = "serial"
-serial_port = "/dev/cu.usbserial-2021240"
-memory = "none"
-
-[switch.living]
-connection = "usb"
-screen = "botbase"
-controller = "botbase"
-memory = "botbase"
-
-# 还是 living 这台机器，不读内存，用来在真机上测没破解时看画面的那条路
-[switch.living-no-memory]
-connection = "usb"
-screen = "botbase"
-controller = "botbase"
-memory = "none"

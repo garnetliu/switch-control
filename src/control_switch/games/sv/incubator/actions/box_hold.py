@@ -10,5 +10,7 @@ def box_hold(sw: IncubatorSession, button: str) -> None:
     拿起来时有一段动画，箭头会先消失，过一会儿顶着拿起来的宝可梦再出来；
     动画没放完就找光标会找不到（真机上按 Y 拿百变怪时出现过）。
     """
-    press_until(sw, lambda: sw.click(button, 0), verify.is_box_selecting, "盒子的选择模式")
+    press_until(
+        sw, lambda: sw.controller.click(button, 0), verify.is_box_selecting, "盒子的选择模式"
+    )
     wait_until(sw, lambda s: verify.box_cursor(s, sw.config) is not None, "拿起来之后光标的箭头")

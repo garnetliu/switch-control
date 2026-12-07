@@ -1,5 +1,5 @@
 from .capture import capture
-from .menu import menu_last_item, menu_options, move_menu_option
+from .follow import Press, Push, follow, push
 from .press_until import press_until
 from .press_until_changed import press_until_changed
 from .read_stable import read_stable
@@ -8,13 +8,14 @@ from .save_frames import save_frames
 from .wait_until import wait_until
 
 __all__ = [
+    "Press",
+    "Push",
     "capture",
     "enter_game",
-    "menu_last_item",
-    "menu_options",
-    "move_menu_option",
+    "follow",
     "press_until",
     "press_until_changed",
+    "push",
     "read_stable",
     "restart",
     "restart_to_title",

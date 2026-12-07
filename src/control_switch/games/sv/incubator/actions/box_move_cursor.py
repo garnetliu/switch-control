@@ -53,7 +53,7 @@ def box_move_cursor(sw: IncubatorSession, place: str, row: int, col: int) -> Non
         button = _next_button(current, target)
         image = press_until(
             sw,
-            lambda key=button: sw.click(key, 0),
+            lambda key=button: sw.controller.click(key, 0),
             lambda s, last=current: verify.box_cursor(s, config) not in (None, last),
             "盒子的光标移一格",
         )

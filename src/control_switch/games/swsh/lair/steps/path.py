@@ -133,7 +133,7 @@ def _handle_berry(sw: LairSession) -> None:
     """按 A 推进树果对话，直到文字框里不再有「树果」。"""
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda screen: (
             not screen.has_text(sw.config.rects.black_center_line1, "树果", label="树果的对话")
         ),
@@ -157,7 +157,7 @@ def _handle_fork(sw: LairSession) -> None:
         raise RuntimeError(f"路线目标第 {row} 层第 {col + 1} 列不在当前节点能走到的 {columns} 里")
     rects = sw.config.rects.path_cursors[cast(str, maps["type"])][(current_row, current_col)]
     _move_fork_cursor(sw, dict(zip(columns, rects)), col)
-    sw.click("A", 0)
+    sw.controller.click("A", 0)
     maps["current_index"] = index + 1
     sw.game.save()
 
@@ -185,8 +185,8 @@ def _move_fork_cursor(sw: LairSession, cursors: dict[int, Rect], column: int) ->
         direction = 1 if target > current else -1
         image = press_until(
             sw,
-            lambda step=direction: sw.stick(
-                "LEFT", step * sw.controller.STICK_MAX, 0, sw.config.wait.stick_tick
+            lambda step=direction: sw.controller.stick(
+                "LEFT", step * sw.controller.STICK_MAX, 0, sw.config.stick_tick
             ),
             lambda screen, before=current: (
                 _path_cursor_index(sw, screen, rects) not in (before, -1)
@@ -221,7 +221,7 @@ def _handle_backpacker(sw: LairSession) -> None:
         for rect in sw.config.rects.backpacker_items
     ]
     logging.info(f"背包客的道具: {items}")
-    sw.click("A", 0)
+    sw.controller.click("A", 0)
     wait_until(
         sw,
         lambda screen: not _backpacker_shown(sw, screen),
@@ -249,7 +249,7 @@ def _handle_scientist(sw: LairSession) -> None:
     logging.info(
         f"研究员：{choice.who}，{'换' if choice.take else '不换'}{choice.score_text}，现在是 {own}"
     )
-    sw.click("A" if choice.take else "B", 0)
+    sw.controller.click("A" if choice.take else "B", 0)
     wait_until(
         sw,
         lambda screen: (

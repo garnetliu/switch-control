@@ -6,7 +6,7 @@ from typing import Protocol
 import cv2
 from cv2.typing import MatLike
 
-from .check import DeviceCheckError
+from .errors import DeviceCheckError
 from .switches import Machine
 
 

@@ -23,4 +23,4 @@ def watch(
             return image
         if time.monotonic() >= deadline:
             return None
-        time.sleep(sw.config.wait.interval)
+        time.sleep(sw.config.capture_interval)

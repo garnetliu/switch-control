@@ -6,6 +6,7 @@ import time
 
 from control_switch import actions as common_actions
 from control_switch.actions import press_until, read_stable
+from control_switch.actions.follow import push
 from control_switch.games.sv import verify
 from control_switch.games.sv.actions import save_game
 
@@ -61,7 +62,7 @@ def capture(sw: OutbreakSession) -> str:
         # 抓到之后的对话、图鉴登记都能按 B 过；隔 0.8 秒按一下
         press_until(
             sw,
-            lambda: sw.click("B", 0),
+            lambda: sw.controller.click("B", 0),
             lambda s: verify.is_overworld(s, config),
             "抓到之后回到野外",
             interval=0.8,
@@ -125,7 +126,7 @@ def _walk_into(sw: OutbreakSession, x: float, z: float) -> None:
     # 刚认出野外画面时人还动不了
     time.sleep(config.enter_wait)
     start = read_position(sw.memory, pointer)
-    sw.push("LEFT", 0.0, 1.0, config.walk_push)
+    push(sw, "LEFT", 0.0, 1.0, config.walk_push)
     time.sleep(config.walk_settle)
     moved = read_position(sw.memory, pointer)
     forward = (moved[0] - start[0], moved[2] - start[2])
@@ -142,7 +143,7 @@ def _walk_into(sw: OutbreakSession, x: float, z: float) -> None:
             forward[0] * wanted[1] - forward[1] * wanted[0],
             forward[0] * wanted[0] + forward[1] * wanted[1],
         )
-        sw.push("LEFT", math.sin(angle), math.cos(angle), config.walk_push)
+        push(sw, "LEFT", math.sin(angle), math.cos(angle), config.walk_push)
         time.sleep(config.walk_settle)
         after = read_position(sw.memory, pointer)
         step = (after[0] - here[0], after[2] - here[2])
@@ -159,7 +160,7 @@ def _throw_ball(sw: OutbreakSession) -> None:
     limit = 40
     press_until(
         sw,
-        lambda: sw.click("X", 0),
+        lambda: sw.controller.click("X", 0),
         lambda s: bool(s.read_text(ball_name, label="球的名字")),
         "球的列表",
         interval=1.5,
@@ -169,10 +170,10 @@ def _throw_ball(sw: OutbreakSession) -> None:
             sw, lambda s: s.read_text(ball_name, label="球的名字") or None, "选中的球"
         )
         if config.throw_ball in name:
-            sw.click("A", 0)
+            sw.controller.click("A", 0)
             logging.info(f"丢出{config.throw_ball}")
             return
-        sw.click("DRIGHT", 0.3)
+        sw.controller.click("DRIGHT", 0.3)
     raise RuntimeError(f"球的列表里看了 {limit} 个也没有{config.throw_ball}")
 
 

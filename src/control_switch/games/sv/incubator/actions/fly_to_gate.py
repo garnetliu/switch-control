@@ -13,11 +13,11 @@ def fly_to_gate(sw: IncubatorSession) -> None:
     # 地图画面：左上角有「地图」两个字
     press_until(
         sw,
-        lambda: sw.click("Y", 0),
+        lambda: sw.controller.click("Y", 0),
         lambda s: s.has_text(((0.17, 0.12), (0.25, 0.18)), "地图", label="地图画面"),
         "地图",
     )
-    press_until(sw, lambda: sw.click("A", 0), lambda s: s.is_black(), "飞走的黑屏")
+    press_until(sw, lambda: sw.controller.click("A", 0), lambda s: s.is_black(), "飞走的黑屏")
     wait_until(sw, lambda s: sv_verify.is_overworld(s, config), "飞到零区闸口", timeout=30.0)
     # 刚认出野外画面时人还动不了，马上按键会被吃掉
     time.sleep(1)

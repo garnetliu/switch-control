@@ -12,7 +12,7 @@ def close_save_dialog(sw: OutbreakSession) -> None:
     wait_until(sw, lambda s: verify.is_dialog(s, config), "存好了的对话", timeout=30.0)
     press_until(
         sw,
-        lambda: sw.click("B", 0),
+        lambda: sw.controller.click("B", 0),
         lambda s: verify.is_main_menu(s, config),
         "关掉存好了的对话回到主菜单",
         interval=1.0,

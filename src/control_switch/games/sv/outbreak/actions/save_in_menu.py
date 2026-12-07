@@ -24,12 +24,12 @@ def save_in_menu(sw: OutbreakSession) -> None:
     before = sw.blocks.read_raw(OVERWORLD, size)
     press_until(
         sw,
-        lambda: sw.click("R", 0),
+        lambda: sw.controller.click("R", 0),
         lambda s: verify.is_prompt(s, config),
         "存档的确认框",
         interval=1.0,
     )
-    sw.click("A", 0)
+    sw.controller.click("A", 0)
     deadline = time.monotonic() + config.save_timeout
     check_at = time.monotonic() + recheck
     while sw.blocks.read_raw(OVERWORLD, size) == before:
@@ -41,6 +41,6 @@ def save_in_menu(sw: OutbreakSession) -> None:
         if now >= check_at:
             if verify.is_prompt(capture(sw, "确认框还在吗"), config):
                 logging.info("确认框还在，按「是」那一下被吞了，再按一次")
-                sw.click("A", 0)
+                sw.controller.click("A", 0)
             check_at = now + recheck
-        time.sleep(config.wait.interval)
+        time.sleep(config.capture_interval)

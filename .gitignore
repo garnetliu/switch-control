@@ -14,3 +14,6 @@ runs/
 .env*
 !.env.example
 !.env.test
+
+# 每台电脑自己的机器配置，示例是 src/control_switch/switches.example.toml
+src/control_switch/switches.toml

@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 
 from control_switch.actions import capture
+from control_switch.actions.follow import push
 from control_switch.games.sv.session import SvSession
 from control_switch.types import Rect
 from control_switch.verify import ImageChecker
@@ -110,7 +111,7 @@ def find_hand(
             return location, image
         if time.monotonic() >= deadline:
             return None
-        time.sleep(sw.config.wait.interval)
+        time.sleep(sw.config.capture_interval)
 
 
 def recover_hand(
@@ -120,7 +121,7 @@ def recover_hand(
     然后在整个画面里找 1 秒。找不到抛 RuntimeError。"""
     logging.info("没找到手，把它移到画面中间再在整个画面里找")
     for x, y, seconds in ((1.0, -1.0, 4.0), (-1.0, 0.0, 0.8)):
-        sw.push("LEFT", x, y, seconds)
+        push(sw, "LEFT", x, y, seconds)
         time.sleep(0.8)
     found = find_hand(sw, kind, FULL_SCREEN, 1.0)
     if found is None:
@@ -149,7 +150,7 @@ def move_hand(
     area = start
     deadline = time.monotonic() + 120.0
     if pressing_a:
-        sw.press("A")
+        sw.controller.press("A")
     try:
         while True:
             found = find_hand(sw, kind, area, 5.0) or recover_hand(sw, kind, pressing_a)
@@ -164,11 +165,11 @@ def move_hand(
                 raise TimeoutError("120 秒了，手还是没移到目标框里")
             real_x, real_y = dx * 16, dy * 9
             distance = math.hypot(real_x, real_y)
-            push = min(distance * 0.25, 1.0)
-            sw.push("LEFT", real_x * push / distance, -real_y * push / distance, 0.16)
+            strength = min(distance * 0.25, 1.0)
+            push(sw, "LEFT", real_x * strength / distance, -real_y * strength / distance, 0.16)
             time.sleep(0.08)
     finally:
         if pressing_a:
-            sw.release("A")
+            sw.controller.release("A")
             if kind == "grabbing":
                 time.sleep(0.1)

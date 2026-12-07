@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from control_switch.clients import Pkhex
+from control_switch.clients import Log, Pkhex
 from control_switch.device import Devices
 from control_switch.games.swsh.pk8 import Pk8Reader
 from control_switch.session import Session
@@ -18,9 +18,10 @@ class LairSession(Session):
     sw.samples 是采样本的接口，平时是什么都不做的 NoSamples。"""
 
     config: GameConfig
+    CONFIG = GameConfig
 
-    def __init__(self, switch: str, devices: Devices):
-        super().__init__(GameConfig(), switch, devices)
+    def __init__(self, switch: str, devices: Devices, log: Log):
+        super().__init__(GameConfig(), switch, devices, log)
         self.game = GameState(
             self.config,
             self.config.game_state_dir / f"game.{switch}.yaml",

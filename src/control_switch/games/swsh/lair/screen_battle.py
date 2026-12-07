@@ -45,20 +45,20 @@ def wait_battle_screen(sw: LairSession) -> ImageChecker:
             sw,
             lambda screen: battle_menu_shown(sw, screen) or move_list_shown(sw, screen),
             "战斗菜单",
-            interval=sw.config.wait.interval,
-            timeout=sw.config.wait.timeout,
+            interval=sw.config.capture_interval,
+            timeout=sw.config.wait_timeout,
         )
     except TimeoutError as error:
         logging.warning(f"{error}，就按现在的画面读")
         return capture(sw, "战斗菜单")
     # 面板滑进来要不了几秒；等不到（比如倒下的队友框是什么样还不知道）就不再等
-    panels_timeout = min(3.0, sw.config.wait.timeout)
+    panels_timeout = min(3.0, sw.config.wait_timeout)
     try:
         return wait_until(
             sw,
             lambda screen: _panels_drawn(sw, screen),
             "队友面板和自己的血条画好",
-            interval=sw.config.wait.interval,
+            interval=sw.config.capture_interval,
             timeout=panels_timeout,
         )
     except TimeoutError:
@@ -88,11 +88,11 @@ def open_move_list(sw: LairSession) -> ImageChecker | None:
     try:
         return press_until(
             sw,
-            lambda: sw.click("A", 0),
+            lambda: sw.controller.click("A", 0),
             lambda screen: move_list_shown(sw, screen),
             "招式列表",
-            interval=sw.config.wait.press_interval,
-            timeout=sw.config.wait.timeout,
+            interval=sw.config.press_interval,
+            timeout=sw.config.wait_timeout,
         )
     except TimeoutError as error:
         logging.warning(str(error))
@@ -103,11 +103,11 @@ def close_move_list(sw: LairSession) -> None:
     """招式列表上按 B 回到战斗菜单。"""
     press_until(
         sw,
-        lambda: sw.click("B", 0),
+        lambda: sw.controller.click("B", 0),
         lambda screen: battle_menu_shown(sw, screen) and not move_list_shown(sw, screen),
         "回到战斗菜单",
-        interval=sw.config.wait.press_interval,
-        timeout=sw.config.wait.timeout,
+        interval=sw.config.press_interval,
+        timeout=sw.config.wait_timeout,
     )
 
 
@@ -118,11 +118,11 @@ def open_opponent_list(sw: LairSession) -> ImageChecker | None:
     try:
         press_until(
             sw,
-            lambda: sw.click("Y", 0),
+            lambda: sw.controller.click("Y", 0),
             lambda screen: not battle_menu_shown(sw, screen),
             "宝可梦列表",
-            interval=sw.config.wait.press_interval,
-            timeout=sw.config.wait.timeout,
+            interval=sw.config.press_interval,
+            timeout=sw.config.wait_timeout,
         )
     except TimeoutError as error:
         logging.warning(str(error))
@@ -134,11 +134,11 @@ def close_opponent_screens(sw: LairSession) -> None:
     """宝可梦列表上一直按 B，到回到战斗菜单为止（预期按一次）。"""
     press_until(
         sw,
-        lambda: sw.click("B", 0),
+        lambda: sw.controller.click("B", 0),
         lambda screen: battle_menu_shown(sw, screen),
         "回到战斗菜单",
-        interval=sw.config.wait.press_interval,
-        timeout=sw.config.wait.timeout,
+        interval=sw.config.press_interval,
+        timeout=sw.config.wait_timeout,
     )
 
 

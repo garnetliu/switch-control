@@ -48,15 +48,15 @@ def open_picnic(sw: SvSession) -> None:
             logging.info("骑着坐骑开不了野餐，关掉对话、下坐骑再开")
             press_until(
                 sw,
-                lambda: sw.click("A", 0),
+                lambda: sw.controller.click("A", 0),
                 lambda s: not verify.has_dialog_box(s, config),
                 "关掉无法野餐的对话",
                 interval=1,
             )
             # 下坐骑的动画大约 0.8 秒
-            sw.click("PLUS", 0.8)
+            sw.controller.click("PLUS", 0.8)
         else:
-            time.sleep(config.wait.interval)
+            time.sleep(config.capture_interval)
         if time.monotonic() >= deadline:
             raise TimeoutError(f"等了 {timeout} 秒，还是没开成野餐")
     capture(sw, "野餐")

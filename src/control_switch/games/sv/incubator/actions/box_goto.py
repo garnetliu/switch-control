@@ -13,5 +13,5 @@ def box_goto(sw: IncubatorSession, target: int) -> None:
     while current != target:
         # 往右要换几个；最后一个盒子往右是第一个
         right = (target - current) % count
-        sw.click("R" if right <= count - right else "L", 0)
+        sw.controller.click("R" if right <= count - right else "L", 0)
         current = sv_verify.box_title(sw)

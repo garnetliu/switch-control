@@ -51,10 +51,10 @@ def pick_item(sw: SvSession, name: str) -> None:
     current = first
     for _ in range(limit):
         if current == name:
-            sw.click("A", 0.6)
+            sw.controller.click("A", 0.6)
             logging.info(f"选了{name}")
             return
-        sw.click("DDOWN", 0.25)
+        sw.controller.click("DDOWN", 0.25)
         current = read_stable(sw, selected_item, "自由模式选中的材料")
         if current == first:
             break
@@ -68,13 +68,13 @@ def make_free_sandwich(sw: SvSession, filling: str, condiments: list[str]) -> li
     每一下 + 和最后的 A 按完都看画面，没切过去就再按。
     只放一份馅料时盘子在正中间，和照食谱做的放法一样，用同一套放法。
     """
-    sw.click("X", 0)
+    sw.controller.click("X", 0)
     wait_until(sw, lambda s: selected_item(s) is not None, "自由模式的馅料列表", timeout=30.0)
     pick_item(sw, filling)
     # 馅料列表换成调味料列表：选中的那一行不再是刚选的馅料
     press_until(
         sw,
-        lambda: sw.click("PLUS", 0),
+        lambda: sw.controller.click("PLUS", 0),
         lambda s: selected_item(s) not in (None, filling),
         "调味料的列表",
         interval=2.0,
@@ -83,7 +83,7 @@ def make_free_sandwich(sw: SvSession, filling: str, condiments: list[str]) -> li
         pick_item(sw, name)
     press_until(
         sw,
-        lambda: sw.click("PLUS", 0),
+        lambda: sw.controller.click("PLUS", 0),
         lambda s: is_pick_arrow(s, sw),
         "选三明治签的界面",
         interval=2.0,
@@ -92,7 +92,7 @@ def make_free_sandwich(sw: SvSession, filling: str, condiments: list[str]) -> li
     time.sleep(0.5)
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda s: not is_pick_arrow(s, sw),
         "开始料理",
         interval=2.0,

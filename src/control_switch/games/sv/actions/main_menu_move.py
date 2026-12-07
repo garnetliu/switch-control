@@ -28,7 +28,7 @@ def main_menu_move(sw: SvSession, target: MenuCursor) -> None:
         before = cursor
         image = press_until(
             sw,
-            lambda key=button: sw.click(key, 0),
+            lambda key=button: sw.controller.click(key, 0),
             lambda s, last=before: verify.menu_cursor(s, config) not in (last, None),
             "主菜单的光标移一格",
             1,

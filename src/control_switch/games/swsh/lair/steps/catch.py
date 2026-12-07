@@ -67,7 +67,7 @@ def _catch_pokemon(sw: LairSession, boss: bool) -> None:
     logging.info(f"抓第 {sw.game.num_caught + 1} 只")
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda screen: (
             not screen.has_text(sw.config.rects.catch_option, "捕捉", label="「捕捉 / 不捕捉」")
         ),
@@ -87,7 +87,7 @@ def _catch_pokemon(sw: LairSession, boss: bool) -> None:
             break
         image = press_until(
             sw,
-            lambda: sw.click("DLEFT", 0),
+            lambda: sw.controller.click("DLEFT", 0),
             lambda screen, before=name: (
                 screen.read_text(sw.config.rects.ball_name, label="球的名字").strip()
                 not in ("", before)
@@ -106,7 +106,7 @@ def _catch_pokemon(sw: LairSession, boss: bool) -> None:
 
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda screen: not screen.read_text(sw.config.rects.ball_name, label="球的名字").strip(),
         "扔出球，选球界面消失",
     )
@@ -148,7 +148,7 @@ def _apply_swap(sw: LairSession, caught: str | None, take: bool) -> None:
     # 换按 A，不换按 B，一直按到画面变黑
     press_until(
         sw,
-        lambda: sw.click("A" if take else "B", 0),
+        lambda: sw.controller.click("A" if take else "B", 0),
         lambda screen: screen.is_black(),
         "换不换之后的黑屏",
     )

@@ -48,9 +48,10 @@ uv sync
 
 ### 第 4 步：写机器配置
 
-打开 `src/control_switch/switches.toml`，里面每种接法都有注释掉的例子。照自己的接法取消注释一节 `[switch.名字]`，名字自己起，启动、重启时用这个名字指定机器。各项的意思见下面「机器配置」。
+把 `src/control_switch/switches.example.toml` 复制成同目录的 `switches.toml`（这个文件不进 git，每台电脑一份），里面每种接法都有注释掉的例子。照自己的接法取消注释一节 `[switch.名字]`，名字自己起，启动、重启时用这个名字指定机器。各项的意思见下面「机器配置」。
 
 ```bash
+cp src/control_switch/switches.example.toml src/control_switch/switches.toml
 open -e src/control_switch/switches.toml
 ```
 
@@ -189,8 +190,8 @@ capture_device = 0   # 采集卡的序号，不写是 0
 src/control_switch/
 ├── __main__.py        命令行入口：control-switch run、control-switch restart
 ├── session.py         Session：步骤里的 sw，带着配置、当前步骤、这一局的截图、通知和三个设备
-├── switches.toml      每台 Switch 用什么设备
-├── config.py          BaseConfig：所有脚本共用的配置（日志目录、重启、摇杆、等画面、启动检查、.env 里的服务地址），每个脚本的配置继承它
+├── switches.example.toml    机器配置的示例，复制成 switches.toml（不进 git）写每台 Switch 用什么设备
+├── config.py          BaseConfig：所有脚本共用的配置（路径、等画面、摇杆、.env 里的服务地址），每个脚本的配置继承它
 ├── types.py           共用的类型：区域 Rect、颜色 Hsv
 ├── clients/           调外部服务，不引用包里其他模块
 │   ├── log.py             日志：输出到终端和 runs/logs 下的文件，一局一个文件
@@ -201,20 +202,25 @@ src/control_switch/
 │   ├── botbase.py         用 Switch 上的 sys-botbase / usb-botbase 实现这三个接口
 │   ├── capture_card.py    用采集卡取图（screen = "capture"）
 │   ├── serial_pad.py      用单片机当手柄按键（controller = "serial"）
-│   ├── factory.py         按机器配置创建设备，用 botbase 的几样共用一个连接
+│   ├── factory.py         按机器配置创建、关闭设备，用 botbase 的几样共用一个连接
+│   ├── switches.py        读 switches.toml
+│   ├── errors.py          设备检查没通过的报错
 │   └── check.py           启动时检查设备齐不齐、能不能用、前台是不是这个脚本的游戏
 ├── verify/            看截图，只判断不操作
 │   ├── image.py           ImageChecker：认字、算颜色占比、比对图片、判断光标选中哪一项
-│   └── text.py            认出来的文字和要找的文字做比较
+│   ├── text.py            认出来的文字和要找的文字做比较
+│   └── system.py          Switch 系统画面的判断：HOME 菜单、开机后的彩色画面
 ├── actions/           所有游戏通用的操作流程：一边按键一边看画面
 │   ├── screen.py          截图、等到画面出现、一直按到画面出现，出错时把这一局的截图写进 failed/
-│   ├── menu.py            认出菜单选项，把光标移到目标选项
 │   ├── restart.py         关掉游戏重新打开，等到开场画面
-│   └── check.py           启动时按两次 HOME，确认按键送到了画面上的这台 Switch
+│   ├── follow.py          推摇杆、按路线走（一串推摇杆和按键）
+│   └── check_buttons.py   启动时按 HOME，确认按键送到了画面上的这台 Switch，最后停在游戏里
 └── games/             各个游戏的脚本
     ├── registry.py        脚本表：按「游戏/脚本」的名字找到脚本
     ├── swsh/              《宝可梦 剑/盾》
     │   ├── data/              宝可梦、招式、路线的数据和属性图标
+    │   ├── verify.py          剑盾菜单的画面判断：右侧白框的菜单、深色底的选中项
+    │   ├── actions/           剑盾的菜单：认出选项，把光标移到目标选项
     │   ├── pokemon.py、field.py、scoring.py、pk8.py    剑盾脚本共用：宝可梦和对战类型、对战打分、读 PK8
     │   └── lair/              极巨大冒险刷闪
     │       ├── steps/             步骤：initialize、join、path、battle、catch、select_pokemon
@@ -242,6 +248,6 @@ docs/                  实测记录和待测试的事项
 docker/                PKHeX 服务的容器
 ```
 
-`control-switch run` 按名字在脚本表里找到脚本，从 `START` 开始一步一步跑，每一步返回下一步的名字。
+`control-switch run` 按名字在脚本表里找到脚本，从 `initialize` 这一步开始一步一步跑，每一步返回下一步的名字。
 
-加脚本：在 `games/<游戏>/<脚本>/__init__.py` 里写 `STEPS`、`START`、`SESSION`、`REQUIRES`、`TITLE_IDS`，再在 `games/registry.py` 的脚本表里加一行。
+加脚本：在 `games/<游戏>/<脚本>/__init__.py` 里写 `STEPS`（必须有 `initialize`，从它开始跑）、`SESSION`、`REQUIRES`、`TITLE_IDS`，再在 `games/registry.py` 的脚本表里加一行。

@@ -45,7 +45,7 @@ def battle(sw: LairSession) -> str:
             return "select_pokemon"
         else:
             # 出招动画、战斗文字这些都不用处理，隔一会儿再看
-            time.sleep(sw.config.wait.interval)
+            time.sleep(sw.config.capture_interval)
 
 
 class Messages:
@@ -149,7 +149,7 @@ def _choose_move(sw: LairSession, war: War) -> None:
     war.start_turn()
     image = press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda screen: _move_cursor(sw, screen) >= 0,
         "招式列表",
         interval=0.5,
@@ -208,7 +208,7 @@ def _use_move(sw: LairSession) -> bool:
     # 招式列表第一行的光标框里，会被当成招式光标；招式列表还在时背景里的训练家也会被当成选目标的光标
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda screen: not battle_menus.move_list_shown(sw, screen),
         "招式列表消失",
     )
@@ -233,7 +233,7 @@ def _use_move(sw: LairSession) -> bool:
         _move_target_cursor(sw)
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         used,
         "出招",
     )
@@ -282,7 +282,7 @@ def _target_blocked(sw: LairSession) -> bool:
         index = _target_cursor(sw, image)
         if index == -1 or _target_selectable(sw, image, index):
             return False
-        time.sleep(sw.config.wait.interval)
+        time.sleep(sw.config.capture_interval)
     return True
 
 
@@ -295,7 +295,7 @@ def _move_target_cursor(sw: LairSession) -> None:
         before = _target_cursor(sw, capture(sw, "选目标的光标"))
         press_until(
             sw,
-            lambda key=button: sw.click(key, 0),
+            lambda key=button: sw.controller.click(key, 0),
             lambda screen, last=before: _target_cursor(sw, screen) not in (last, -1),
             "选目标的光标移动",
         )
@@ -303,7 +303,7 @@ def _move_target_cursor(sw: LairSession) -> None:
 
 def _dynamax(sw: LairSession) -> ImageChecker:
     """招式列表上把光标移到「极巨化」按钮上按 A，等列表换成极巨招式，返回换好后的画面。"""
-    sw.stick("LEFT", -sw.controller.STICK_MAX, 0, sw.config.wait.stick_tick)
+    sw.controller.stick("LEFT", -sw.controller.STICK_MAX, 0, sw.config.stick_tick)
     wait_until(
         sw,
         lambda screen: _marker_shown(
@@ -315,7 +315,7 @@ def _dynamax(sw: LairSession) -> ImageChecker:
     # 这时候再按 A 会直接选中第一个招式。不看按钮本身：对手是一大块白色时，按钮那块背景也是白的，会当成按钮还在
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda screen: (
             not _marker_shown(sw, screen, sw.config.rects.dynamax_cursor, "极巨化按钮的光标")
         ),
@@ -351,7 +351,7 @@ def _move_cursor_to(sw: LairSession, image: ImageChecker, target: int) -> None:
             return
         image = press_until(
             sw,
-            lambda: sw.stick("LEFT", 0, -sw.controller.STICK_MAX, sw.config.wait.stick_tick),
+            lambda: sw.controller.stick("LEFT", 0, -sw.controller.STICK_MAX, sw.config.stick_tick),
             lambda screen, before=current: _move_cursor(sw, screen) not in (before, -1),
             "招式光标移动",
         )
@@ -397,7 +397,7 @@ def _cheer(sw: LairSession) -> None:
     """助威：按 A，等助威菜单消失。"""
     press_until(
         sw,
-        lambda: sw.click("A", 0),
+        lambda: sw.controller.click("A", 0),
         lambda screen: not battle_menus.cheer_menu_shown(sw, screen),
         "助威菜单消失",
     )

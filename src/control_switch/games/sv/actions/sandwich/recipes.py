@@ -96,9 +96,9 @@ def select_recipe(sw: SvSession, target: int) -> bool:
                 start_sandwich(sw)
                 return True
             if target_cell == selected_cell + 1:
-                sw.click("DRIGHT", 0.48)
+                sw.controller.click("DRIGHT", 0.48)
                 continue
-        sw.click("DDOWN", 0.48)
+        sw.controller.click("DDOWN", 0.48)
     logging.warning(f"翻了 100 次，还是没找到食谱 {target}")
     return False
 
@@ -123,7 +123,7 @@ def start_sandwich(sw: SvSession) -> None:
     一共最多 60 秒，画面一直不变抛 TimeoutError。
     """
     deadline = time.monotonic() + 60.0
-    sw.click("A", 1.04)
+    sw.controller.click("A", 1.04)
     while (
         watch(
             sw,
@@ -135,5 +135,5 @@ def start_sandwich(sw: SvSession) -> None:
     ):
         if time.monotonic() >= deadline:
             raise TimeoutError("按了 60 秒 A，画面还停在食谱列表或选签子的界面，开始不了做三明治")
-        sw.click("A", 1.04)
+        sw.controller.click("A", 1.04)
     logging.info("进了做三明治的画面")

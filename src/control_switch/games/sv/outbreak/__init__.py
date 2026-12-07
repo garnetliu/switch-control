@@ -5,15 +5,13 @@ from control_switch.games.sv import TITLE_IDS as TITLE_IDS
 from .session import OutbreakSession
 from .steps import capture, initialize, sandwich, scan
 
-# 步骤表：每一步是一个函数，传入连接，返回下一步的名字；返回的名字不在表里就结束
+# 步骤表：从 initialize 开始跑，每一步是一个函数，传入连接，返回下一步的名字；返回的名字不在表里就结束
 STEPS = {
     "initialize": initialize,
     "sandwich": sandwich,
     "scan": scan,
     "capture": capture,
 }
-# 从哪一步开始
-START = "initialize"
 
 # 这个脚本用的 Session
 SESSION = OutbreakSession

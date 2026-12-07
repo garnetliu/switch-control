@@ -18,11 +18,6 @@ def contains(found: str, text: str, min_similarity: float = 0.8) -> bool:
     )
 
 
-def similarity(a: str, b: str) -> float:
-    """两段文字有多像，0 到 1。"""
-    return SequenceMatcher(None, a, b).ratio()
-
-
 def levenshtein(a: str, b: str) -> int:
     """两个字符串的编辑距离：把 a 改成 b 最少要增、删、改几个字符。"""
     previous = list(range(len(b) + 1))
