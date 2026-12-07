@@ -197,7 +197,7 @@ class GameState:
         """select_pokemon 结束时调用：记下这一局的胜负、抓到的数量和闪光，算锁定还是解锁，
         返回 (锁定, 写进战报的锁定情况)。shinies 是闪光的那几只在这一局抓到的顺序里的序号。
 
-        带走了闪光不锁定。配置 keep_path 没开时也不锁定（keep path 要重启游戏，
+        带走了闪光不锁定。选的是「不指定」只打这一局，也不锁定（不重启游戏）。配置 keep_path 没开时也不锁定（keep path 要重启游戏，
         下次和科学家说话要付极矿石）。极矿石不多于 lock_min_ore 个时也不锁定，已经锁定的解锁；没读到过极矿石（ore_known 是 False）不知道有多少，不算少。
         锁定的图：只看锁定以来的胜负，见 _should_unlock；赢了的局不管用了多久、倒下几次都保持。
         没锁定的图：打赢、倒下次数和用时都在范围内，就锁定这张图。
@@ -220,6 +220,9 @@ class GameState:
         if shinies:
             self.lock_path = False
             lock = "带走了闪光，不锁定"
+        elif self.unspecified:
+            self.lock_path = False
+            lock = "选的是不指定，只打这一局，不锁定"
         elif not self._keep_path:
             self.lock_path = False
             lock = "没有开启 keep_path，不锁定"

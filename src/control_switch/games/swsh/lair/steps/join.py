@@ -139,8 +139,12 @@ def _select_target(sw: LairSession):
             "传说菜单",
             0.5,
         )
-        if boss is not None and isinstance(index, str):
-            boss, index = _find_boss_on_menu(sw, image, boss)
+        if isinstance(index, str):
+            # 没读到 Lair note，菜单里有哪些神兽只能看画面
+            texts = [text for text, _ in menu_options(image, rects.menu_search)]
+            logging.info(f"传说菜单里的神兽（画面上读的）：{'、'.join(texts[:-1])}")
+            if boss is not None:
+                boss, index = _find_boss_on_menu(sw, image, boss)
         wanted = "不指定" if boss is None else bosses[boss].name()
         if boss != sw.config.boss:
             logging.warning(
@@ -408,6 +412,8 @@ def _select_boss(sw: LairSession, target: str | None) -> tuple[str | None, int |
     logging.debug(f"Lair notes: {species}")
     by_species = sw.data.boss_by_species()
     menu = [by_species[number] for number in species if number in by_species]
+    bosses = sw.data.boss_pokemon()
+    logging.info(f"传说菜单里的神兽：{'、'.join(bosses[boss].name() for boss in menu)}")
     if not menu:
         return None, None
     if target is None:
