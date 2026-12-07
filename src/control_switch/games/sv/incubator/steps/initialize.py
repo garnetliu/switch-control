@@ -1,9 +1,9 @@
 import logging
 
 from control_switch.actions import capture, press_until
+from control_switch.clients.log import new_log
 from control_switch.games.sv import actions
 from control_switch.games.sv import verify as sv_verify
-from control_switch.log import new_log
 from control_switch.verify import ImageChecker
 
 from .. import verify
@@ -14,7 +14,7 @@ from ..types import Boxes, Mon, TeamType
 
 
 def initialize(sw: IncubatorSession) -> str:
-    new_log(sw, "start")
+    new_log(sw.config.log_dir, sw.switch, "start")
     actions.exit_to_overworld(sw)
     actions.open_box(sw)
     sw.team_type, sw.boxes, sw.parent_matched = _box_read_team(sw)

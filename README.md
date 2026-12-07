@@ -66,10 +66,10 @@ open -e .env
 机器那一节写好 `mac` 之后：
 
 ```bash
-make find switch=living
+/usr/bin/python3 scripts/find_switch.py aa:bb:cc:dd:ee:ff
 ```
 
-`switch=` 写机器的名字。找到后会把 ip 写进这台的 `ip`，再 ping 一下打印延迟。
+参数是这台机器的 `mac`。找到后打印 ip，再 ping 一下打印延迟，把 ip 填进这台的 `ip`。要用系统自带的 `/usr/bin/python3` 跑，macOS 上只有它读得到 ARP 表。
 
 ### 第 6 步：启动 PKHeX 服务
 
@@ -97,7 +97,6 @@ make start script=swsh/lair switch=living
 
 | 命令 | 作用 |
 |---|---|
-| `make find switch=…` | 按这台机器的 `mac` 找它的 ip，写回 `src/control_switch/switches.toml`，再 ping 一下检查延迟 |
 | `make start script=… switch=…` | 在这台机器上开始自动刷，两个都必须写，例如 `make start script=sv/egg switch=lite` |
 | `make restart switch=…` | 重启这台机器上的游戏，回到游戏里可以操作为止。极巨大冒险途中重启，下次和科学家说话要付极矿石罚款 |
 | `make format` | 格式化代码 |
@@ -108,13 +107,13 @@ make start script=swsh/lair switch=living
 
 ## 机器配置
 
-写在 `src/control_switch/switches.toml`，在 `src/control_switch/settings.py` 里读。每台 Switch 一节 `[switch.名字]`。写了不在可选值里的值或者不认识的项，启动时报错退出并说明可以写什么。
+写在 `src/control_switch/switches.toml`，在 `src/control_switch/device/switches.py` 里读，只有 `device/` 用它。每台 Switch 一节 `[switch.名字]`。写了不在可选值里的值或者不认识的项，启动时报错退出并说明可以写什么。
 
 | 项 | 可以写 | 不写时 | 作用 |
 |---|---|---|---|
 | `connection` | `usb`、`wifi` | `wifi` | botbase 用 USB（usb-botbase）还是 WiFi（sys-botbase）连 Switch。取图、按键、内存里写了 `botbase` 的共用这一个连接 |
-| `mac` | MAC 地址 | 无 | Switch 的 MAC 地址（Switch 上「设置 → 互联网 → 互联网设置」里看），`make find` 用它在局域网里找 ip |
-| `ip` | ip 地址 | 无 | WiFi 连接时 Switch 的 ip，`make find` 自动写入。WiFi 连接没写会报错 |
+| `mac` | MAC 地址 | 无 | Switch 的 MAC 地址（Switch 上「设置 → 互联网 → 互联网设置」里看），`scripts/find_switch.py` 用它在局域网里找 ip |
+| `ip` | ip 地址 | 无 | WiFi 连接时 Switch 的 ip，可以用 `scripts/find_switch.py` 找。WiFi 连接没写会报错 |
 | `port` | 整数 | 无 | WiFi 连接时 sys-botbase 的端口，一般是 `6000`。WiFi 连接没写会报错 |
 | `screen` | `botbase`、`capture` | `botbase` | 用什么取图：botbase 或采集卡（见「采集卡」） |
 | `controller` | `botbase`、`serial` | `botbase` | 用什么按键：botbase 或单片机（见「用单片机按键」） |
@@ -190,12 +189,11 @@ capture_device = 0   # 采集卡的序号，不写是 0
 src/control_switch/
 ├── __main__.py        命令行入口：control-switch run、control-switch restart
 ├── session.py         Session：步骤里的 sw，带着配置、当前步骤、这一局的截图、通知和三个设备
-├── settings.py        Settings：读 switches.toml 和 .env，其他地方不再读
 ├── switches.toml      每台 Switch 用什么设备
-├── config.py          BaseConfig：所有脚本共用的配置（日志目录、重启、摇杆、等画面、启动检查），每个脚本的配置继承它
-├── log.py             日志：输出到终端和 runs/logs 下的文件，一局一个文件
+├── config.py          BaseConfig：所有脚本共用的配置（日志目录、重启、摇杆、等画面、启动检查、.env 里的服务地址），每个脚本的配置继承它
 ├── types.py           共用的类型：区域 Rect、颜色 Hsv
 ├── clients/           调外部服务，不引用包里其他模块
+│   ├── log.py             日志：输出到终端和 runs/logs 下的文件，一局一个文件
 │   ├── notifier.py        发 Discord 通知
 │   └── pkhex.py           调本机的 PKHeX 服务解析宝可梦数据
 ├── device/            和 Switch 打交道的硬件：取图、按键、读写内存

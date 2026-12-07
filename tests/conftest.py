@@ -12,11 +12,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from dotenv import load_dotenv
 
 from control_switch.config import BaseConfig
 from control_switch.device import Controller, Devices
 from control_switch.session import Session
 from control_switch.settings import build_settings
+
+# 先读测试用的环境变量，之后 BaseConfig 读根目录的 .env 时不会覆盖它们
+load_dotenv(".env.test")
 
 DEFAULT_TITLE_ID = "0100ABF008968000"
 

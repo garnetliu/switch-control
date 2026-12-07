@@ -1,6 +1,9 @@
-"""所有游戏共用的配置：路径、计时、摇杆、重启游戏。每个脚本的配置继承 BaseConfig。"""
+"""所有游戏共用的配置：路径、计时、摇杆、重启游戏，以及 .env 里的服务地址。每个脚本的配置继承 BaseConfig。"""
 
+import os
 from pathlib import Path
+
+from dotenv import load_dotenv
 
 from control_switch.types import Hsv, Rect
 
@@ -24,7 +27,7 @@ class RestartConfig:
 class CheckConfig:
     """启动时检查按键。"""
 
-    # 按一下 HOME 后最多等几秒画面变化
+    # 按 HOME 生效后，最多等几秒画面到 HOME 菜单或者离开 HOME 菜单
     timeout = 10.0
 
 
@@ -56,6 +59,10 @@ class BaseConfig:
         self.restart = RestartConfig()
         self.check = CheckConfig()
         self.wait = WaitConfig()
+        # .env 里的服务地址，不写是 None：PKHeX 服务用 Pkhex 自己的默认地址，Discord 不发通知
+        load_dotenv()
+        self.pkhex_api_url = os.environ.get("PKHEX_API_URL") or None
+        self.discord_webhook_url = os.environ.get("DISCORD_WEBHOOK_URL") or None
 
     @property
     def failed_dir(self) -> Path:

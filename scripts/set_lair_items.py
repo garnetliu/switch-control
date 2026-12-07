@@ -12,7 +12,6 @@ from control_switch.device import create_devices
 from control_switch.device.base import Memory
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.session import Session
-from control_switch.settings import load_switch_settings
 
 TARGET = 999  # 数量上限是 10 位，1023，999 放得下
 
@@ -55,9 +54,8 @@ def main(argv: list[str] | None = None) -> None:
         "极矿石": (a.item_pouch_offset, a.item_pouch_slots, config.dynite_ore_item),
         "究极球": (a.ball_pouch_offset, a.ball_pouch_slots, config.ball_items["究极球"]),
     }
-    settings = load_switch_settings(switch)
-    devices = create_devices(settings)
-    sw = Session(config, settings, devices)
+    devices = create_devices(switch, frozenset({"memory"}))
+    sw = Session(config, switch, devices)
     try:
         for name, (pouch_offset, slots, item) in items.items():
             old = _set_count(sw.memory, a.items + pouch_offset, slots, item, TARGET)

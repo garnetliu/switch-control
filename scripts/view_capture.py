@@ -10,7 +10,7 @@ import time
 
 import cv2
 
-from control_switch.settings import SettingsError, load_switch_settings
+from control_switch.device import SwitchesError, capture_device
 
 # 窗口里显示的大小
 WIDTH, HEIGHT = 1280, 720
@@ -24,8 +24,8 @@ def main() -> None:
             "用法：make view switch=机器，机器是 src/control_switch/switches.toml 里 [switch.名字] 的名字"
         )
     try:
-        index = load_switch_settings(sys.argv[1]).capture_device
-    except SettingsError as error:
+        index = capture_device(sys.argv[1])
+    except SwitchesError as error:
         sys.exit(str(error))
     while True:
         video = cv2.VideoCapture(index, cv2.CAP_AVFOUNDATION)

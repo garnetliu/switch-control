@@ -31,7 +31,7 @@ hooks:
 
 ## Switch 只有一台
 
-会连 Switch 的命令（`make start`、`make restart`、`make find`、`make check`、`uv run control-switch ...`、自己写的连 botbase、采集卡、串口的脚本）同一时间只能有一个 agent 在跑，由你分配：
+会连 Switch 的命令（`make start`、`make restart`、`scripts/find_switch.py`、`make check`、`uv run control-switch ...`、自己写的连 botbase、采集卡、串口的脚本）同一时间只能有一个 agent 在跑，由你分配：
 
 - 派活或转交时，要用真机的那一个，写明「这一轮 Switch 归你用」，以及跑到哪里停：`make start` 不会自己结束，要写清楚跑几局或者到哪一步，停止条件写成日志里能等到的文字，它们照自己定义里的办法用后台加 Monitor 跑、到了只停 python 进程。
 - 没分到的，写明「这一轮不要连 Switch」。它报告里写了要真机才能验的，排进下一个分到 Switch 的轮次。

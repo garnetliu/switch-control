@@ -12,10 +12,10 @@ from control_switch.actions import (
     press_until,
     wait_until,
 )
+from control_switch.clients.log import new_log
 from control_switch.games.swsh.lair import readers, run_plan
 from control_switch.games.swsh.lair.map import Maps
 from control_switch.games.swsh.lair.session import LairSession
-from control_switch.log import new_log
 from control_switch.verify import ImageChecker
 from control_switch.verify.text import levenshtein
 
@@ -41,7 +41,7 @@ def _prepare_run(sw: LairSession) -> None:
     再一直按 B，直到对话框消失。按键超时抛 TimeoutError。
     """
     # 每一局一个日志文件：新的一局从这里开始，换一个新文件
-    new_log(sw, "start")
+    new_log(sw.config.log_dir, sw.switch, "start")
     # 上一局没出错，截图丢掉
     sw.frames.clear()
     # 极矿石和球都是这一局读到的，先清掉上一局的

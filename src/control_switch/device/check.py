@@ -7,19 +7,18 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 
-from control_switch.settings import Settings
-
 if TYPE_CHECKING:
     from .factory import Devices
+    from .switches import Machine
 
 
 class DeviceCheckError(RuntimeError):
     """设备检查没通过，报错开头写明是哪一类：取图、按键、内存。"""
 
 
-def check_requires(settings: Settings, requires: Collection[str]) -> None:
+def check_requires(machine: "Machine", requires: Collection[str]) -> None:
     """只看配置：脚本要读内存而这台机器的 memory 是 none 时抛 DeviceCheckError。不碰设备。"""
-    _check_memory_required(requires, settings.memory != "none")
+    _check_memory_required(requires, machine.memory != "none")
 
 
 def check_devices(

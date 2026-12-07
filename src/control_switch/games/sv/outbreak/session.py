@@ -4,7 +4,6 @@ from control_switch.clients import Pkhex
 from control_switch.device import Devices
 from control_switch.games.sv.outbreak.blocks import SaveBlocks
 from control_switch.games.sv.session import SvSession
-from control_switch.settings import Settings
 
 from .config import OutbreakConfig
 from .types import Pokemon
@@ -15,9 +14,9 @@ class OutbreakSession(SvSession):
 
     config: OutbreakConfig
 
-    def __init__(self, settings: Settings, devices: Devices):
-        super().__init__(OutbreakConfig(), settings, devices)
-        self.pkhex = Pkhex(settings.pkhex_api_url)
+    def __init__(self, switch: str, devices: Devices):
+        super().__init__(OutbreakConfig(), switch, devices)
+        self.pkhex = Pkhex(self.config.pkhex_api_url)
         self.blocks = SaveBlocks(self.memory, self.pkhex, self.config.block_key_pointer)
         # 上一个三明治是什么时候吃的（time.monotonic()），还没吃过是 None
         self.sandwich_at: float | None = None

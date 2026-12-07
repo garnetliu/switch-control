@@ -1,10 +1,6 @@
-.PHONY: find start restart view inject format lint test test-integration typecheck coverage
+.PHONY: start restart view inject format lint test test-integration typecheck coverage
 
 # 机器的名字是 src/control_switch/switches.toml 里 [switch.名字] 的名字。
-
-# 按这台机器的 mac 找它的 ip，写回 src/control_switch/switches.toml，再 ping 一下检查延迟。例如 make find switch=living
-find:
-	uv run control-switch find $(switch)
 
 # 跑脚本，写成「游戏/脚本」：swsh/lair 是剑盾的极巨大冒险，sv/outbreak 是朱紫的大量出现，sv/egg 是朱紫孵蛋。
 # switch 是在哪台机器上跑，必须写。例如 make start script=sv/egg switch=lite

@@ -1,7 +1,7 @@
 """和 Switch 上的 botbase 通信：Wi-Fi 用 sys-botbase（TCP），USB 用 usb-botbase。
 
 用哪种由 src/control_switch/switches.toml 里这台机器的 connection 决定：usb，或者 wifi（默认，要写 ip、port）。
-两种连接对外的方法完全一样。connect_botbase(settings) 按配置建连接，返回 Botbase。
+两种连接对外的方法完全一样。connect_botbase(machine) 按配置建连接，返回 Botbase。
 """
 
 import atexit
@@ -15,9 +15,8 @@ from typing import Any, Protocol, cast
 import usb.core
 import usb.util
 
-from control_switch.settings import Settings
-
 from .base import Controller, Memory, Screen
+from .switches import Machine
 
 
 def _exit_on_signal(signum: int, _frame):
@@ -348,22 +347,22 @@ class Botbase(Screen, Controller, Memory):
         self._connection.close()
 
 
-def connect_botbase(settings: Settings) -> Botbase:
+def connect_botbase(machine: Machine) -> Botbase:
     """按配置连接：usb 走 USB，否则走 Wi-Fi（要 ip 和端口，缺了抛 ValueError）。退出时自动关闭。"""
     connection: Connection
-    if settings.switch_connection == "usb":
+    if machine.connection == "usb":
         connection = _UsbConnection()
     else:
-        if settings.switch_ip is None:
+        if machine.ip is None:
             raise ValueError(
-                f"src/control_switch/switches.toml 的 [switch.{settings.switch}] 用 WiFi 连接，要写 ip，"
-                f"可以用 make find switch={settings.switch} 自动写入"
+                f"src/control_switch/switches.toml 的 [switch.{machine.switch}] 用 WiFi 连接，要写 ip，"
+                f"可以用 /usr/bin/python3 scripts/find_switch.py <mac> 找"
             )
-        if settings.switch_port is None:
+        if machine.port is None:
             raise ValueError(
-                f"src/control_switch/switches.toml 的 [switch.{settings.switch}] 用 WiFi 连接，要写 port，一般是 6000"
+                f"src/control_switch/switches.toml 的 [switch.{machine.switch}] 用 WiFi 连接，要写 port，一般是 6000"
             )
-        connection = _WifiConnection(settings.switch_ip, settings.switch_port)
+        connection = _WifiConnection(machine.ip, machine.port)
     botbase = Botbase(connection)
     atexit.register(botbase.close)
     if threading.current_thread() is threading.main_thread():

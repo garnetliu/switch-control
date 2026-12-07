@@ -2,7 +2,6 @@
 
 from control_switch.device import Devices
 from control_switch.games.sv.session import SvSession
-from control_switch.settings import Settings
 
 from .config import IncubatorConfig
 from .types import Boxes, TeamType
@@ -13,8 +12,8 @@ class IncubatorSession(SvSession):
 
     config: IncubatorConfig
 
-    def __init__(self, settings: Settings, devices: Devices):
-        super().__init__(IncubatorConfig(), settings, devices)
+    def __init__(self, switch: str, devices: Devices):
+        super().__init__(IncubatorConfig(), switch, devices)
         # 当前队伍是孵蛋还是拿蛋、亲代和 iv_target 一样的项数（同 Mon.matched），initialize 读出来
         self.team_type = TeamType.FETCH
         self.parent_matched: tuple[int, int, int] = (0, 0, 0)

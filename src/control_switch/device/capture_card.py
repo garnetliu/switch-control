@@ -6,9 +6,8 @@ from typing import Protocol
 import cv2
 from cv2.typing import MatLike
 
-from control_switch.settings import Settings
-
 from .check import DeviceCheckError
+from .switches import Machine
 
 
 class VideoSource(Protocol):
@@ -46,9 +45,9 @@ class CaptureCard:
         self._video.release()
 
 
-def open_capture_card(settings: Settings) -> CaptureCard:
-    """打开 settings.capture_device 号采集卡，要求 1920×1080；打不开或读不到画面抛 DeviceCheckError。"""
-    index = settings.capture_device
+def open_capture_card(machine: Machine) -> CaptureCard:
+    """打开 machine.capture_device 号采集卡，要求 1920×1080；打不开或读不到画面抛 DeviceCheckError。"""
+    index = machine.capture_device
     # 要的画面大小
     width, height = 1920, 1080
     video = cv2.VideoCapture(index, cv2.CAP_AVFOUNDATION)

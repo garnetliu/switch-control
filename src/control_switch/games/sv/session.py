@@ -3,12 +3,11 @@
 from control_switch.device import Devices
 from control_switch.games.sv.config import SvConfig
 from control_switch.session import Session
-from control_switch.settings import Settings
 
 
 class SvSession(Session):
     """朱紫的 Session，sw.config 是 SvConfig。"""
 
-    def __init__(self, config: SvConfig, settings: Settings, devices: Devices):
-        super().__init__(config, settings, devices)
+    def __init__(self, config: SvConfig, switch: str, devices: Devices):
+        super().__init__(config, switch, devices)
         self.config = config

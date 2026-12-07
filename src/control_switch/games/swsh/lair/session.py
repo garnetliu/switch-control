@@ -6,7 +6,6 @@ from control_switch.clients import Pkhex
 from control_switch.device import Devices
 from control_switch.games.swsh.pk8 import Pk8Reader
 from control_switch.session import Session
-from control_switch.settings import Settings
 
 from .game_config import GameConfig
 from .game_data import GameData
@@ -20,17 +19,17 @@ class LairSession(Session):
 
     config: GameConfig
 
-    def __init__(self, settings: Settings, devices: Devices):
-        super().__init__(GameConfig(), settings, devices)
+    def __init__(self, switch: str, devices: Devices):
+        super().__init__(GameConfig(), switch, devices)
         self.game = GameState(
             self.config,
-            self.config.game_state_dir / f"game.{settings.switch}.yaml",
+            self.config.game_state_dir / f"game.{switch}.yaml",
             keep_path=self.config.keep_path,
         )
         self.data = GameData(self.config)
         self.samples: Samples = NoSamples()
         self.pk8 = Pk8Reader(
-            Pkhex(settings.pkhex_api_url), lambda address, size: self.memory.peek(address, size)
+            Pkhex(self.config.pkhex_api_url), lambda address, size: self.memory.peek(address, size)
         )
 
     def log_folder(self, name: str) -> Path:

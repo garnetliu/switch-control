@@ -7,7 +7,7 @@
 # controller = "botbase"
 # memory = "botbase"
 
-# 破解机，WiFi 连 botbase，ip 用 make find switch=living 写入
+# 破解机，WiFi 连 botbase，ip 用 /usr/bin/python3 scripts/find_switch.py <mac> 找
 # [switch.living]
 # connection = "wifi"
 # mac = "aa:bb:cc:dd:ee:ff"

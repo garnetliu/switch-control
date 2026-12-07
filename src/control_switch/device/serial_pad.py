@@ -6,10 +6,9 @@ from typing import ClassVar, Protocol
 
 import serial
 
-from control_switch.settings import Settings
-
 from .base import Controller
 from .check import DeviceCheckError
+from .switches import Machine
 
 
 class SerialPort(Protocol):
@@ -206,16 +205,16 @@ def _command(port: SerialPort, data: bytes, expected: int, step: str) -> None:
         raise DeviceCheckError(f"按键：单片机没有回应（{step}，收到 {_describe(reply)}），{hint}")
 
 
-def open_serial_pad(settings: Settings) -> SerialPad:
+def open_serial_pad(machine: Machine) -> SerialPad:
     """打开串口，握手，停掉单片机里存的脚本。"""
-    if settings.serial_port is None:
+    if machine.serial_port is None:
         raise ValueError(
-            f"src/control_switch/switches.toml 的 [switch.{settings.switch}] 的 controller 是 serial，要写 serial_port"
+            f"src/control_switch/switches.toml 的 [switch.{machine.switch}] 的 controller 是 serial，要写 serial_port"
         )
     try:
-        port = serial.Serial(settings.serial_port, settings.serial_baud, timeout=0.5)
+        port = serial.Serial(machine.serial_port, machine.serial_baud, timeout=0.5)
     except (serial.SerialException, OSError) as error:
-        raise DeviceCheckError(f"按键：串口 {settings.serial_port} 打不开：{error}") from error
+        raise DeviceCheckError(f"按键：串口 {machine.serial_port} 打不开：{error}") from error
     port.reset_input_buffer()
     _command(port, b"\xa5\xa5\x81", 0x80, "握手")
     _command(port, b"\xa5\x84", 0x83, "停脚本")
