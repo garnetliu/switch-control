@@ -1,17 +1,16 @@
-"""核对 PKHeX 服务（docker/pkhex-reader）的固定接口。
+"""生成 PKHeX 服务（docker/pkhex-reader）固定接口的样本：tests/integration/pkhex_reader/samples.json。
 
-    uv run python scripts/check_pkhex_api.py [服务地址]            读 samples.json，逐条请求、和标准答案比
-    uv run python scripts/check_pkhex_api.py [服务地址] --record   用 execute 跑旧脚本，重新生成 samples.json
+    uv run python scripts/record_pkhex_samples.py [服务地址]
 
-服务地址默认 http://127.0.0.1:8787。只用标准库。
+服务地址默认 http://127.0.0.1:8787，要服务在运行。只用标准库。
 标准答案不用固定接口自己的输出：pokemon/parse 的是从真机读的宝可梦，画面上看得到的字段按截图填
-（samples/pk8-captures.json、samples/pk9-captures.json），画面上看不到的用 execute 跑旧脚本原文；
+（captures/pk8-captures.json、captures/pk9-captures.json），画面上看不到的用 execute 跑旧脚本原文；
 其余接口用 execute 跑旧脚本原文。
 没有独立标准答案的字段，样本里的 unchecked 写明不比。以后加了新接口，在 SAMPLE_BUILDERS 里加一个函数就行。
+拿样本去核对服务的是接口测试 tests/integration/pkhex_reader/test_api.py。
 """
 
 import json
-import re
 import sys
 import urllib.error
 import urllib.request
@@ -20,7 +19,8 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_URL = "http://127.0.0.1:8787"
-SAMPLES_PATH = Path(__file__).resolve().parent.parent / "docker" / "pkhex-reader" / "samples.json"
+SAMPLES_DIR = Path(__file__).resolve().parent.parent / "tests" / "integration" / "pkhex_reader"
+SAMPLES_PATH = SAMPLES_DIR / "samples.json"
 PARTY_SIZE = 0x158
 
 Json = Any
@@ -65,71 +65,6 @@ def execute(url: str, code: str, data: Json) -> Json:
     if "result" not in response:
         raise RuntimeError(f"execute 失败：{response}")
     return response["result"]
-
-
-# ---------------------------------------------------------------- 核对
-
-
-def diff(
-    expected: Json, actual: Json, unchecked: frozenset[str] = frozenset(), path: str = ""
-) -> list[str]:
-    """两个 JSON 的差别，每条写明是哪个字段。
-
-    unchecked 里的字段不比，因为这个字段没有独立的标准答案；列表的下标写成 []，例如 pokemon[].ball。
-    """
-    if re.sub(r"\[\d+\]", "[]", path) in unchecked:
-        return []
-    if isinstance(expected, dict) and isinstance(actual, dict):
-        lines = []
-        for key in sorted(expected.keys() | actual.keys()):
-            where = f"{path}.{key}" if path else key
-            if re.sub(r"\[\d+\]", "[]", where) in unchecked:
-                continue
-            if key not in actual:
-                lines.append(f"{where}：缺少，期望 {expected[key]!r}")
-            elif key not in expected:
-                lines.append(f"{where}：多出来了，值是 {actual[key]!r}")
-            else:
-                lines.extend(diff(expected[key], actual[key], unchecked, where))
-        return lines
-    if isinstance(expected, list) and isinstance(actual, list):
-        if len(expected) != len(actual):
-            return [f"{path}：长度期望 {len(expected)}，实际 {len(actual)}"]
-        return [
-            line
-            for i, (e, a) in enumerate(zip(expected, actual))
-            for line in diff(e, a, unchecked, f"{path}[{i}]")
-        ]
-    if expected != actual or type(expected) is not type(actual):
-        return [f"{path}：期望 {expected!r}，实际 {actual!r}"]
-    return []
-
-
-def check(url: str) -> int:
-    samples = json.loads(SAMPLES_PATH.read_text(encoding="utf-8"))
-    failed = 0
-    for sample in samples:
-        try:
-            actual = post(url, sample["path"], sample["request"])
-        except NotJsonError as error:
-            failed += 1
-            print(f"不一样：{sample['name']}（{sample['path']}）")
-            print(f"  {error}")
-            continue
-        except OSError as error:
-            print(f"连不上 {url}：{error}")
-            return 2
-        lines = diff(sample["expected"], actual, frozenset(sample.get("unchecked", [])))
-        if lines:
-            failed += 1
-            print(f"不一样：{sample['name']}（{sample['path']}）")
-            for line in lines:
-                print(f"  {line}")
-    if failed:
-        print(f"{len(samples)} 条里有 {failed} 条不一样")
-        return 1
-    print(f"{len(samples)} 条全部一样")
-    return 0
 
 
 # ---------------------------------------------------------------- 生成样本：旧脚本
@@ -319,11 +254,11 @@ def flip_checksum(record_hex: str) -> str:
 BEST_IV = "最棒"
 NO_ITEM_ON_SCREEN = "-"
 GENDERS = {"♂": 0, "♀": 1, "无": 2}
-CAPTURES_DIR = SAMPLES_PATH.parent / "samples"
+CAPTURES_DIR = SAMPLES_DIR / "captures"
 
 
 def load_captures(format: str) -> dict[str, dict[str, Json]]:
-    """从真机读的宝可梦：samples/<format>-captures.json，按 id 取。"""
+    """从真机读的宝可梦：captures/<format>-captures.json，按 id 取。"""
     path = CAPTURES_DIR / f"{format}-captures.json"
     return {item["id"]: item for item in json.loads(path.read_text(encoding="utf-8"))["captures"]}
 
@@ -640,10 +575,8 @@ def record(url: str) -> int:
 
 def main() -> int:
     args = sys.argv[1:]
-    recording = "--record" in args
-    urls = [arg for arg in args if arg != "--record"]
-    url = (urls[0] if urls else DEFAULT_URL).rstrip("/")
-    return record(url) if recording else check(url)
+    url = (args[0] if args else DEFAULT_URL).rstrip("/")
+    return record(url)
 
 
 if __name__ == "__main__":

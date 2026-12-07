@@ -1,11 +1,9 @@
-"""scripts/check_pkhex_api.py：逐条请求 PKHeX 服务的固定接口，和 samples.json 里的标准答案比。
+"""scripts/record_pkhex_samples.py：请求 PKHeX 服务生成样本。
 
-脚本不在包里，用文件路径加载。不连真的 PKHeX 服务：本机起一个标准库的假 HTTP 服务；
-SAMPLES_PATH 指到临时目录里的样本文件，不读仓库里的 samples.json。
+脚本不在包里，用文件路径加载。不连真的 PKHeX 服务：本机起一个标准库的假 HTTP 服务。
 """
 
 import importlib.util
-import json
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -14,13 +12,11 @@ from types import ModuleType
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "check_pkhex_api.py"
-
-MISSING_SAMPLE_NAME = "pokemon/parse 指向不存在的接口"
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "record_pkhex_samples.py"
 
 
 def load_script() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("check_pkhex_api_under_test", SCRIPT)
+    spec = importlib.util.spec_from_file_location("record_pkhex_samples_under_test", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -69,34 +65,9 @@ def not_found_url(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
         thread.join()
 
 
-def write_samples(path: Path) -> None:
-    samples = [
-        {
-            "name": MISSING_SAMPLE_NAME,
-            "path": "/api/v1/pokemon/parse_old",
-            "request": {"format": "pk9", "records": []},
-            "expected": {"pokemon": []},
-        }
-    ]
-    path.write_text(json.dumps(samples, ensure_ascii=False), encoding="utf-8")
-
-
-def test_check_reports_sample_name_and_status_when_error_body_is_not_json(
-    script: ModuleType,
-    not_found_url: str,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+def test_post_raises_not_json_error_with_status_when_error_body_is_not_json(
+    script: ModuleType, not_found_url: str
 ) -> None:
-    """接口回 404、响应体是空的（比如对着还没重建的旧镜像跑）：
-    check 不抛异常，打印这条样本的名字和状态码，以非 0 退出。"""
-    samples_path = tmp_path / "samples.json"
-    write_samples(samples_path)
-    monkeypatch.setattr(script, "SAMPLES_PATH", samples_path)
-
-    code = script.check(not_found_url)
-
-    out = capsys.readouterr().out
-    assert code != 0
-    assert MISSING_SAMPLE_NAME in out
-    assert "404" in out
+    """接口回 404、响应体是空的（比如对着还没重建的旧镜像跑）：post 抛 NotJsonError，报错里有状态码。"""
+    with pytest.raises(script.NotJsonError, match="404"):
+        script.post(not_found_url, "/api/v1/pokemon/parse_old", {"format": "pk9", "records": []})

@@ -1,4 +1,4 @@
-.PHONY: find start restart view inject format lint test typecheck coverage
+.PHONY: find start restart view inject format lint test test-integration typecheck coverage
 
 # 机器的名字是 src/control_switch/switches.toml 里 [switch.名字] 的名字。
 
@@ -31,6 +31,11 @@ lint:
 
 test:
 	uv run pytest
+
+# 接口测试：起 docker/pkhex-reader 的服务（代码改了会重建），再拿 tests/integration 里的样本逐条请求
+test-integration:
+	docker compose -f docker/pkhex-reader/compose.yaml up -d --build
+	uv run pytest -m integration tests/integration
 
 typecheck:
 	uv run pyright

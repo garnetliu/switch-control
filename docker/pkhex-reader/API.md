@@ -81,25 +81,27 @@ docker compose -f docker/pkhex-reader/compose.yaml down
 
 ## 核对
 
-`scripts/check_pkhex_api.py` 读 `samples.json`，逐条请求正在运行的服务，和标准答案比：
+接口测试在 `tests/integration/pkhex_reader/`：`test_api.py` 读同目录的 `samples.json`，逐条请求正在运行的服务，和标准答案比。平时的 `make test` 不跑它，要单独跑（会先起容器，代码改了会重建）：
 
 ```sh
-uv run python scripts/check_pkhex_api.py [服务地址]
+make test-integration
 ```
+
+服务不在默认的 `http://127.0.0.1:8787` 时，用环境变量 `PKHEX_API_URL` 换地址；连不上服务时这些测试全部跳过。
 
 标准答案：
 
-- `pokemon/parse` 用游戏里真的宝可梦：`samples/pk8-captures.json`、`samples/pk9-captures.json` 里是从 living 的盾、朱紫盒子里读出的加密数据，`samples/` 里是对应的概要页、评判页、奖章列表等截图。画面上看得到的字段按画面填，其余的用 `execute` 跑旧脚本原文得到（PK9 的体型用 `OVERWORLD_SCRIPT`）。空格子画面上什么都没有，名字、闪光、性格名、球不比，PK9 的体型也不比；这类没有独立标准答案的字段在样本里的 `unchecked` 写明。
+- `pokemon/parse` 用游戏里真的宝可梦：`tests/integration/pkhex_reader/captures/` 里的 `pk8-captures.json`、`pk9-captures.json` 是从 living 的盾、朱紫盒子里读出的加密数据，同目录的截图是对应的概要页、评判页、奖章列表等截图。画面上看得到的字段按画面填，其余的用 `execute` 跑旧脚本原文得到（PK9 的体型用 `OVERWORLD_SCRIPT`）。空格子画面上什么都没有，名字、闪光、性格名、球不比，PK9 的体型也不比；这类没有独立标准答案的字段在样本里的 `unchecked` 写明。
 - `set_ball`、`block/crypt`、`sv/species` 用 `execute` 跑旧脚本原文得到。`sv/species` 的 `national` 没有独立来源，不比。
 
-改了接口或加了新接口，用 `--record` 重新生成 `samples.json`（要服务在运行）。
+改了接口或加了新接口，用 `scripts/record_pkhex_samples.py` 重新生成 `samples.json`（要服务在运行）。
 
 ## 加新接口怎么做
 
 项目要用 PKHeX 的新功能时，在这个目录里加固定接口，不要在 `src/` 里用 `execute` 传 C# 脚本。
 
 1. 写 C#：在 `*Endpoints.cs` 里加接口。按功能放：宝可梦相关放 `PokemonEndpoints.cs`，字节块放 `BlockEndpoints.cs`，朱紫的数据放 `SvEndpoints.cs`；都不合适就新建一个 `XxxEndpoints.cs`，写一个 `MapXxxEndpoints` 方法，在 `ApiProgram.cs` 末尾和其他 `Map...Endpoints()` 一起调用。请求、响应的类型加在 `Models.cs`，接口用 `ApiEndpoint.HandleAsync<请求类型>` 包起来（参照 `SvEndpoints.cs`）。
-2. 加样本：在 `scripts/check_pkhex_api.py` 里写一个 `xxx_samples(url)` 函数，用 `execute` 跑一段独立写的脚本得到标准答案，返回样本列表，加进 `SAMPLE_BUILDERS`。
+2. 加样本：在 `scripts/record_pkhex_samples.py` 里写一个 `xxx_samples(url)` 函数，用 `execute` 跑一段独立写的脚本得到标准答案，返回样本列表，加进 `SAMPLE_BUILDERS`。
 3. 重建容器：
 
    ```sh
@@ -109,11 +111,11 @@ uv run python scripts/check_pkhex_api.py [服务地址]
 4. 往 `samples.json` 里加样本（要服务在运行）：
 
    ```sh
-   uv run python scripts/check_pkhex_api.py --record
+   uv run python scripts/record_pkhex_samples.py
    ```
 
    它会重新生成整个 `samples.json`。
-5. 核对：`uv run python scripts/check_pkhex_api.py` 以 0 退出。
+5. 核对：`make test-integration` 全部通过。
 6. 在上面的接口列表里补这个接口的说明，再在 `src/control_switch/clients/pkhex.py` 里加对应的方法。
 
 ## `POST /api/v1/execute`

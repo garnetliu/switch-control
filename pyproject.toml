@@ -40,7 +40,9 @@ packages = ["src/control_switch"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--import-mode=importlib -n auto"
+# 接口测试要起服务，平时不跑；命令行再写 -m integration 会覆盖这里的 -m
+addopts = "--import-mode=importlib -n auto -m 'not integration'"
+markers = ["integration: 接口测试，要先起 docker/pkhex-reader 的服务，用 make test-integration 跑"]
 
 [tool.pyright]
 include = ["src/control_switch", "tests"]
