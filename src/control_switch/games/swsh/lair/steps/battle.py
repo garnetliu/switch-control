@@ -33,6 +33,8 @@ def battle(sw: LairSession) -> str:
             _cheer(sw)
         elif state == "field":
             war.update(image.read_text(sw.config.rects.black_full_line1, label="天气、场地变化"))
+        elif state == "gas":
+            war.neutralize()
         elif state == "storm":
             if _storm(sw, war):
                 _record_faints(sw, war)
@@ -166,7 +168,18 @@ def _choose_move(sw: LairSession, war: War) -> None:
         move = own.max_moves[best] if own.dynamax else own.moves[best]
         logging.info(f"用第 {best + 1} 个招式 {move.name()}，得分 {score:.2f}")
 
-        _move_cursor_to(sw, image, best)
+        # 招式不满 4 个时列表靠下排：只有 1 个招式的百变怪，那一行在第 4 行的位置（真机 2026-12-08）
+        row = best + len(sw.config.rects.move_cursor_rects) - len(own.moves)
+        try:
+            _move_cursor_to(sw, image, row)
+        except TimeoutError:
+            # 化学变化气体那句话一闪就过，没截到时百变怪还当成变了身的，光标移不到只有一行的列表里没有的招式上
+            if not war.neutralize():
+                raise
+            logging.warning(
+                "招式光标移不动，百变怪没变身（场上有化学变化气体），按只有「变身」重选"
+            )
+            continue
         if _use_move(sw):
             break
         blocked.add(best)
@@ -344,7 +357,7 @@ def _dynamax_available(sw: LairSession, image: ImageChecker) -> bool:
 
 
 def _move_cursor_to(sw: LairSession, image: ImageChecker, target: int) -> None:
-    """把招式列表光标移到第 target 行。光标会记住上回合的位置，按到目标为止。"""
+    """把招式列表光标移到画面上第 target 行（从 0 数）。光标会记住上回合的位置，按到目标为止。"""
     for _ in range(len(sw.config.rects.move_cursor_rects)):
         current = _move_cursor(sw, image)
         if current == target:
@@ -416,7 +429,7 @@ def _marker_shown(sw: LairSession, image: ImageChecker, rect: Rect, label: str) 
 
 def _battle_state(sw: LairSession, image: ImageChecker) -> str:
     """当前战斗界面是哪个状态：fight、cheer、catch、loss（战败，被风刮到巢穴外）、
-    storm（有宝可梦倒下）、field（天气、场地变化的提示）；都不是返回 none。"""
+    storm（有宝可梦倒下）、field（天气、场地变化的提示）、gas（场上有化学变化气体的提示）；都不是返回 none。"""
     if battle_menus.fight_menu_shown(sw, image):
         return "fight"
     if battle_menus.cheer_menu_shown(sw, image):
@@ -433,6 +446,9 @@ def _battle_state(sw: LairSession, image: ImageChecker) -> str:
         is not None
     ):
         return "field"
+    # 「周围充满了化学变化气体！」：有化学变化气体特性的宝可梦在场上，百变怪不会变身
+    if image.has_text(sw.config.rects.black_full_line1, "化学变化气体", label="化学变化气体"):
+        return "gas"
     return "none"
 
 

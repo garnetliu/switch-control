@@ -24,13 +24,31 @@ class War(Field):
     faints: int = 0
     # 对手用极巨招式的比例（GameData.max_move_rate），选招式时估挨打用
     max_move_rate: float = MAX_MOVE_PROBABILITY
+    # 场上的百变怪变身之前的样子，没有百变怪是 None
+    _ditto: Pokemon | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         # 极巨大冒险里的百变怪有变身者特性，一上场就变成对方
         if self.own.name_id == "ditto":
+            self._ditto = self.own
             self.own = transform_ditto(self.own, self.opponent)
         elif self.opponent.name_id == "ditto":
+            self._ditto = self.opponent
             self.opponent = transform_ditto(self.opponent, self.own)
+
+    def neutralize(self) -> bool:
+        """场上有化学变化气体：特性都不发动，百变怪没变身，还是只有「变身」一个招式的原样。
+
+        返回有没有把变了身的百变怪改回原样；场上没有百变怪、已经改回去了返回 False。
+        """
+        if self._ditto is None:
+            return False
+        if self.own.name_id == "ditto":
+            self.own = replace(self._ditto, dynamax=self.own.dynamax)
+        else:
+            self.opponent = self._ditto
+        self._ditto = None
+        return True
 
     def start_turn(self) -> None:
         """新的一回合：极巨化持续 3 回合，最后一回合用完就结束。"""
