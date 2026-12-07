@@ -376,7 +376,7 @@ class GameConfig(BaseConfig):
     """极巨大冒险的配置。"""
 
     # 要找的传说宝可梦，数据文件里的 name_id；None 是在研究员那里选「不指定」，首领从 seed 算（Lair.boss）
-    boss: str | None = "yveltal"
+    boss: str | None = "zekrom"
     # 数据文件和图片资源
     data_dir = Path(str(files("control_switch.games.swsh") / "data"))
     # 运行状态快照放的目录，每台机器一个 YAML 文件：runs/state/game.机器名.yaml
