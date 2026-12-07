@@ -34,8 +34,8 @@ def release(sw: IncubatorSession) -> str:
 
     1. 队伍里除了带队的还有宝可梦，先放进放蛋的盒子。
     2. 放蛋的盒子里一只都没有：换回野餐队伍，存档，去拿蛋。
-    3. 有：亲代六项没有全和 iv_target 一样，就找比亲代好的：先比目标不是「最棒」的几项对上的数，
-       一样再比「最棒」的几项；
+    3. 有：亲代的特性、六项、性格没有全和目标一样，就找比亲代好的：设置了 ability_target 先比特性，
+       再比目标不是「最棒」的几项对上的数，再比性格，最后比「最棒」的几项；
        再看有没有要留的：闪光，或者六项全和 iv_target 一样的。
        - 没有要留的，也不用换亲代：重启游戏回档，回到 initialize 重新判断。
        - 否则：要换亲代就换，要留的放到留东西的盒子，其余的都放生，换回野餐队伍，存档，去拿蛋。
@@ -50,8 +50,8 @@ def release(sw: IncubatorSession) -> str:
     mons = _read_box(sw, slots)
 
     better = None
-    # 个体六项和性格全对上了就不再换亲代
-    if sum(sw.parent_matched) < len(config.iv_target) + 1:
+    # 特性（设置了才算）、个体六项和性格全对上了就不再换亲代
+    if sum(sw.parent_matched) < bool(config.ability_target) + len(config.iv_target) + 1:
         candidates = [
             (slot, mon) for slot, mon in mons if mon.matched > sw.parent_matched and not mon.shiny
         ]
@@ -76,7 +76,8 @@ def release(sw: IncubatorSession) -> str:
 
     if better is not None:
         logging.info(
-            f"换亲代：{better[1].name}，和目标一样的（不是最棒的，性格，最棒的）{better[1].matched}"
+            f"换亲代：{better[1].name}，特性{better[1].ability}，"
+            f"和目标一样的（特性，不是最棒的，性格，最棒的）{better[1].matched}"
         )
         _swap_parent(sw, better[0], better[1])
         sw.parent_matched = better[1].matched
@@ -85,7 +86,8 @@ def release(sw: IncubatorSession) -> str:
         keep_slots = _empty_slots(sw, sw.boxes.keep)
         for slot, mon in keeps:
             logging.info(
-                f"{mon.name}（闪光 {mon.shiny}，和目标一样的 {mon.matched}）放到盒子 {sw.boxes.keep}"
+                f"{mon.name}（闪光 {mon.shiny}，特性{mon.ability}，和目标一样的 {mon.matched}）"
+                f"放到盒子 {sw.boxes.keep}"
             )
             _move_between_boxes(sw, sw.boxes.egg, slot, sw.boxes.keep, keep_slots.pop(0))
     # 剩下的都放生：换亲代时换下来的旧亲代就在原来那一格
@@ -137,7 +139,7 @@ def _notify_shiny(sw: IncubatorSession, mon: Mon) -> None:
     path = sw.config.shiny_dir / f"shiny-{time.strftime('%Y%m%d-%H%M%S')}-sv-incubator.jpg"
     capture(sw, "闪光").save(str(path))
     sw.notifier.send_everyone(
-        f"孵蛋孵出闪光{mon.name}（{mon.nature}，和目标一样的 {mon.matched}），"
+        f"孵蛋孵出闪光{mon.name}（{mon.nature}，{mon.ability}，和目标一样的 {mon.matched}），"
         f"会放到盒子 {sw.boxes.keep}",
         [path],
     )
@@ -195,7 +197,7 @@ def _swap_parent(sw: IncubatorSession, slot: Cursor, new: Mon) -> None:
     box_move_cursor(sw, *slot)
     box_drop(sw)
     # 交换完光标还在这一格，上面是旧亲代
-    if new.matched[1] and not sw.parent_matched[1]:
+    if new.matched[2] and not sw.parent_matched[2]:
         if has_item:
             logging.info("旧亲代的持有物收回包包")
             _take_item(sw)

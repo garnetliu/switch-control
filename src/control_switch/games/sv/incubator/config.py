@@ -35,3 +35,5 @@ class IncubatorConfig(SvConfig):
     iv_target = ("最棒", "最棒", "最棒", "最棒", "最棒", "最棒")
     # 要孵的性格，评定页「性格」那一格的字
     nature_target = "固执"
+    # 要孵的特性，能力页「特性」那一格的字；空的是不管特性。设置了的话换亲代时特性最优先
+    ability_target = "顺手牵羊"

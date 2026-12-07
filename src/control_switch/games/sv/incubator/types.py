@@ -16,12 +16,16 @@ class Mon(NamedTuple):
 
     # 种类名，蛋是「蛋」
     name: str
-    # 和目标一样的：（iv_target 里不是「最棒」的对上几项，性格和 nature_target 一样是 1 不一样是 0，
-    # iv_target 里是「最棒」的对上几项）。比较时从前往后比；蛋、游戏里评定功能没解锁读不到是 (-1, -1, -1)
-    matched: tuple[int, int, int]
+    # 和目标一样的：（特性和 ability_target 一样是 1 不一样是 0，没设置 ability_target 都是 0，
+    # iv_target 里不是「最棒」的对上几项，性格和 nature_target 一样是 1 不一样是 0，
+    # iv_target 里是「最棒」的对上几项）。比较时从前往后比；
+    # 蛋、游戏里评定功能没解锁读不到是 (-1, -1, -1, -1)
+    matched: tuple[int, int, int, int]
     shiny: bool
     # 性格，蛋是空的
     nature: str
+    # 特性，蛋是空的
+    ability: str
 
 
 class Boxes(NamedTuple):

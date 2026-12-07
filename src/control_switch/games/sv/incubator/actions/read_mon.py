@@ -4,21 +4,30 @@ from control_switch.verify import ImageChecker
 from .. import verify
 from ..session import IncubatorSession
 from ..types import Mon
+from .read_ability import read_ability
 from .read_species import read_species
 
 
 def read_mon(sw: IncubatorSession) -> Mon:
-    """读光标所在格子里的宝可梦：种类、和目标一样的项数、是不是闪光、性格。蛋的项数是 (-1, -1, -1)，性格是空的。"""
+    """读光标所在格子里的宝可梦：种类、和目标一样的项数、是不是闪光、性格、特性。
+
+    蛋的项数是 (-1, -1, -1, -1)，性格和特性是空的。
+    """
+    config = sw.config
     name = read_species(sw)
     if name == "蛋":
-        return Mon(name, (-1, -1, -1), False, "")
+        return Mon(name, (-1, -1, -1, -1), False, "", "")
     shiny = _read_shiny(sw)
+    ability = read_ability(sw)
     ivs = _read_ivs(sw)
     if ivs is None:
-        return Mon(name, (-1, -1, -1), shiny, "")
+        return Mon(name, (-1, -1, -1, -1), shiny, "", ability)
     nature = read_stable(sw, _nature, "面板的性格")
     other, best = ivs
-    return Mon(name, (other, int(nature == sw.config.nature_target), best), shiny, nature)
+    # 没设置 ability_target 时这一项都是 0，不影响比较
+    ability_matched = int(bool(config.ability_target) and config.ability_target in ability)
+    matched = (ability_matched, other, int(nature == config.nature_target), best)
+    return Mon(name, matched, shiny, nature, ability)
 
 
 def _nature(image: ImageChecker) -> str | None:

@@ -1,12 +1,12 @@
 import logging
 
-from control_switch.actions import capture, press_until
+from control_switch.actions import capture
 from control_switch.games.sv import actions
 from control_switch.games.sv import verify as sv_verify
 from control_switch.verify import ImageChecker
 
 from .. import verify
-from ..actions import box_goto, box_move_cursor, read_mon, read_species
+from ..actions import box_goto, box_move_cursor, read_ability, read_mon, read_species
 from ..config import IncubatorConfig
 from ..session import IncubatorSession
 from ..types import Boxes, Mon, TeamType
@@ -30,8 +30,8 @@ def initialize(sw: IncubatorSession) -> str:
     return sw.team_type
 
 
-def _box_read_team(sw: IncubatorSession) -> tuple[TeamType, Boxes, tuple[int, int, int]]:
-    """看队伍是什么队伍，找到锚点盒子（放亲代和带队宝可梦的盒子），返回（队伍，三个盒子的编号，亲代和 iv_target 一样的项数）。
+def _box_read_team(sw: IncubatorSession) -> tuple[TeamType, Boxes, tuple[int, int, int, int]]:
+    """看队伍是什么队伍，找到锚点盒子（放亲代和带队宝可梦的盒子），返回（队伍，三个盒子的编号，亲代和目标一样的项数）。
 
     三个盒子是锚点、后面一个放蛋、再后面一个放留下来的。
 
@@ -84,18 +84,8 @@ def _is_anchor(sw: IncubatorSession, team: TeamType) -> bool:
     if species == "蛋":
         return False
     if team == TeamType.FETCH:
-        return "火焰之躯" in _read_ability(sw)
+        return "火焰之躯" in read_ability(sw)
     return species == sw.config.ditto_name
-
-
-def _read_ability(sw: IncubatorSession) -> str:
-    """读光标所在格子里宝可梦的特性：面板不在能力页就按 PLUS 切过去。"""
-    image = capture(sw, "面板的特性")
-    if not verify.is_stats_page(image):
-        image = press_until(
-            sw, lambda: sw.controller.click("PLUS", 0), verify.is_stats_page, "面板的能力页"
-        )
-    return verify.panel_ability(image)
 
 
 def _box_count_eggs(sw: IncubatorSession) -> tuple[int, int]:

@@ -5,6 +5,7 @@ from .box_move_column import box_move_column
 from .box_move_cursor import box_move_cursor
 from .fly_to_gate import fly_to_gate
 from .option_move import option_move
+from .read_ability import read_ability
 from .read_mon import read_mon
 from .read_species import read_species
 from .swap_team import swap_team
@@ -17,6 +18,7 @@ __all__ = [
     "box_move_cursor",
     "fly_to_gate",
     "option_move",
+    "read_ability",
     "read_mon",
     "read_species",
     "swap_team",
