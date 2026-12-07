@@ -39,7 +39,8 @@
 
 **大冒险这一层（`games/swsh/max_lair/`）**：
 
-- `config.MaxLairConfig`：`result_dir`（`log_dir / "results"`）、`language`。
+- `config.MaxLairConfig`：`shiny_dir`、`language`。
+- `session.MaxLairSession.log_folder(name: str) -> Path`：日志目录下这台机器自己的文件夹（`log_dir / name / 机器名`）。不是闪光的战果截图存 `sw.log_folder("results")`，几台机器同时跑不混在一起。
 - `types`：`UNKNOWN_POKEMON = "不知道"`、`Maps`（`rows`：`{"层": [节点, ...]}`，节点有 `encounter`；`route`：`[(层, 列), ...]`，第一个是起点、最后一个是首领）、`LockDecision`（`lock: bool`、`text: str`、`path_results: list[bool]`）。
 - `session.MaxLairSession`，步骤里叫 `sw`：
   - 状态 `boss`、`maps`、`candidates`、`lock_pokemon_index`、`lock_results`、`lock_path`、`path_results`、`route_score`、`num_caught`、`caught`、`faints`、`started`（这一局开始的时间戳）、`unspecified`；属性 `lives`；
@@ -56,7 +57,7 @@
   - `view_ability_shown(image) -> bool`：弹出的菜单里「查看能力」那一项在。
 - `steps/catch.py`、`steps/battle.py` 会返回 `"select_pokemon"`；`STEPS` 现在有 `initialize`、`join`、`path`、`battle`、`catch`。
 
-**旧代码**：`games/swsh/lair/steps/select_pokemon.py`；`games/swsh/lair/game_state.py` 193–243 行 `finish_run`（前一半已经是 `record_result`，后一半是 `Planner.decide_lock`）。
+**旧代码**：`games/swsh/lair/steps/select_pokemon.py`；`games/swsh/lair/game_state.py` 196–246 行 `finish_run`（前一半已经是 `record_result`，后一半是 `Planner.decide_lock`）。
 
 **旧测试**：`tests/games/swsh/lair/steps/test_select_pokemon.py`。
 
@@ -110,7 +111,7 @@
 | `_save_list_screenshots` 73–99 | `actions.save_list_pictures`；84–96 行的条件是 `verify.result_preview_drawn` |
 | `_save_screenshot` 102–114 | `actions.save_result_picture` |
 | `_decide_next_run` 117–135 | 步骤的私有函数 `_finish_run`（记账、锁不锁、战报）和 `_leave`（按键收尾） |
-| `finish_run`（`game_state.py` 193–243） | 步骤：`sw.record_result(...)`、`sw.planner.decide_lock(...)`，结果写进 session |
+| `finish_run`（`game_state.py` 196–246） | 步骤：`sw.record_result(...)`、`sw.planner.decide_lock(...)`，结果写进 session |
 | `_report` 158–240（拼文字） | `RunTexts.report`；要的数据由步骤的私有函数 `_run_report` 装进 `RunReport` |
 | `_report` 236、238（读极矿石和球） | 步骤：`actions.read_supplies(sw)`（任务 16） |
 | `_report` 242–252（写日志、找截图、发通知） | `actions.send_report` |
@@ -146,7 +147,7 @@
 
 **`back_to_result_list(sw)`**：照旧 63–68 行。`press_until` 按 `B` 到 `verify.result_title_shown`，`what` 是 `回到带走宝可梦的界面`。
 
-**`save_result_picture(sw, image, kind, shiny)`**：照旧 102–114 行。`kind` 是 `"summary"`（资料页）或 `"list"`（带走列表）。闪光的存进 `sw.config.shiny_dir`、文件名是 `{时间}-shiny-{kind}.jpg`；不是的存进 `sw.config.result_dir`、文件名是 `{时间}-{kind}.jpg`；时间是 `time.strftime("%Y%m%d-%H%M%S")`。建目录、`image.save(str(path))`、写日志 `战果截图: {path}`；闪光的再 `sw.click("CAPTURE", 0)`（Switch 自己也截一张）。返回 `path`。
+**`save_result_picture(sw, image, kind, shiny)`**：照旧 102–114 行。`kind` 是 `"summary"`（资料页）或 `"list"`（带走列表）。闪光的存进 `sw.config.shiny_dir`、文件名是 `{时间}-shiny-{kind}.jpg`；不是的存进 `sw.log_folder("results")`、文件名是 `{时间}-{kind}.jpg`；时间是 `time.strftime("%Y%m%d-%H%M%S")`。建目录、`image.save(str(path))`、写日志 `战果截图: {path}`；闪光的再 `sw.click("CAPTURE", 0)`（Switch 自己也截一张）。返回 `path`。
 
 **`save_list_pictures(sw, results)`**：照旧 73–99 行。在带走列表上（光标在第一只）调，`results` 是每只是不是闪光。从第一只往下：是闪光的或者是最后一只，`image = wait_until` 等 `verify.result_preview_drawn`（`what` 是 `列表左边的宝可梦`），`save_result_picture(sw, image, "list", shiny)`；不是最后一只就 `move_result_cursor(sw, index + 1, len(results))`。
 
@@ -161,7 +162,7 @@
 1. `image = press_until` 按 `B` 到 `contains(swsh_verify.white_dialog_line(screen), "不带宝可梦回去") and swsh_verify.yes_no_cursor(screen) >= 0`，`what` 是 `不带走的确认`。
 2. `swsh_verify.yes_no_cursor(image) != 0`：`press_until` 按 `DUP` 到光标是 0，`what` 是 `不带走的确认的光标在「是」上`。旧 389 行的注释（为什么一定要在「是」上）搬过来。
 
-**`send_report(sw, report)`**：照旧 242–252 行。`logging.info("\n" + report)`；这一局存下的战果截图是 `sw.config.shiny_dir`、`sw.config.result_dir` 两个目录（不存在的跳过）里修改时间不早于 `sw.started` 的 `*.jpg`，排好序；`sw.notifier.send("```\n" + report + "\n```", files=files)`。
+**`send_report(sw, report)`**：照旧 242–252 行。`logging.info("\n" + report)`；这一局存下的战果截图是 `sw.config.shiny_dir`、`sw.log_folder("results")` 两个目录（不存在的跳过）里修改时间不早于 `sw.started` 的 `*.jpg`，排好序；`sw.notifier.send("```\n" + report + "\n```", files=files)`。
 
 ### `RunReport` 和 `RunTexts.report`
 
@@ -250,7 +251,7 @@ class RunReport:
 - `test_open_summary.py`：按 A 到菜单出来、不再按键等到菜单画完、光标移到第 2 项、按 A 到菜单消失；菜单一直不出来、一直画不完、能力页一直进不去各抛 `TimeoutError`。
 - `test_check_summaries.py`：4 只都不是闪光：返回 4 个（数值，`False`），翻了 4 次页，每只一条「不是闪光」的日志；有闪光：警告、等右边的宝可梦画出来才存图、图存进闪光目录、`send_everyone` 带那张图；只有 1 只不翻页；名字一直读不出、闪光时右边一直不画出来、翻页后名字一直不变各抛 `TimeoutError`。
 - `test_back_to_result_list.py`：按 B 到列表的标题出来；一直不出来抛 `TimeoutError`。
-- `test_save_result_picture.py`：闪光的存进 `shiny_dir`、文件名带 `shiny-`、按了一下 `CAPTURE`；不是的存进 `result_dir`、不按键；`kind` 在文件名里；目录不存在会自己建；返回存下的路径；有「战果截图」的日志。
+- `test_save_result_picture.py`：闪光的存进 `shiny_dir`、文件名带 `shiny-`、按了一下 `CAPTURE`；不是的存进 `sw.log_folder("results")`（路径里有机器名）、不按键；`kind` 在文件名里；目录不存在会自己建；返回存下的路径；有「战果截图」的日志。
 - `test_save_list_pictures.py`：没有闪光只存最后一只；闪光的每只都存、最后一只也存；每存一张之前等了左边的宝可梦画出来；光标一只一只往下移；只有 1 只时不移光标；左边一直不画出来抛 `TimeoutError`。
 - `test_move_result_cursor.py`：目标在上面往上推、在下面往下推（方向和幅度）；已经在目标上不推；`count` 是 1 时不截图、不推；光标一直不动抛 `TimeoutError`。
 - `test_decline_all.py`：按 B 到确认出来；光标在「是」上不按上；在「否」上按上到「是」；确认一直不出来、光标一直不到「是」各抛 `TimeoutError`。
@@ -299,7 +300,7 @@ class RunReport:
 机器 living，真机命令由主会话跑。游戏停在科学家面前开始，`make start script=swsh/max-lair switch=living`。这个任务做完整个循环接上了：打完一局回到 `join` 接着打下一局，不会自己停，跑满 3 局后由主会话停掉。3 局里要有：一局不锁定（不带走、回到科学家面前），一局锁定（重启游戏）；输的一局遇到了也看。
 
 - 对照日志：每只「第 N 只「…」不是闪光」和画面上的名字一样；战报每一行和画面、和这一局前面的日志一致（胜负、倒下、路线、逐关、处理、锁定、剩余）；战报的格式和旧脚本的（`runs/logs/swsh-lair/` 里找一份）逐行比，只差「阈值」那一处。
-- 对照截图：`runs/logs/swsh-max-lair/results/` 里有最后一只在列表上的图，左边的宝可梦画出来了；不带走时按 A 之前光标在「是」上；重启之后回到游戏里、下一局 `join` 接得上。
+- 对照截图：`runs/logs/swsh-max-lair/results/living/` 里有最后一只在列表上的图，左边的宝可梦画出来了；不带走时按 A 之前光标在「是」上；重启之后回到游戏里、下一局 `join` 接得上。
 - Discord 收到战报和附图。
 - 闪光的三条路（带走一只、几只闪光停下、只抓到 1 只且是闪光）真机上等不来，只靠测试；真出了闪光时把那一局的日志和截图留下核对。
 - 顺手采（任务 13 里「等图」的），放进对应测试函数的文件夹（`tests/games/swsh/verify/<判断名>/<测试函数名>/`，大冒险那一层的放 `tests/games/swsh/max_lair/verify/<判断名>/<测试函数名>/`）：

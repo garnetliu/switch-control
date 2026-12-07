@@ -44,7 +44,7 @@
   - `path_panel_lines(image) -> tuple[str, str]`：底部中间黑色面板的两行字。
 - `steps/initialize.py`：`initialize(sw)` 返回 `"join"`；`__init__.py` 的 `STEPS` 现在只有 `initialize`。
 
-**旧代码**：`games/swsh/lair/steps/join.py`（376 行），`games/swsh/lair/run_plan.py` 316–350 行（开场镜头里用哪个读图的对象、存路线图的图片），`games/swsh/lair/readers.py`（读完内存把数据交给 `sw.samples` 的那几处），`control_switch/actions/menu.py` 的 `move_menu_option`（43–89 行）。
+**旧代码**：`games/swsh/lair/steps/join.py`（405 行），`games/swsh/lair/run_plan.py` 316–350 行（开场镜头里用哪个读图的对象、存路线图的图片），`games/swsh/lair/readers.py`（读完内存把数据交给 `sw.samples` 的那几处），`control_switch/actions/menu.py` 的 `move_menu_option`（43–89 行）。
 
 **旧测试**：`tests/games/swsh/lair/steps/test_join.py`（1586 行）、`test_join_screen.py`、`test_select_route.py`。
 
@@ -92,26 +92,26 @@
 
 | 旧代码（`lair/steps/join.py`） | 新的去处 |
 |---|---|
-| `join` 22–32 | `steps/join.py` 的 `join`，顺序不变 |
-| `_prepare_run` 43–47（开新日志、清截图、清读数） | 步骤：`new_log(sw, "start")`、`sw.frames.clear()`、`sw.clear_run_readings()`、`sw.reader.start_run()` |
-| `_prepare_run` 49–63（按 A 到开场白菜单，按 B 到对话框消失，每张截图记极矿石） | `actions.skip_scientist_dialog(sw, on_frame)`；`on_frame` 由步骤给，里面是 `sw.reader.note_ore(image)` 和 `sw.samples.note_ore(image)` |
-| `_prepare_run` 65–79（读极矿石和球、写日志） | `actions.read_supplies(sw)` 读；步骤写日志、`sw.dynite_ore = ore`、`sw.save()` |
-| `join` 25 `start_run` | 步骤：`sw.start_run()` |
-| `_read_legends` 82–109 | 步骤里的私有函数：`sw.reader.read_legends()`，结果写进 `sw.other_version`、`sw.caught_legends`、`sw.ultra_beasts_unlocked` |
-| `_select_boss` 353–376 里读 Lair note 的一句 | 步骤：`notes = sw.reader.read_lair_notes()` |
-| `_select_boss` 其余、`_select_target` 124–161 | `actions.select_boss(sw, notes)` |
-| `_select_target` 162–176、`_lobby_menu_drawn` 191–200 | `actions.open_lobby(sw)`；菜单画没画完是 `verify.lobby_menu` |
-| `_select_target` 178 `run_plan.plan_run` | 步骤：`sw.reader.read_seed()`、`sw.planner.plan_run(...)`，照下面「步骤里怎么写结果」 |
-| `_select_target` 179–187 | `actions.start_solo(sw, image)` |
-| `join` 28–29 | 步骤：`sw.unspecified = boss is None`、`sw.save()` |
-| `_select_starter` 212–216 | 步骤：`wait_until(sw, verify.starter_hint_shown, "选宝可梦的界面")` |
-| `_select_starter` 218–222 | 步骤：`sw.reader.read_rentals()`、`sw.samples.rentals(shown)`、`sw.planner.plan_starter`、`sw.planner.check_candidates` |
-| `_select_starter` 223–224、`_move_starter_cursor` 329–350 | `actions.choose_starter(sw, sw.lock_pokemon_index)` |
-| `_select_path` 228–238 | 步骤 |
-| `_scan_opening_shot` 241–261，`run_plan.py` 323–343（用哪个读图的对象） | `actions.read_route_map(sw)` |
+| `join` 23–33 | `steps/join.py` 的 `join`，顺序不变 |
+| `_prepare_run` 44–48（开新日志、清截图、清读数） | 步骤：`new_log(sw, "start")`、`sw.frames.clear()`、`sw.clear_run_readings()`、`sw.reader.start_run()` |
+| `_prepare_run` 50–64（按 A 到开场白菜单，按 B 到对话框消失，每张截图记极矿石） | `actions.skip_scientist_dialog(sw, on_frame)`；`on_frame` 由步骤给，里面是 `sw.reader.note_ore(image)` 和 `sw.samples.note_ore(image)` |
+| `_prepare_run` 66–80（读极矿石和球、写日志） | `actions.read_supplies(sw)` 读；步骤写日志、`sw.dynite_ore = ore`、`sw.save()` |
+| `join` 26 `start_run` | 步骤：`sw.start_run()` |
+| `_read_legends` 83–110 | 步骤里的私有函数：`sw.reader.read_legends()`，结果写进 `sw.other_version`、`sw.caught_legends`、`sw.ultra_beasts_unlocked` |
+| `_select_boss` 381–405 里读 Lair note 的一句 | 步骤：`notes = sw.reader.read_lair_notes()` |
+| `_select_boss` 其余、`_find_boss_on_menu` 356–378、`_select_target` 125–164 | `actions.select_boss(sw, notes)` |
+| `_select_target` 165–179、`_lobby_menu_drawn` 194–203 | `actions.open_lobby(sw)`；菜单画没画完是 `verify.lobby_menu` |
+| `_select_target` 181 `run_plan.plan_run` | 步骤：`sw.reader.read_seed()`、`sw.planner.plan_run(...)`，照下面「步骤里怎么写结果」 |
+| `_select_target` 182–190 | `actions.start_solo(sw, image)` |
+| `join` 29–30 | 步骤：`sw.unspecified = boss is None`、`sw.save()` |
+| `_select_starter` 215–219 | 步骤：`wait_until(sw, verify.starter_hint_shown, "选宝可梦的界面")` |
+| `_select_starter` 221–225 | 步骤：`sw.reader.read_rentals()`、`sw.samples.rentals(shown)`、`sw.planner.plan_starter`、`sw.planner.check_candidates` |
+| `_select_starter` 226–227、`_move_starter_cursor` 332–353 | `actions.choose_starter(sw, sw.lock_pokemon_index)` |
+| `_select_path` 231–241 | 步骤 |
+| `_scan_opening_shot` 244–264，`run_plan.py` 323–343（用哪个读图的对象） | `actions.read_route_map(sw)` |
 | `run_plan.py` 346–350（存路线图的图片） | `actions.save_map_picture`，步骤调 |
 | `run_plan.py` 351–364、367–394 | `sw.planner.select_route`（任务 05 已经做了），步骤写结果 |
-| `_log_map` 264–272、`_path_diagram` 275–311、`_name` 314–321、`_display_width` 324–326 | `RunTexts` 的方法；写日志的两句留在步骤 |
+| `_log_map` 267–275、`_path_diagram` 278–314、`_name` 317–324、`_display_width` 327–329 | `RunTexts` 的方法；写日志的两句留在步骤 |
 
 ### 每个操作
 
@@ -122,29 +122,30 @@
 - 光标在哪一项用 `image.selected(每项的位置)`。没到目标就 `press_until` 按一下 `DDOWN`，等光标到了别的项（不是原来那项也不是 -1），`interval=1.0`（选中的底色是慢慢换过去的，隔得短会多移一格）。最多移「选项个数」次，还没到抛 `RuntimeError(f"{what}的光标移了 {n} 次，还是没到第 {index + 1} 项")`。
 - 到了：`target` 是文字时写日志 `{what}选中了「{那一项的文字}」`。返回下标。
 
-**`skip_scientist_dialog(sw, on_frame)`**：照旧 49–63 行。
+**`skip_scientist_dialog(sw, on_frame)`**：照旧 50–64 行。
 
 1. `press_until` 一直按 `A`，直到 `verify.dialog_menu(image)` 不是空的并且最后一项的文字是 `还是先算了`，`what` 是 `开场白的菜单`。
 2. `press_until` 一直按 `B`，直到 `swsh_verify.white_dialog_line(image)` 是空的，`what` 是 `对话框消失`。
 3. 两步里每看一张截图，先调一次 `on_frame(image)`，再判断。
 
-**`read_supplies(sw)`**：旧代码读极矿石和球的两处（`join.py` 65、72 行，`select_pokemon.py` 236、238 行）收成这一个。`ore = sw.reader.read_ore()`；`ore` 不是 `None` 就 `sw.samples.ore(ore)`；`balls = sw.reader.read_balls(sw.balls_seen)`；返回 `(ore, balls)`。不写日志、不改 session。
+**`read_supplies(sw)`**：旧代码读极矿石和球的两处（`join.py` 66、73 行，`select_pokemon.py` 236、238 行）收成这一个。`ore = sw.reader.read_ore()`；`ore` 不是 `None` 就 `sw.samples.ore(ore)`；`balls = sw.reader.read_balls(sw.balls_seen)`；返回 `(ore, balls)`。不写日志、不改 session。
 
-**`select_boss(sw, notes)`**：照旧 `_select_boss`（353–376）和 `_select_target` 124–161 行。返回这一局刷的首领的 name_id，选的是「不指定」或者没有传说菜单返回 `None`。
+**`select_boss(sw, notes)`**：照旧 `_select_boss`（381–405）、`_find_boss_on_menu`（356–378）和 `_select_target` 125–164 行。返回这一局刷的首领的 name_id，选的是「不指定」或者没有传说菜单返回 `None`。
 
 - 先定要选哪一项（写成这个文件里的一个私有函数，只算不按键），`target = sw.config.boss`：
   - `notes` 是 `None`（读不到 Lair note）：首领是 `target`，在菜单里按文字找：`target` 是 `None` 找 `不指定`，否则找 `sw.data.boss_pokemon()[target].name`。
+  - `notes` 是 `None`、`target` 不是 `None`，而菜单出来以后菜单的文字里没有 `target` 的名字（这台机器的 Lair note 里没记它）：改成选第 0 项，首领是第一项的字对上的那只（和按文字找一样的标准：编辑距离不超过名字长度的三分之一）；第一项对不上任何一只首领抛 `RuntimeError(f"传说菜单第一项「{第一项}」认不出是哪只首领，读到的选项: {texts}")`，菜单一项都没读到抛 `RuntimeError("传说菜单里一项都没读到")`。这一条要等菜单出来才能定，所以在按出菜单之后做（旧 `_find_boss_on_menu`）。
   - `notes` 不是 `None`：写 debug 日志 `Lair notes: {notes}`；菜单是 `notes` 里是首领的那几只（`sw.data.boss_by_species()`），顺序和 `notes` 一样。菜单是空的：没有传说菜单。`target` 是 `None`：选第 `len(菜单)` 项（「不指定」），首领是 `None`。`target` 在菜单里：选它的下标。不在：选第 0 项，首领是菜单第一只。
-- 没有传说菜单：不按键。`sw.config.boss` 不是 `None` 时写旧 129–132 行的警告，否则写旧 134 行的日志。返回 `None`。
-- 有：`press_until` 一直按 `A`，直到 `verify.dialog_menu(image)` 最后一项是 `不指定`，`what` 是 `传说菜单`，`interval=0.5`。首领和 `sw.config.boss` 不一样时写旧 148–150 行的警告。`chosen = swsh_actions.move_menu_cursor(sw, image, verify.dialog_menu(image), 第几项或文字, "选择传说Boss")`，写日志 `选择传说Boss选中了第 {chosen + 1} 项「{wanted}」`（`wanted` 是 `不指定` 或首领的名字）。不按 A 确认：后面 `open_lobby` 一直按 A 会确认。
+- 没有传说菜单：不按键。`sw.config.boss` 不是 `None` 时写旧 130–133 行的警告，否则写旧 135 行的日志。返回 `None`。
+- 有：`press_until` 一直按 `A`，直到 `verify.dialog_menu(image)` 最后一项是 `不指定`，`what` 是 `传说菜单`，`interval=0.5`。首领和 `sw.config.boss` 不一样时写旧 151–153 行的警告。`chosen = swsh_actions.move_menu_cursor(sw, image, verify.dialog_menu(image), 第几项或文字, "选择传说Boss")`，写日志 `选择传说Boss选中了第 {chosen + 1} 项「{wanted}」`（`wanted` 是 `不指定` 或首领的名字）。不按 A 确认：后面 `open_lobby` 一直按 A 会确认。
 
-**`open_lobby(sw)`**：照旧 162–176 行。`swsh_actions.press_until_black(sw, "A", "保存时画面变黑")`；再 `wait_until` 等 `verify.lobby_menu(image)` 不是空的，`what` 是 `极巨大冒险的大厅`；返回这张截图。
+**`open_lobby(sw)`**：照旧 165–179 行。`swsh_actions.press_until_black(sw, "A", "保存时画面变黑")`；再 `wait_until` 等 `verify.lobby_menu(image)` 不是空的，`what` 是 `极巨大冒险的大厅`；返回这张截图。
 
-**`start_solo(sw, image)`**：照旧 179–187 行。`swsh_actions.move_menu_cursor(sw, image, verify.lobby_menu(image), "发起单人挑战！", "大厅菜单")`，再 `sw.click("A", 0)`。
+**`start_solo(sw, image)`**：照旧 182–190 行。`swsh_actions.move_menu_cursor(sw, image, verify.lobby_menu(image), "发起单人挑战！", "大厅菜单")`，再 `sw.click("A", 0)`。
 
-**`choose_starter(sw, index)`**：照旧 223–224、329–350 行。`swsh_actions.move_cursor(sw, verify.starter_cursor, index, lambda: sw.click("DDOWN", 0), "选宝可梦的光标", max_presses=3)`，再 `sw.click("A", 0)`。
+**`choose_starter(sw, index)`**：照旧 226–227、332–353 行。`swsh_actions.move_cursor(sw, verify.starter_cursor, index, lambda: sw.click("DDOWN", 0), "选宝可梦的光标", max_presses=3)`，再 `sw.click("A", 0)`。
 
-**`read_route_map(sw)`**：照旧 `_scan_opening_shot`（241–261）和 `run_plan.py` 323–343 行。返回（读到的路线图，路线图出现时的那一帧）。
+**`read_route_map(sw)`**：照旧 `_scan_opening_shot`（244–264）和 `run_plan.py` 323–343 行。返回（读到的路线图，路线图出现时的那一帧）。
 
 1. `sw.seed` 不是 `None`：`reader = MapTypeReader(sw.data, sw.maps)`，读到类型以后的帧不再交给它（旧 337–339 行）。`sw.seed` 是 `None`：`reader = RouteMapReader(sw.data)`，每一帧都交给它。
 2. `wait_until` 等画面不是全黑（`not image.is_black()`），`what` 是 `开场黑屏结束`。
@@ -154,7 +155,7 @@
    - 从第 2 步结束起超过 `sw.config.wait.timeout` 秒，抛 `TimeoutError(f"等了 {timeout} 秒，路线图一直没有出现")`。
 4. `reader.result()` 抛的 `RuntimeError`（没读到路线图类型）不吞。
 
-**`save_map_picture(sw, image, map_type, layout, index=None)`**：旧代码存路线图图片的两处（`run_plan.py` 346–350 行、`path.py` 的 `_save_map` 83–87 行）收成这一个。文件是 `sw.config.log_dir / "maps" / f"{map_type}-{layout}.jpg"`，`index` 不是 `None` 时是 `f"{map_type}-{layout}-{index}.jpg"`。文件已经在就不存；不在就建目录、`image.save(...)`。
+**`save_map_picture(sw, image, map_type, layout, index=None)`**：旧代码存路线图图片的两处（`run_plan.py` 346–350 行、`path.py` 的 `_save_map` 83–87 行）收成这一个。文件是 `sw.log_folder("maps") / f"{map_type}-{layout}.jpg"`（`MaxLairSession.log_folder(name)` 是 `log_dir / name / 机器名`，任务 01 定的），`index` 不是 `None` 时是 `f"{map_type}-{layout}-{index}.jpg"`。文件已经在就不存；不在就建目录、`image.save(...)`。
 
 ### `clients/run_texts.py`：`RunTexts`
 
@@ -170,10 +171,10 @@ class RunTexts:
     def display_width(text: str) -> int: ...
 ```
 
-- `name`：照旧 `_name`（314–321）。
-- `rentals_line`：照旧 268–271 行，返回 `租借的六只: 选宝可梦界面 …；后面补上的 …`。
-- `path_diagram`：照旧 `_path_diagram`（275–311），`boss` 是首领的 name_id，首领的名字是 `data.boss_pokemon()[boss].name`。
-- `display_width`：照旧 324–326 行。旧 `select_pokemon.py` 255–257 行有一份一样的，任务 20 用这一个。
+- `name`：照旧 `_name`（317–324）。
+- `rentals_line`：照旧 271–274 行，返回 `租借的六只: 选宝可梦界面 …；后面补上的 …`。
+- `path_diagram`：照旧 `_path_diagram`（278–314），`boss` 是首领的 name_id，首领的名字是 `data.boss_pokemon()[boss].name`。
+- `display_width`：照旧 327–329 行。旧 `select_pokemon.py` 255–257 行有一份一样的，任务 20 用这一个。
 - 不引用 `session`、`actions`、`steps`。
 
 ### 步骤里怎么写结果
@@ -187,7 +188,7 @@ class RunTexts:
 3. 读神兽：`legends = sw.reader.read_legends()`。
    - `None`：日志 `读不了内存，不读存档里的神兽（只有按 seed 算租借和首领要用）`，三项状态不动。
    - 否则 `sw.other_version = legends.other_version`。`legends.caught` 或 `legends.ultra_beasts_unlocked` 是 `None`：警告 `没读出抓过哪些神兽，用配置里写的 {sw.caught_legends}：{legends.error}`，另外两项不动。
-   - 都读到了：和 `sw.caught_legends`、`sw.ultra_beasts_unlocked` 现在的值不一样时各写旧 100–106 行的日志，再写进 `sw.caught_legends`、`sw.ultra_beasts_unlocked`；最后写旧 109 行的 debug 日志，还能遇到几只是 `len(sw.data.lair_legends(sw.other_version, sw.caught_legends, sw.ultra_beasts_unlocked))`。
+   - 都读到了：和 `sw.caught_legends`、`sw.ultra_beasts_unlocked` 现在的值不一样时各写旧 101–107 行的日志，再写进 `sw.caught_legends`、`sw.ultra_beasts_unlocked`；最后写旧 110 行的 debug 日志，还能遇到几只是 `len(sw.data.lair_legends(sw.other_version, sw.caught_legends, sw.ultra_beasts_unlocked))`。
    - `sw.reader.read_legends()` 抛的 `RuntimeError`（不是剑也不是盾）不吞。
    - 不往 `sw.config` 里写。
 4. 选首领：`boss = actions.select_boss(sw, sw.reader.read_lair_notes())`；`image = actions.open_lobby(sw)`。
@@ -211,7 +212,7 @@ class RunTexts:
 
 - 开场镜头里用哪个读图的对象，旧代码看 `sw.has_memory and seed is not None`，现在只看 `sw.seed is not None`：读不了内存的机器 `read_seed()` 返回 `None`，第 5 步已经把 `sw.seed` 写成 `None`。
 - 把读到的数据交给 `sw.samples`，旧代码在 `readers.py` 里、只有能读内存时才做，现在由步骤和操作在读完后都调。采样只在能读内存的机器上开，是任务 21 管的，这里不判断。
-- 选宝可梦的光标移不到时，报错的文字是 `move_cursor` 的，不再是旧 348–350 行那句。
+- 选宝可梦的光标移不到时，报错的文字是 `move_cursor` 的，不再是旧 351–353 行那句。
 
 ## 写测试
 
@@ -232,7 +233,7 @@ class RunTexts:
 - `test_read_supplies.py`：返回 reader 给的两样；极矿石不是 `None` 时交给 `sw.samples.ore`，是 `None` 时不交；`read_balls` 收到的是 `sw.balls_seen`。
 - `test_select_boss.py`：
   - 有 Lair note：目标在菜单里选它的下标；不在选第一项并写警告；目标是 `None` 选最后一项「不指定」、返回 `None`；Lair note 里一只首领都没有时不按键、返回 `None`，配置了首领写警告、没配置写日志；编号 718（基格尔德）算菜单里的一项。
-  - 没有 Lair note：按文字在菜单里找配置的首领的名字；配置是 `None` 找「不指定」。
+  - 没有 Lair note：按文字在菜单里找配置的首领的名字；配置是 `None` 找「不指定」；配置的首领不在菜单的文字里时选第一项、不移光标、返回第一项那只首领、写警告；第一项认不出是哪只首领时抛 `RuntimeError`。
   - 传说菜单一直不出来抛 `TimeoutError`；选完没有按 A。
 - `test_open_lobby.py`：按 A 到黑屏，再等大厅菜单画完，返回那张截图；一直不黑、大厅一直不出来各抛 `TimeoutError`；菜单没画完（`lobby_menu` 是空的）时接着等、不按键。
 - `test_start_solo.py`：光标移到「发起单人挑战！」再按一下 A。
