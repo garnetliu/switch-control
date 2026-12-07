@@ -1,6 +1,6 @@
 """读路线图第 2 层，判断地图类型。"""
 
-from typing import cast
+from typing import Any, cast
 
 import cv2
 
@@ -26,8 +26,14 @@ class LabelFinder:
 
     def __init__(self, sw: LairSession):
         self._sw = sw
-        self._icons = sw.data.type_icons()
-        self.icon_height = max(int(icon.shape[0]) for icon in self._icons.values())
+
+    def icon_height(self, image: ImageChecker) -> int:
+        """这张画面上属性图标的高度（像素）。"""
+        return max(int(icon.shape[0]) for icon in self._icons(image).values())
+
+    def _icons(self, image: ImageChecker) -> dict[str, Any]:
+        """和这张画面一样大小的属性图标。"""
+        return self._sw.data.type_icons(image.bgr.shape[0])
 
     def find(self, image: ImageChecker, rect: Rect) -> list[tuple[str, int]]:
         """区域里所有过线的标签：(属性, 相对区域顶边的纵坐标)，按匹配度从高到低。"""
@@ -44,7 +50,7 @@ class LabelFinder:
             image.crop(rect, "hsv"), config.label_icon_lower, config.label_icon_upper
         )
         candidates: list[tuple[float, str, int, int, int]] = []
-        for type_id, icon in self._icons.items():
+        for type_id, icon in self._icons(image).items():
             icon_height = icon.shape[0]
             if area.shape[0] < icon_height or area.shape[1] < icon.shape[1]:
                 continue
@@ -97,7 +103,7 @@ class MapTypeReader:
         first: Rect = ((left, 0.0), (right, 1.0))
         for type_id, y in self._finder.find(image, first):
             top = max(y - rise, 0)
-            bottom = min(y + drop + self._finder.icon_height, height)
+            bottom = min(y + drop + self._finder.icon_height(image), height)
             labels = [(0, type_id, y)]
             strips: list[Rect] = []
             for col, (left, right) in enumerate(columns[1:], start=1):

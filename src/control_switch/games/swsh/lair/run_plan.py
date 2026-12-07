@@ -344,7 +344,7 @@ def _select_route_by_seed(sw: LairSession, scan_opening_shot: OpeningShotScanner
     maps = sw.game.maps
     assert maps is not None
     # 每种地图类型、每个布局编号的路线图存一张，以后认图上的研究员、背包客、树果图标用
-    picture = sw.config.log_dir / "maps" / f"{seen}-{maps.get('layout')}.jpg"
+    picture = sw.log_folder("maps") / f"{seen}-{maps.get('layout')}.jpg"
     if not picture.exists():
         picture.parent.mkdir(parents=True, exist_ok=True)
         image.save(str(picture))

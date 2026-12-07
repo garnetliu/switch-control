@@ -187,8 +187,8 @@ def _read_own_name(sw: LairSession, image: ImageChecker) -> str:
 def read_opponent(sw: LairSession) -> str:
     """对手的 name_id。
 
-    第 4 场首领已知（game.boss）直接用首领。其他按顶部的名字在数据文件里找，读不到隔 1 秒重读，共 3 次
-    （前两次名字要完整出现，最后一次允许认错一两个字），每次先直接读，认不出再只留白色笔画读一遍（名字压在 NPC 的帽子、脸上时用），
+    第 4 场首领已知（game.boss）直接用首领。其他按顶部的名字在数据文件里找，读不到隔 1 秒重读，共 5 次
+    （名字要完整出现，或者只错一个字并且这样的名字只有一个；最后一次还允许按相似度认），每次先直接读，认不出再只留白色笔画读一遍（名字压在 NPC 的帽子、脸上时用），
     还不行抛 RuntimeError、存截图。
     同名不同样子的（有 11 种）：先用路线图上这一关的属性挑，还分不出就**按 Y 打开宝可梦列表、认对手卡片上的图标、
     再按 B 退回战斗菜单**（所以调用时要在战斗菜单上）；还是分不出取第一只并记警告。
@@ -197,7 +197,7 @@ def read_opponent(sw: LairSession) -> str:
     if game.in_boss_battle and game.boss:
         return game.boss
     pool = _boss_names(sw) if game.in_boss_battle else _rental_names(sw)
-    attempts, retry_wait = 3, 1.0
+    attempts, retry_wait = 5, 1.0
     attempt = 0
     while True:
         attempt += 1
@@ -269,7 +269,8 @@ def _identify_ally(sw: LairSession, image: ImageChecker, icon: Rect) -> str | No
     min_score = 0.8
     area = image.crop(_icon_template_rect(icon))
     scores = {
-        name_id: match_score(sprite, area) for name_id, sprite in sw.data.ally_icons().items()
+        name_id: match_score(sprite, area)
+        for name_id, sprite in sw.data.ally_icons(image.bgr.shape[0]).items()
     }
     best = max(scores, key=lambda name_id: scores[name_id])
     return best if scores[best] >= min_score else None
@@ -411,6 +412,21 @@ def _named(pool: Pool, texts: list[str], fuzzy: bool) -> list[str]:
     if found:
         longest = max(len(name) for _, name in found)
         return _unique([name_id for name_id, name in found if len(name) == longest])
+    # 读到的文字（去掉头尾的标点）和名字一样长、只错一个字，并且这样的名字只有一个：就是它。
+    # 两个字的名字错一个字相似度只有 0.5，过不了下面的线（真机上「狃拉」读成过「狂拉」「狙拉。」）
+    punctuation = "。.,，、·…!！?？:：;；'\"“”‘’"
+    # 带标点和去掉标点的两种都比：「胖可丁」读成过「胖可”」，去掉标点就成了只和「胖丁」差一个字
+    trimmed = [*texts, *(text.strip(punctuation) for text in texts)]
+    one_off = {
+        name
+        for _, name in pool
+        if any(
+            len(name) == len(text) and sum(a != b for a, b in zip(name, text)) == 1
+            for text in trimmed
+        )
+    }
+    if len(one_off) == 1:
+        return _unique([name_id for name_id, name in pool if name in one_off])
     if not fuzzy:
         return []
     min_ratio, min_gap = 0.6, 0.1
@@ -469,7 +485,7 @@ def _identify_by_list_icon(sw: LairSession, candidates: list[str]) -> str | None
         return None
     area = _opponent_icon_area(sw, image)
     close_opponent_screens(sw)
-    icons = sw.data.opponent_icons()
+    icons = sw.data.opponent_icons(image.bgr.shape[0])
     scores = sorted(
         ((match_score(icons[name_id], area), name_id) for name_id in candidates), reverse=True
     )

@@ -118,7 +118,7 @@ def test_plan_run_reads_seed_once_and_stores_whole_run_plan_and_saves(
     assert sw.game.maps["layout"] == 4
     assert sw.game.maps["route"] == ROUTE
     assert sw.game.planned == THREE_KEEPS
-    saved = GameState(sw.config)
+    saved = GameState(sw.config, sw.game.state_file)
     assert saved.planned == THREE_KEEPS
     assert saved.candidates == ["pangoro", "galvantula", "maractus"]
     assert saved.lock_pokemon_index == 0

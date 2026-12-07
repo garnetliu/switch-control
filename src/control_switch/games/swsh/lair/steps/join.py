@@ -17,6 +17,7 @@ from control_switch.games.swsh.lair.map import Maps
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.log import new_log
 from control_switch.verify import ImageChecker
+from control_switch.verify.text import levenshtein
 
 
 def join(sw: LairSession) -> str:
@@ -136,20 +137,19 @@ def _select_target(sw: LairSession):
         image = press_until(
             sw,
             lambda: sw.click("A", 0),
-            lambda screen: (
-                menu_last_item(screen, rects.menu_search, dialog=rects.white_center_line1)
-                == "不指定"
-            ),
+            lambda screen: _legend_menu_drawn(sw, screen),
             "传说菜单",
             0.5,
         )
+        if boss is not None and isinstance(index, str):
+            boss, index = _find_boss_on_menu(sw, image, boss)
         wanted = "不指定" if boss is None else bosses[boss].name()
         if boss != sw.config.boss:
             logging.warning(
                 f"Lair note 里没有「{bosses[cast(str, sw.config.boss)].name()}」，这一局改成刷「{wanted}」"
             )
         # 菜单顺序和 Lair note 一样，按位置选；菜单文字 OCR 会认错（「哞哞」读成「哗眸」）。
-        # 没破解不知道位置，按文字找
+        # 没破解不知道位置，按文字找；文字里也没有就选第一项（见 _find_boss_on_menu）
         chosen = move_menu_option(
             sw,
             image,
@@ -186,6 +186,19 @@ def _select_target(sw: LairSession):
     )
     sw.click("A", 0)
     return boss
+
+
+def _legend_menu_drawn(sw: LairSession, screen: ImageChecker) -> bool:
+    """传说菜单画完了：最后一项是「不指定」，光标在第 1 项上。
+
+    菜单是慢慢变清楚、变大的，半透明时就读得出字，但选项的位置还没到位
+    （采集卡的机器上按那时的位置去认光标，多按了一次下，选成了第 2 项）。等第 1 项的底色变黑才算画完。
+    """
+    rects = sw.config.rects
+    if menu_last_item(screen, rects.menu_search, dialog=rects.white_center_line1) != "不指定":
+        return False
+    options = menu_options(screen, rects.menu_search)
+    return screen.selected([rect for _, rect in options]) == 0
 
 
 def _lobby_menu_drawn(sw: LairSession, screen: ImageChecker, solo: str) -> bool:
@@ -350,6 +363,31 @@ def _move_starter_cursor(sw: LairSession) -> None:
     )
 
 
+def _find_boss_on_menu(sw: LairSession, image: ImageChecker, target: str) -> tuple[str, int | str]:
+    """读不了内存时，在传说菜单的文字里找 target，返回 (要刷的 boss 的 name_id, 交给 move_menu_option 的目标)。
+
+    菜单里有 target：返回 (target, 它的中文名)，按文字找。
+    菜单里没有（这台机器的 Lair note 里没记它）：改成选菜单第一项，返回 (第一项是哪只首领, 0)；
+    第一项的字对不上任何一只首领时抛 RuntimeError。
+    """
+    bosses = sw.data.boss_pokemon()
+
+    def matches(text: str, name: str) -> bool:
+        # 和 move_menu_option 按文字找时一样的标准
+        return levenshtein(text, name) <= len(name) / 3
+
+    name = bosses[target].name()
+    texts = [text for text, _ in menu_options(image, sw.config.rects.menu_search)]
+    if any(matches(text, name) for text in texts):
+        return target, name
+    if not texts:
+        raise RuntimeError("传说菜单里一项都没读到")
+    first = next((boss for boss in bosses if matches(texts[0], bosses[boss].name())), None)
+    if first is None:
+        raise RuntimeError(f"传说菜单第一项「{texts[0]}」认不出是哪只首领，读到的选项: {texts}")
+    return first, 0
+
+
 def _select_boss(sw: LairSession, target: str | None) -> tuple[str | None, int | str | None]:
     """读四个 Lair note，返回 (要刷的 boss 的 name_id, 它在传说菜单里的下标)。
 
@@ -358,7 +396,8 @@ def _select_boss(sw: LairSession, target: str | None) -> tuple[str | None, int |
     target 是 None 就选「不指定」，返回的 name_id 也是 None，首领等读到 seed 再算；
     目标 target 还在就选它，不在就选菜单第一项。
     读不了内存（没读到 Lair note）不知道菜单里有哪些首领：返回 (target, 菜单文字)，下标换成要找的文字
-    （目标的中文名，或者「不指定」），由 move_menu_option 按文字在菜单里找。
+    （目标的中文名，或者「不指定」），由 move_menu_option 按文字在菜单里找；菜单里没有目标时选第一项，
+    在菜单出来以后由 _find_boss_on_menu 定。
     """
     species = readers.try_read_lair_notes(sw)
     if species is None:

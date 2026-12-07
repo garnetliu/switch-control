@@ -307,8 +307,8 @@ def test_join_records_ore_count_into_game_state_and_saves_it_before_start_run(
     at_start_run = prepare_run(sw, monkeypatch, controller)
     assert at_start_run.ore == 37
     assert sw.game.dynite_ore == 37
-    assert sw.config.game_state_file.exists()
-    assert "dynite_ore: 37" in sw.config.game_state_file.read_text(encoding="utf-8")
+    assert sw.game.state_file.exists()
+    assert "dynite_ore: 37" in sw.game.state_file.read_text(encoding="utf-8")
 
 
 def test_join_logs_ore_and_ball_counts_before_start_run(
@@ -611,6 +611,7 @@ def test_join_selects_boss_starter_and_route_and_returns_path(
     monkeypatch.setattr(run_plan_module(), "MapTypeReader", FakeReader)
     sw = make_lair_session(
         [
+            legend_menu(fake_images, selected=0),
             legend_menu(fake_images),
             plain(fake_images),
             black(fake_images),
@@ -627,7 +628,7 @@ def test_join_selects_boss_starter_and_route_and_returns_path(
     legends_from_config(sw, monkeypatch)
     long_map_timeout(sw, monkeypatch)
     assert join(sw) == "path"
-    assert controller.pressed == ["A", "A", "A", "DDOWN", "A", "A"]
+    assert controller.pressed == ["A", "DDOWN", "A", "A", "DDOWN", "A", "A"]
     assert sw.game.seed == SEED
     assert sw.game.boss == "tapu-lele"
     assert sw.game.lock_pokemon_index == 0
@@ -659,6 +660,7 @@ def test_join_with_unspecified_boss_uses_boss_computed_from_seed(
     monkeypatch.setattr(run_plan_module(), "MapTypeReader", FakeReader)
     sw = make_lair_session(
         [
+            legend_menu(fake_images, selected=0),
             legend_menu(fake_images, selected=3),
             plain(fake_images),
             black(fake_images),
@@ -676,7 +678,7 @@ def test_join_with_unspecified_boss_uses_boss_computed_from_seed(
     legends_from_config(sw, monkeypatch)
     long_map_timeout(sw, monkeypatch)
     assert join(sw) == "path"
-    assert controller.pressed == ["A", "A", "A", "DDOWN", "A", "DDOWN", "A"]
+    assert controller.pressed == ["A", "DDOWN", "A", "A", "DDOWN", "A", "DDOWN", "A"]
     assert sw.game.boss == "moltres"
     assert sw.game.lock_pokemon_index == 1
     assert any("选的是不指定，按 seed 算这一局的首领是" in message for message in logged(caplog))
@@ -752,7 +754,14 @@ def test_join_records_whether_this_run_is_unspecified_and_saves_it(
     """
     monkeypatch.setattr(GameConfig, "boss", boss)
     monkeypatch.setattr(run_plan_module(), "MapTypeReader", FakeReader)
-    menu = [legend_menu(fake_images, selected=3 if boss is None else 1)] if any(notes) else []
+    menu = (
+        [
+            legend_menu(fake_images, selected=0),
+            legend_menu(fake_images, selected=3 if boss is None else 1),
+        ]
+        if any(notes)
+        else []
+    )
     sw = make_lair_session(
         [
             *menu,
@@ -775,7 +784,7 @@ def test_join_records_whether_this_run_is_unspecified_and_saves_it(
     sw.game.unspecified = True
     join(sw)
     assert sw.game.unspecified is unspecified
-    assert GameState(sw.config).unspecified is unspecified
+    assert GameState(sw.config, sw.game.state_file).unspecified is unspecified
 
 
 def test_select_target_picks_first_menu_item_and_warns_when_configured_boss_is_not_in_menu(
@@ -833,7 +842,7 @@ def test_select_target_plans_whole_run_after_lobby_menu_is_drawn_and_before_choo
     controller: Any,
 ) -> None:
     """等到大厅菜单画完之后、选「发起单人挑战！」之前，调一次 plan_run(sw, 首领)：调用那一刻按过的键只有
-    进传说菜单和保存的三个 A，还没按 DDOWN 和确认单人挑战的 A；调完之后才按 DDOWN、A。
+    进传说菜单的 A、移到首领的 DDOWN 和保存的两个 A，还没按大厅菜单的 DDOWN 和确认单人挑战的 A；调完之后才按 DDOWN、A。
     """
     calls: list[tuple[str | None, list[str]]] = []
 
@@ -843,6 +852,7 @@ def test_select_target_plans_whole_run_after_lobby_menu_is_drawn_and_before_choo
     monkeypatch.setattr(run_plan_module(), "plan_run", fake_plan_run)
     sw = make_lair_session(
         [
+            legend_menu(fake_images, selected=0),
             legend_menu(fake_images),
             plain(fake_images),
             black(fake_images),
@@ -851,8 +861,8 @@ def test_select_target_plans_whole_run_after_lobby_menu_is_drawn_and_before_choo
         ],
     )
     assert module._select_target(sw) == "tapu-lele"
-    assert calls == [("tapu-lele", ["A", "A", "A"])]
-    assert controller.pressed == ["A", "A", "A", "DDOWN", "A"]
+    assert calls == [("tapu-lele", ["A", "DDOWN", "A", "A"])]
+    assert controller.pressed == ["A", "DDOWN", "A", "A", "DDOWN", "A"]
 
 
 @pytest.mark.usefixtures("skip_prepare_run")
@@ -880,7 +890,9 @@ def test_join_raises_timeout_error_when_screen_never_turns_black_while_saving(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """选好传说之后一直按 A，画面一直不变黑：抛 TimeoutError，报错里有「保存时画面变黑」。"""
-    sw = make_lair_session([legend_menu(fake_images), plain(fake_images)])
+    sw = make_lair_session(
+        [legend_menu(fake_images, selected=0), legend_menu(fake_images), plain(fake_images)]
+    )
     starters(sw)
     legends_from_config(sw, monkeypatch)
     with pytest.raises(TimeoutError, match="保存时画面变黑"):
@@ -895,7 +907,14 @@ def test_join_raises_timeout_error_when_lobby_never_appears(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """保存之后大厅菜单一直不出现：抛 TimeoutError，报错里有「极巨大冒险的大厅」。"""
-    sw = make_lair_session([legend_menu(fake_images), plain(fake_images), black(fake_images)])
+    sw = make_lair_session(
+        [
+            legend_menu(fake_images, selected=0),
+            legend_menu(fake_images),
+            plain(fake_images),
+            black(fake_images),
+        ]
+    )
     starters(sw)
     legends_from_config(sw, monkeypatch)
     with pytest.raises(TimeoutError, match="极巨大冒险的大厅"):
@@ -1107,7 +1126,7 @@ def test_select_starter_selects_planned_starter_when_not_locked(
     assert sw.game.route_score == pytest.approx(20.355610916828724)
     assert sw.game.stage_score == 0.0
     assert sw.game.boss_score == 0.0
-    assert "pangoro" in sw.config.game_state_file.read_text(encoding="utf-8")
+    assert "pangoro" in sw.game.state_file.read_text(encoding="utf-8")
 
 
 def test_select_starter_does_not_replan_when_rentals_on_screen_match_the_plan(
@@ -1437,7 +1456,7 @@ def test_select_path_reads_map_type_reselects_route_when_screen_type_differs_fro
         "画面上的地图类型是 2x2，seed 算出来的是 2x3，按画面上的重新选路线" in message
         for message in messages
     )
-    assert "type: 2x2" in sw.config.game_state_file.read_text(encoding="utf-8")
+    assert "type: 2x2" in sw.game.state_file.read_text(encoding="utf-8")
 
 
 def test_select_path_reads_map_type_assigns_route_when_there_is_none_yet(

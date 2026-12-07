@@ -263,9 +263,9 @@ class RouteMapReader:
     - 第 2、3 层：第 2 层的整排，地图类型按最高和最低标签的纵向间距定（classify_map_type，和 MapTypeReader 一样），
       第几层按整排四个标签相邻的横向间距定（GameConfig.path_row_gaps，同一种地图类型里第 2、3 层的间距不一样）；
       第 3 层的纵向间距和第 2 层不一样，只按横向间距认，最后只取和第 2 层投出来的类型一致的；每一层按各帧里出现次数最多的那一排属性定，地图类型按出现次数最多的定。
-    - 第 1 层：两个第 1 层标签常在的位置（FIRST_ROW_BANDS 两个窄条）里找，每个位置按出现次数多的属性。
-      别的层的标签从没出现在这两个位置里（7 份样本核对过）。
-    - 首领：画面中间偏上的窄条（BOSS_BAND）里找，镜头扫到最上面时才出现，按出现次数多的属性。
+    - 第 1 层：先在左边标签常在的那一列（FIRST_ROW_BANDS 的第一个）整列找，找到了再在右边那一列里它上下很窄的一条里找，
+      每个位置按出现次数多的属性。别的层的标签从没出现在这两列里（7 份样本核对过）。
+    - 首领：只有一个标签，镜头扫到最上面停住时停在固定的高度上，只在 BOSS_BAND 那一列的这一条里找，按出现次数多的属性。
     开场的选宝可梦界面也是这个脚本截到的帧，卡片上有属性标签，所以只看左上角有红心的帧（_map_shown）。
     认不出的节点属性是 None（算分时按全部租借的平均）；没读到地图类型（没有一排对得上间距）抛 RuntimeError。
     """
@@ -356,15 +356,32 @@ class RouteMapReader:
         )
 
     def _vote_first_row(self, image: ImageChecker) -> None:
-        """第 1 层两个标签常在的位置里找，找到的属性记一票。"""
-        for votes, (left, right) in zip(self._first, self.FIRST_ROW_BANDS):
-            for type_id, _ in self._finder.find(image, ((left, 0.0), (right, 1.0))):
-                votes[type_id] += 1
+        """第 1 层：先在左边标签常在的那一列整列找；找到一个，再在右边那一列里它上下很窄的一条里找另一个，各记一票。"""
+        # 右边标签比左边标签高多少、低多少（占画面高度的比例）：6 份样本里最高 0.019、最低 0.013，上下各多留 0.02
+        rise, drop = 0.039, 0.033
+        height = image.bgr.shape[0]
+        (left, right), (other_left, other_right) = self.FIRST_ROW_BANDS
+        left_votes, right_votes = self._first
+        for type_id, y in self._finder.find(image, ((left, 0.0), (right, 1.0))):
+            left_votes[type_id] += 1
+            top = max(y - round(rise * height), 0)
+            bottom = min(y + round(drop * height) + self._finder.icon_height(image), height)
+            strip: Rect = ((other_left, top / height), (other_right, bottom / height))
+            # 窄条里只有一个标签，取最像的那个
+            for other, _ in self._finder.find(image, strip)[:1]:
+                right_votes[other] += 1
 
     def _vote_boss(self, image: ImageChecker) -> None:
-        """首领标签常在的位置里找，找到的属性记一票。"""
+        """首领标签：镜头扫到最上面停住时，它停在固定的高度上，只在那一条里找，找到的属性记一票。
+
+        首领只有一个标签，旁边没有别的标签可以先找；停住的那段时间够长（样本里十几帧）。
+        """
+        # 停住时图标顶边的高度（占画面高度的比例）：6 份样本里在 0.318–0.340，上下各留 0.03，下边再加图标的高度
+        top, bottom = 0.288, 0.370
+        height = image.bgr.shape[0]
         left, right = self.BOSS_BAND
-        for type_id, _ in self._finder.find(image, ((left, 0.0), (right, 1.0))):
+        strip: Rect = ((left, top), (right, bottom + self._finder.icon_height(image) / height))
+        for type_id, _ in self._finder.find(image, strip)[:1]:
             self._boss[type_id] += 1
 
     def _whole_rows(
@@ -380,7 +397,7 @@ class RouteMapReader:
         rows: list[tuple[tuple[str, ...], list[int], float]] = []
         for type_id, x0, y in self._finder.locate(image, first):
             top = max(y - rise, 0)
-            bottom = min(y + drop + self._finder.icon_height, height)
+            bottom = min(y + drop + self._finder.icon_height(image), height)
             labels = [(type_id, round(columns[0][0] * width) + x0, y)]
             for left, right in columns[1:]:
                 strip: Rect = ((left, top / height), (right, bottom / height))

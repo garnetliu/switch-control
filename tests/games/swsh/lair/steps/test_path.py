@@ -307,7 +307,7 @@ def test_handle_scientist_swaps_without_checking_screen_when_decision_is_to_swap
     assert sw.game.choices == [False, True]
     assert sw.game.team[0] == ("oranguru", 1.0)
     assert sw.game.expected_team == ["oranguru", "maractus", "galvantula", "fraxure"]
-    assert "oranguru" in sw.config.game_state_file.read_text(encoding="utf-8")
+    assert "oranguru" in sw.game.state_file.read_text(encoding="utf-8")
     messages = [record.getMessage() for record in caplog.records]
     assert not any("对不上" in message or "画面上" in message for message in messages)
 

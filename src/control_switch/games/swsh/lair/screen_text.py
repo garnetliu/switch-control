@@ -15,7 +15,7 @@ def normalize(text: str) -> str:
 
 def save_screenshot(sw: LairSession, image: ImageChecker, folder_name: str) -> None:
     """把认不出的这张截图存到日志目录的 folder_name 里，之后能对着看。"""
-    folder = sw.config.log_dir / folder_name
+    folder = sw.log_folder(folder_name)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{time.strftime('%Y%m%d-%H%M%S')}.jpg"
     image.save(str(path))

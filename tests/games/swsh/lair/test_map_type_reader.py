@@ -150,12 +150,12 @@ class AllTypesData:
     def __init__(self, real: GameData) -> None:
         self._real = real
 
-    def type_icons(self) -> dict[str, Any]:
-        return self._real.type_icons()
+    def type_icons(self, screen_height: int) -> dict[str, Any]:
+        return self._real.type_icons(screen_height)
 
     def rental_pokemon(self) -> dict[str, dict[str, Any]]:
         rentals = dict(self._real.rental_pokemon())
-        rentals["all-types"] = {"type_ids": list(self._real.type_icons())}
+        rentals["all-types"] = {"type_ids": list(self._real.type_icons(720))}
         return rentals
 
 
@@ -179,7 +179,7 @@ def test_update_with_three_labels_in_first_column_but_no_other_columns_returns_n
     data: GameData,
 ) -> None:
     """update：最左一列上下排了 3 个属性图标（一列最多找 3 个），另外三列什么都没有，凑不齐四列，返回 None。"""
-    icons = data.type_icons()
+    icons = data.type_icons(720)
     frame = np.zeros((720, 1280, 3), np.uint8)
     x = int(0.17 * 1280)
     for index, type_id in enumerate(["ice", "fire", "water"]):

@@ -3,6 +3,7 @@
 import logging
 import os
 import time
+from pathlib import Path
 from typing import cast
 
 from ruamel.yaml import YAML
@@ -15,8 +16,10 @@ from .snapshot import MAX_LIVES, Choice, GameStateSnapshot, Shiny
 
 
 class GameState:
-    def __init__(self, config: GameConfig, keep_path: bool = False):
+    def __init__(self, config: GameConfig, state_file: Path, keep_path: bool = False):
         self._config = config
+        # 这台机器的状态文件
+        self.state_file = state_file
         self._keep_path = keep_path
         self._yaml = YAML()
         state = self._load()
@@ -244,12 +247,12 @@ class GameState:
 
     def save(self) -> None:
         """把整个状态写进 YAML；先写临时文件再替换。"""
-        self._config.game_state_file.parent.mkdir(parents=True, exist_ok=True)
-        temp = self._config.game_state_file.with_suffix(".tmp")
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.state_file.with_suffix(".tmp")
         with temp.open("w", encoding="utf-8") as file:
             file.write("# 一局冒险的运行状态，机器写入\n")
             self._yaml.dump(self._to_dict(), file)
-        os.replace(temp, self._config.game_state_file)
+        os.replace(temp, self.state_file)
 
     def _should_unlock(self) -> bool:
         """这张锁定的图是不是该扔了。
@@ -264,9 +267,9 @@ class GameState:
 
     def _load(self) -> GameStateSnapshot | None:
         """读 YAML 快照并返回；文件不存在时返回 None。"""
-        if not self._config.game_state_file.exists():
+        if not self.state_file.exists():
             return None
-        with self._config.game_state_file.open(encoding="utf-8") as file:
+        with self.state_file.open(encoding="utf-8") as file:
             state = self._yaml.load(file)
         return state if state else None
 

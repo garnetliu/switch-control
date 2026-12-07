@@ -10,12 +10,14 @@ from control_switch.actions import (
     menu_options,
     move_menu_option,
     press_until,
+    press_until_changed,
     restart,
     wait_until,
 )
 from control_switch.games.swsh.lair import readers
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.games.swsh.lair.team_status import UNKNOWN_POKEMON
+from control_switch.types import Rect
 from control_switch.verify import ImageChecker
 from control_switch.verify.text import levenshtein
 
@@ -101,9 +103,9 @@ def _save_list_screenshots(sw: LairSession, results: list[bool]) -> None:
 
 def _save_screenshot(sw: LairSession, image: ImageChecker, kind: str, shiny: bool) -> Path:
     """存一张战果截图，返回存下的文件：闪光的存进 shiny_dir，文件名带 shiny-，Switch 自己也截一张
-    存进相册；不是闪光的存进 result_dir。kind 是 summary（资料页）或 list（带走列表）。
+    存进相册；不是闪光的存进这台机器的 results 文件夹。kind 是 summary（资料页）或 list（带走列表）。
     """
-    directory = sw.config.shiny_dir if shiny else sw.config.result_dir
+    directory = sw.config.shiny_dir if shiny else sw.log_folder("results")
     directory.mkdir(parents=True, exist_ok=True)
     name = f"shiny-{kind}" if shiny else kind
     path = directory / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}.jpg"
@@ -244,7 +246,7 @@ def _report(
     # 这一局存下的战果截图：开始时间之后存进闪光目录和战果目录的图片
     files = sorted(
         path
-        for directory in (sw.config.shiny_dir, sw.config.result_dir)
+        for directory in (sw.config.shiny_dir, sw.log_folder("results"))
         if directory.exists()
         for path in directory.glob("*.jpg")
         if path.stat().st_mtime >= game.started
@@ -384,27 +386,33 @@ def _summary_name(sw: LairSession, image: ImageChecker) -> str:
 
 
 def _back_to_scientist(sw: LairSession) -> None:
-    """一直按 B，直到出现「不带宝可梦回去了，你确定吗？」的是 / 否；光标不在「是」上就按上移到「是」。
+    """在带走列表上按 B 弹出「不带宝可梦回去了，你确定吗？」的是 / 否，光标在「是」上才按 A 确认。
 
-    光标停在「否」上时按 A 会回到带走的列表，后面再按 A 就把列表光标所在的那只带走了。
+    每一下都用 press_until_changed：按了之后是 / 否那一块一变就停，不补按。
+    按固定间隔一直按 B 的话，确认框还没画完第二下 B 就把它关掉了（采集卡的机器上出过），
+    之后的 A 按在带走列表上，就把列表光标所在的那只带走了。
     """
-    yes_no = list(sw.config.rects.yes_no)
-    image = press_until(
-        sw,
-        lambda: sw.click("B", 0),
-        lambda screen: (
-            screen.has_text(sw.config.rects.white_center_line1, "不带宝可梦回去")
+    rects = sw.config.rects
+    yes_no = list(rects.yes_no)
+    # 是 / 否两格合起来的那一块：确认框弹出、光标移动、确认框消失都会让它变
+    box: Rect = (yes_no[0][0], yes_no[1][1])
+
+    def shown(screen: ImageChecker) -> bool:
+        return (
+            screen.has_text(rects.white_center_line1, "不带宝可梦回去")
             and screen.selected(yes_no) >= 0
-        ),
-        "不带走的确认",
-    )
+        )
+
+    press_until_changed(sw, lambda: sw.click("B", 0), box, "按 B 弹出不带走的确认")
+    image = wait_until(sw, shown, "不带走的确认")
     if image.selected(yes_no) != 0:
-        press_until(
+        press_until_changed(sw, lambda: sw.click("DUP", 0), box, "不带走的确认的光标移一格")
+        wait_until(
             sw,
-            lambda: sw.click("DUP", 0),
-            lambda screen: screen.selected(yes_no) == 0,
+            lambda screen: shown(screen) and screen.selected(yes_no) == 0,
             "不带走的确认的光标在「是」上",
         )
+    press_until_changed(sw, lambda: sw.click("A", 0), box, "确认不带走")
 
 
 def _shiny_value(image: ImageChecker, sw: LairSession) -> float:

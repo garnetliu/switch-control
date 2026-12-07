@@ -8,7 +8,7 @@ import importlib
 import logging
 from collections.abc import Callable
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -62,7 +62,7 @@ def test_select_path_without_memory_reads_route_map_and_selects_route_by_screen(
     assert maps is not None
     assert maps["type"] == "2x2"
     assert maps["route"] == [[0, 0], *([row, col] for row, col in path), [4, 0]]
-    assert sw.config.game_state_file.exists()
+    assert sw.game.state_file.exists()
     assert run_plan.scoring_boss(sw) == "yveltal"
 
 
@@ -113,6 +113,41 @@ def test_select_target_without_memory_finds_configured_boss_in_legend_menu_by_te
     assert controller.pressed[:3] == ["A", "DDOWN", "A"]
 
 
+def test_select_target_without_memory_picks_first_menu_item_when_configured_boss_is_not_in_menu(
+    make_lair_session_without_memory: SessionFactory,
+    fake_images: Any,
+    controller: Any,
+    caplog: pytest.LogCaptureFixture,
+    data: GameData,
+) -> None:
+    """没破解：传说菜单里（tapu-koko、xerneas 的中文名和「不指定」）没有配置里的首领 tapu-lele：
+    改成选菜单第一项，不移光标，按 A 打开菜单后直接按 A 确认，返回 "tapu-koko"，记一条警告。
+
+    防的是：lite 上配置的首领不在这台机器的 Lair note 里，按文字找不到就报错停下（2026-12-06 真机）。
+    """
+    caplog.set_level(logging.DEBUG)
+    bosses = data.boss_pokemon()
+    names = [bosses[boss].name() for boss in ("tapu-koko", "xerneas")]
+    names.append("不指定")
+    legend = fake_images.add(
+        texts={RECTS.white_center_line1: "请问您要去找哪个宝可梦呢"},
+        menu=(RECTS.menu_search, menu_options(*names)),
+        selected=0,
+    )
+    lobby = fake_images.add(
+        menu=(RECTS.lobby_menu, menu_options("加入", "发起单人挑战！", "返回")), selected=0
+    )
+    lobby_solo = fake_images.add(
+        menu=(RECTS.lobby_menu, menu_options("加入", "发起单人挑战！", "返回")), selected=1
+    )
+    sw = make_lair_session_without_memory(
+        [legend, fake_images.add(), fake_images.add(black=True), lobby, lobby_solo]
+    )
+    assert module._select_target(sw) == "tapu-koko"
+    assert controller.pressed[:2] == ["A", "A"]
+    assert f"改成刷「{bosses['tapu-koko'].name()}」" in caplog.text
+
+
 def test_read_legends_without_memory_does_not_read_saved_legends(
     make_lair_session_without_memory: SessionFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -126,3 +161,20 @@ def test_read_legends_without_memory_does_not_read_saved_legends(
     caught = tuple(sw.config.lair_caught)
     module._read_legends(sw)
     assert tuple(sw.config.lair_caught) == caught
+
+
+IMAGES = Path(__file__).resolve().parents[4] / "images"
+
+
+@pytest.mark.parametrize(
+    ("name", "drawn"),
+    [("传说菜单-采集卡-半透明", False), ("传说菜单-采集卡-画完", True)],
+)
+def test_legend_menu_drawn_only_when_first_item_is_highlighted(name: str, drawn: bool) -> None:
+    """传说菜单画完没有：采集卡连着截到的两帧（1920×1080，图上的红框是存截图时画的），前一帧菜单还是半透明的、
+    位置没到位，四项的字都读得出来，不算画完；后一帧光标在第 1 项上，才算画完。
+    真机上拿前一帧的选项位置去认光标，多按了一次下，选成了第 2 项。
+    """
+    sw = SimpleNamespace(config=GameConfig())
+    image = ImageChecker((IMAGES / f"{name}.jpg").read_bytes())
+    assert module._legend_menu_drawn(sw, image) is drawn

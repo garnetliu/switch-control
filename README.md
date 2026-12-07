@@ -222,7 +222,7 @@ src/control_switch/
     │       ├── steps/             步骤：initialize、join、path、battle、catch、select_pokemon
     │       ├── game_config.py     配置：路径、界面区域、游戏参数
     │       ├── session.py         极巨大冒险的 Session，带着这一局的状态和游戏数据
-    │       ├── game_state.py      这一局的状态，存成 runs/state/game.yaml
+    │       ├── game_state.py      这一局的状态，每台机器存成 runs/state/game.机器名.yaml
     │       └── 其余文件            按 seed 算对手、读路线图、给首发和路线打分
     └── sv/                《宝可梦 朱/紫》
         ├── data/              图片数据（box_egg.png、sandwich_hand_free.png、sandwich_hand_grabbing.png）
@@ -234,9 +234,9 @@ src/control_switch/
 
 runs/                  运行时生成的，不进 git
 ├── logs/              日志，每个脚本一个目录：swsh-lair/、sv-outbreak/、sv-egg/
-│                      出错时这一局的截图写进 failed/；极巨大冒险不是闪光的战果截图在 swsh-lair/results/
+│                      出错时这一局的截图写进 failed/；极巨大冒险不是闪光的战果截图在 swsh-lair/results/机器名/
 ├── shinys/            闪光宝可梦的截图
-└── state/             极巨大冒险这一局的状态 game.yaml，用来断线恢复和 keep path
+└── state/             极巨大冒险这一局的状态 game.机器名.yaml（每台机器一个），用来断线恢复和 keep path
 
 scripts/               不属于包的脚本：找 Switch、离线算 seed 和伤害表、路由器查询、测速
 tests/                 测试，目录结构和 src/control_switch 对应；images/ 是测试用的真机截图

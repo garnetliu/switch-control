@@ -169,7 +169,7 @@ def test_boss_attack_defense_of_rhydon_against_tapu_lele(data: GameData) -> None
 
 def test_type_icons_are_grayscale_images_for_each_type(data: GameData) -> None:
     """type_icons：18 个属性各一张单通道图，冰属性的是 27x27。"""
-    icons = data.type_icons()
+    icons = data.type_icons(720)
     assert len(icons) == 18
     assert {"ice", "flying", "steel", "fighting", "electric"} <= set(icons)
     ice = icons["ice"]

@@ -31,10 +31,10 @@ class GameData:
         self._rental_damages_cache: dict[str, dict[str, list[float]]] | None = None
         self._boss_attack_defense_cache: dict[str, dict[str, list[float]]] | None = None
         self._max_move_rate_cache: dict[str, float] | None = None
-        self._type_icons_cache: dict[str, Any] | None = None
+        self._type_icons_cache: dict[int, dict[str, Any]] = {}
         self._name_aliases_cache: dict[str, list[str]] | None = None
-        self._ally_icons_cache: dict[str, Any] | None = None
-        self._opponent_icons_cache: dict[str, Any] | None = None
+        self._ally_icons_cache: dict[int, dict[str, Any]] = {}
+        self._opponent_icons_cache: dict[int, dict[str, Any]] = {}
         self._boss_data_cache: dict[str, dict] | None = None
         self._lair_events_cache: dict[str, dict[str, dict[str, list[str]]]] | None = None
         self._rental_objects_cache: dict[str, Pokemon] | None = None
@@ -135,40 +135,59 @@ class GameData:
             self._form_name_ids_cache = form_name_ids
         return form_name_ids
 
-    def type_icons(self) -> dict[str, Any]:
-        """路线图上的属性图标模板：{属性: 单通道黑白图}，和截图一样是原始大小。
+    def type_icons(self, screen_height: int) -> dict[str, Any]:
+        """路线图上的属性图标模板：{属性: 单通道黑白图}，缩放到 screen_height 行的画面上的大小。
 
-        图在 src/control_switch/games/swsh/data/type_icons/属性名.png，都是从真机截图上抠下来的。
+        图在 src/control_switch/games/swsh/data/type_icons/属性名.png，都是从真机 720 行的截图上抠下来的。
         """
-        type_icons = self._type_icons_cache
-        if type_icons is None:
-            type_icons = {
-                path.stem: cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
-                for path in sorted((self._directory / "type_icons").glob("*.png"))
-            }
-            self._type_icons_cache = type_icons
-        return type_icons
+        icons = self._type_icons_cache.get(screen_height)
+        if icons is None:
+            scale = self._icon_scale(screen_height)
+            icons = {}
+            for path in sorted((self._directory / "type_icons").glob("*.png")):
+                icon = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+                if icon is None:
+                    raise FileNotFoundError(f"读不出属性图标：{path}")
+                icons[path.stem] = cv2.resize(
+                    icon, None, fx=scale, fy=scale, interpolation=cv2.INTER_LINEAR
+                )
+            self._type_icons_cache[screen_height] = icons
+        return icons
 
-    def ally_icons(self) -> dict[str, Any]:
-        """队友图标（战斗画面左上角）：{name_id: 白底的彩色图标}，放大到屏幕上的大小。
+    def ally_icons(self, screen_height: int) -> dict[str, Any]:
+        """队友图标（战斗画面左上角）：{name_id: 白底的彩色图标}，放大到 screen_height 行的画面上的大小。
 
         从 data/pokemon_sprites/ 的上游精灵大图切出来，见 lair/sprite_icons.py。租借宝可梦和首领都在里面。
         """
-        icons = self._ally_icons_cache
-        if icons is None:
-            icons = load_icons(self._sprite_directory, self._icon_names(), ALLY_SCALE, gray=False)
-            self._ally_icons_cache = icons
-        return icons
-
-    def opponent_icons(self) -> dict[str, Any]:
-        """宝可梦列表上对手卡片的图标：{name_id: 白底的灰度图标}，放大到屏幕上的大小（只比明暗，因为屏幕上是红色的）。"""
-        icons = self._opponent_icons_cache
+        icons = self._ally_icons_cache.get(screen_height)
         if icons is None:
             icons = load_icons(
-                self._sprite_directory, self._icon_names(), OPPONENT_SCALE, gray=True
+                self._sprite_directory,
+                self._icon_names(),
+                ALLY_SCALE * self._icon_scale(screen_height),
+                gray=False,
             )
-            self._opponent_icons_cache = icons
+            self._ally_icons_cache[screen_height] = icons
         return icons
+
+    def opponent_icons(self, screen_height: int) -> dict[str, Any]:
+        """宝可梦列表上对手卡片的图标：{name_id: 白底的灰度图标}，放大到 screen_height 行的画面上的大小（只比明暗，因为屏幕上是红色的）。"""
+        icons = self._opponent_icons_cache.get(screen_height)
+        if icons is None:
+            icons = load_icons(
+                self._sprite_directory,
+                self._icon_names(),
+                OPPONENT_SCALE * self._icon_scale(screen_height),
+                gray=True,
+            )
+            self._opponent_icons_cache[screen_height] = icons
+        return icons
+
+    @staticmethod
+    def _icon_scale(screen_height: int) -> float:
+        """图标要缩放几倍：属性图标和精灵小图的倍数都是在 720 行的截图上量的，采集卡的画面是 1080 行。"""
+        measured_height = 720
+        return screen_height / measured_height
 
     def name_aliases(self) -> dict[str, list[str]]:
         """游戏画面上显示的名字和数据文件里的不一样的：{name_id: [画面上的名字, ...]}，当前语言的。

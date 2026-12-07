@@ -1,5 +1,7 @@
 """极巨大冒险用的 Session：还带着这一局的状态、游戏数据和 PK8 读取。"""
 
+from pathlib import Path
+
 from control_switch.clients import Pkhex
 from control_switch.device import Devices
 from control_switch.games.swsh.pk8 import Pk8Reader
@@ -20,9 +22,17 @@ class LairSession(Session):
 
     def __init__(self, settings: Settings, devices: Devices):
         super().__init__(GameConfig(), settings, devices)
-        self.game = GameState(self.config, keep_path=self.config.keep_path)
+        self.game = GameState(
+            self.config,
+            self.config.game_state_dir / f"game.{settings.switch}.yaml",
+            keep_path=self.config.keep_path,
+        )
         self.data = GameData(self.config)
         self.samples: Samples = NoSamples()
         self.pk8 = Pk8Reader(
             Pkhex(settings.pkhex_api_url), lambda address, size: self.memory.peek(address, size)
         )
+
+    def log_folder(self, name: str) -> Path:
+        """日志目录下这台机器自己的文件夹：log_dir/名字/机器名。几台机器同时跑时截图不混在一起，清日志也只清自己的。"""
+        return self.config.log_dir / name / self.switch

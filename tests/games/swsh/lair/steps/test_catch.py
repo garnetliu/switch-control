@@ -259,7 +259,7 @@ def test_catch_boss_throws_legendary_ball_and_returns_select_pokemon(
     assert sw.game.caught == [sw.game.boss]
     assert sw.game.num_caught == 4
     assert sw.game.balls == {"大师球": 2}
-    assert "tapu-lele" in sw.config.game_state_file.read_text(encoding="utf-8")
+    assert "tapu-lele" in sw.game.state_file.read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------- catch：打完的血量

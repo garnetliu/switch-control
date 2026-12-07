@@ -233,10 +233,9 @@ def lair_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]
             monkeypatch.setattr(GameConfig, name, value)
     monkeypatch.setattr(GameConfig, "boss", "tapu-lele")
     monkeypatch.setattr(GameConfig, "data_dir", data_dir)
-    monkeypatch.setattr(GameConfig, "game_state_file", root / "runs" / "state" / "game.yaml")
+    monkeypatch.setattr(GameConfig, "game_state_dir", root / "runs" / "state")
     log_dir = root / "runs" / "logs" / "swsh-lair"
     monkeypatch.setattr(GameConfig, "log_dir", log_dir)
-    monkeypatch.setattr(GameConfig, "result_dir", log_dir / "results")
     monkeypatch.setattr(GameConfig, "shiny_dir", root / "runs" / "shinys")
     # 不要比 1 秒短：第一次建 ImageChecker 要初始化 OCR
     monkeypatch.setattr(WaitConfig, "timeout", 1.0)

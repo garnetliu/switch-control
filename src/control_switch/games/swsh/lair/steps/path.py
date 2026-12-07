@@ -80,7 +80,7 @@ def _save_map(sw: LairSession, image: ImageChecker) -> None:
     maps = sw.game.maps
     assert maps is not None
     index = maps["current_index"]
-    picture = sw.config.log_dir / "maps" / f"{maps['type']}-{maps.get('layout')}-{index}.jpg"
+    picture = sw.log_folder("maps") / f"{maps['type']}-{maps.get('layout')}-{index}.jpg"
     if maps.get("layout") is None or picture.exists():
         return
     picture.parent.mkdir(parents=True, exist_ok=True)

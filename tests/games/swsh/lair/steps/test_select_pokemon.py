@@ -220,7 +220,7 @@ def test_select_pokemon_single_non_shiny_goes_back_to_scientist(
     assert controller.pressed == ["A", "DDOWN", "A", "B", "B", "A"]
     assert restarts == []
     assert "处理：不带走\n" in notifier_of(sw).sent[0][0]
-    assert files_in(sw.config.result_dir) == ["list.jpg"]
+    assert files_in(sw.log_folder("results")) == ["list.jpg"]
     assert not sw.config.shiny_dir.exists()
     assert notifier_of(sw).sent_everyone == []
 
@@ -309,7 +309,7 @@ def test_select_pokemon_single_shiny_is_taken_away(
     assert controller.pressed == ["A", "DDOWN", "A", "CAPTURE", "B", "CAPTURE", "A"]
     assert controller.sticks == []
     assert files_in(sw.config.shiny_dir) == ["shiny-list.jpg", "shiny-summary.jpg"]
-    assert not sw.config.result_dir.exists()
+    assert not sw.log_folder("results").exists()
     assert [text for text, _ in notifier_of(sw).sent_everyone] == ["闪光！第 1 只 斧牙龙"]
     summary_files = notifier_of(sw).sent_everyone[0][1]
     assert [kind(path) for path in summary_files] == ["shiny-summary.jpg"]
@@ -486,7 +486,7 @@ def test_select_pokemon_returns_done_after_restart_when_run_is_unspecified_and_p
     assert select_pokemon(sw) == "done"
     assert restarts == [sw]
     assert STOP_MESSAGE in caplog.messages
-    assert GameState(sw.config).unspecified is True
+    assert GameState(sw.config, sw.game.state_file).unspecified is True
 
 
 def test_select_pokemon_without_catch_returns_done_after_restart_when_run_is_unspecified_and_path_stays_locked(
@@ -508,7 +508,7 @@ def test_select_pokemon_without_catch_returns_done_after_restart_when_run_is_uns
     assert select_pokemon(sw) == "done"
     assert restarts == [sw]
     assert STOP_MESSAGE in caplog.messages
-    assert GameState(sw.config).unspecified is True
+    assert GameState(sw.config, sw.game.state_file).unspecified is True
 
 
 def test_select_pokemon_returns_join_and_does_not_log_stop_when_run_is_specified(
@@ -1021,12 +1021,12 @@ def test_report_attaches_screenshots_saved_since_the_run_started(
     """战报附上这一局开始之后存下的战果截图（闪光目录和战果目录里的 .jpg）：开始之前的旧图不附。"""
     sw = make_lair_session()
     finished_run(sw, prepare_run, ["fraxure"])
-    old = sw.config.result_dir / "old.jpg"
+    old = sw.log_folder("results") / "old.jpg"
     old.parent.mkdir(parents=True)
     old.write_bytes(b"old")
     past = time.time() - 1000
     os.utime(old, (past, past))
-    new_result = sw.config.result_dir / "new-result.jpg"
+    new_result = sw.log_folder("results") / "new-result.jpg"
     new_result.write_bytes(b"new")
     sw.config.shiny_dir.mkdir(parents=True)
     new_shiny = sw.config.shiny_dir / "new-shiny.jpg"

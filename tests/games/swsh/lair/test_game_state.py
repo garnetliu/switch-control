@@ -1,6 +1,6 @@
 """control_switch.games.swsh.lair.game_state：一局冒险的状态和 keep path 的锁定、解锁。
 
-GameConfig 用子类把 game_state_file 指到 pytest 的临时目录，不读写仓库里真实的状态文件；
+GameConfig 用子类把 game_state_dir 指到 pytest 的临时目录，不读写仓库里真实的状态文件；
 boss 也由子类指定，不依赖 GameConfig.boss 的默认值。keep_path 在创建 GameState 时传进去。
 """
 
@@ -17,13 +17,18 @@ OTHER_BOSS = "xerneas"
 
 
 def make_config(directory: Path, boss_name: str = BOSS) -> GameConfig:
-    """game_state_file 在临时目录里、boss 固定的配置。"""
+    """状态文件的目录在临时目录里、boss 固定的配置。"""
 
     class TmpConfig(GameConfig):
-        game_state_file = directory / "runs" / "state" / "game.yaml"
+        game_state_dir = directory / "runs" / "state"
         boss = boss_name
 
     return TmpConfig()
+
+
+def state_file(config: GameConfig) -> Path:
+    """测试里这台机器的状态文件。"""
+    return config.game_state_dir / "game.living.yaml"
 
 
 @pytest.fixture
@@ -39,7 +44,7 @@ def finished_run(
 
     keep_path 是创建 GameState 时传的值。
     """
-    state = GameState(config, keep_path=keep_path)
+    state = GameState(config, state_file(config), keep_path=keep_path)
     state.num_caught = 4
     state.caught = ["a", "b", "c", "d"]
     state.faints = [faints, 0, 0]
@@ -50,7 +55,7 @@ def finished_run(
 
 def test_new_state_without_file_uses_defaults(config: GameConfig) -> None:
     """没有状态文件时用默认值创建：boss 是配置里的，其余是空值，不会创建文件。"""
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     assert state.boss == BOSS
     assert state.lock_path is False
     assert state.seed is None
@@ -74,12 +79,12 @@ def test_new_state_without_file_uses_defaults(config: GameConfig) -> None:
     assert state.boss_score == 0.0
     assert state.balls == {}
     assert state.started == 0.0
-    assert not config.game_state_file.exists()
+    assert not state_file(config).exists()
 
 
 def test_save_then_reload_reads_back_same_values(config: GameConfig) -> None:
     """save 之后再建一个 GameState，读回来的值一样，包括 fielded、choices、stage_score、boss_score。"""
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     state.boss = OTHER_BOSS
     state.lock_path = True
     state.seed = 3076008315599927110
@@ -103,7 +108,7 @@ def test_save_then_reload_reads_back_same_values(config: GameConfig) -> None:
     state.started = 1234.5
     state.save()
 
-    again = GameState(config)
+    again = GameState(config, state_file(config))
     assert again.boss == OTHER_BOSS
     assert again.lock_path is True
     assert again.seed == 3076008315599927110
@@ -129,7 +134,7 @@ def test_save_then_reload_reads_back_same_values(config: GameConfig) -> None:
 
 def test_save_reload_keeps_maps_and_shinies(config: GameConfig) -> None:
     """save 之后读回来：路线图 maps 和闪光记录 shinies 里的嵌套内容一样。"""
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     state.maps = {
         "type": "2x3",
         "layout": 4,
@@ -140,26 +145,26 @@ def test_save_reload_keeps_maps_and_shinies(config: GameConfig) -> None:
     state.shinies = [{"time": "2026-11-22 10:00:00", "round": 3, "stage": 2, "pokemon": "ditto"}]
     state.save()
 
-    again = GameState(config)
+    again = GameState(config, state_file(config))
     assert again.maps == state.maps
     assert again.shinies == state.shinies
 
 
 def test_save_creates_parent_directory_and_leaves_no_temp_file(config: GameConfig) -> None:
     """save：目录不存在时先创建，写完后没有留下 .tmp 文件。"""
-    GameState(config).save()
-    assert config.game_state_file.exists()
-    assert not config.game_state_file.with_suffix(".tmp").exists()
+    GameState(config, state_file(config)).save()
+    assert state_file(config).exists()
+    assert not state_file(config).with_suffix(".tmp").exists()
 
 
 def test_old_state_file_without_new_keys_reads_defaults(config: GameConfig) -> None:
     """旧的状态文件没有 fielded、choices、stage_score、boss_score 这 4 个键，读出来是默认值，其余键照读。"""
-    config.game_state_file.parent.mkdir(parents=True)
-    config.game_state_file.write_text(
+    state_file(config).parent.mkdir(parents=True)
+    state_file(config).write_text(
         f"boss: {OTHER_BOSS}\nseed: 99\nnum_caught: 2\nroute_score: 0.5\nfaints:\n- 1\n",
         encoding="utf-8",
     )
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     assert state.boss == OTHER_BOSS
     assert state.seed == 99
     assert state.num_caught == 2
@@ -173,16 +178,16 @@ def test_old_state_file_without_new_keys_reads_defaults(config: GameConfig) -> N
 
 def test_empty_state_file_is_treated_as_missing(config: GameConfig) -> None:
     """状态文件是空的时按没有文件处理，用默认值。"""
-    config.game_state_file.parent.mkdir(parents=True)
-    config.game_state_file.write_text("", encoding="utf-8")
-    state = GameState(config)
+    state_file(config).parent.mkdir(parents=True)
+    state_file(config).write_text("", encoding="utf-8")
+    state = GameState(config, state_file(config))
     assert state.boss == BOSS
     assert state.seed is None
 
 
 def test_lives_is_four_minus_total_faints(config: GameConfig) -> None:
     """lives：4 减去各关倒下次数的合计。"""
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     assert state.lives == 4
     state.faints = [1, 0, 2]
     assert state.lives == 1
@@ -190,7 +195,7 @@ def test_lives_is_four_minus_total_faints(config: GameConfig) -> None:
 
 def test_start_run_clears_this_run_data(config: GameConfig) -> None:
     """start_run：清掉这一局的数据（包括 fielded、choices），记下开始时间，并写进文件。"""
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     state.num_caught = 3
     state.caught = ["a", "b", "c"]
     state.faints = [1, 0]
@@ -211,14 +216,14 @@ def test_start_run_clears_this_run_data(config: GameConfig) -> None:
     # 不属于这一局的数据不清
     assert state.lock_results == [True]
     assert state.seed == 7
-    again = GameState(config)
+    again = GameState(config, state_file(config))
     assert again.fielded == []
     assert again.started == state.started
 
 
 def test_start_run_resets_current_index_when_maps_exist(config: GameConfig) -> None:
     """start_run：maps 不为空时 current_index 归零，maps 的其余内容不变。"""
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     state.maps = {
         "type": "2x2",
         "layout": 1,
@@ -234,14 +239,14 @@ def test_start_run_resets_current_index_when_maps_exist(config: GameConfig) -> N
 
 def test_start_run_keeps_maps_none(config: GameConfig) -> None:
     """start_run：maps 是 None 时仍然是 None。"""
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     state.start_run()
     assert state.maps is None
 
 
 def locked_state(config: GameConfig, seed: int = 5) -> GameState:
     """锁定了的状态：带着初始宝可梦、路线、分数、胜负记录。"""
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     state.lock_path = True
     state.seed = seed
     state.lock_results = [True, False]
@@ -289,7 +294,7 @@ def test_check_keep_with_different_seed_clears_keep_path_data(config: GameConfig
     assert state.lock_results == [True, False]
     assert state.caught_total == 5
     assert len(state.shinies) == 1
-    assert GameState(config).seed == 6
+    assert GameState(config, state_file(config)).seed == 6
 
 
 def test_check_keep_with_different_boss_also_clears_lock_results(config: GameConfig) -> None:
@@ -339,7 +344,7 @@ def test_finish_run_with_keep_path_false_does_not_lock(config: GameConfig) -> No
 
 def test_finish_run_without_keep_path_argument_does_not_lock(config: GameConfig) -> None:
     """finish_run：创建 GameState 时不传 keep_path（默认 False）也不锁定。"""
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     state.num_caught = 4
     state.dynite_ore = 50
     state.started = time.time() - 300
@@ -362,7 +367,7 @@ def test_finish_run_locks_when_dynite_ore_was_never_read(config: GameConfig) -> 
     极矿石数量未知，不能拿它当成 0 个而不锁定：赢了、倒下次数和用时都在范围内，照样锁定这张图。
     极矿石只在锁定后交罚款的那段对话里才显示，这里不锁定就永远锁不上了。
     """
-    state = GameState(config, keep_path=True)
+    state = GameState(config, state_file(config), keep_path=True)
     state.num_caught = 4
     state.faints = [0, 0, 0]
     state.started = time.time() - 300
@@ -373,9 +378,9 @@ def test_finish_run_locks_when_dynite_ore_was_never_read(config: GameConfig) -> 
 
 def won_state_from_file(config: GameConfig, text: str) -> GameState:
     """状态文件是 text 的新建状态：赢了、用时和倒下次数在范围内，keep_path 开着。"""
-    config.game_state_file.parent.mkdir(parents=True, exist_ok=True)
-    config.game_state_file.write_text(text, encoding="utf-8")
-    state = GameState(config, keep_path=True)
+    state_file(config).parent.mkdir(parents=True, exist_ok=True)
+    state_file(config).write_text(text, encoding="utf-8")
+    state = GameState(config, state_file(config), keep_path=True)
     state.num_caught = 4
     state.faints = [0, 0, 0]
     state.started = time.time() - 300
@@ -399,10 +404,10 @@ def test_old_state_file_with_enough_dynite_ore_locks(config: GameConfig) -> None
 
 def test_assigning_dynite_ore_makes_it_known_after_save_and_reload(config: GameConfig) -> None:
     """给 dynite_ore 赋值（读到了）之后存档再读回来，极矿石还是已知的：只剩 3 个时不锁定。"""
-    state = GameState(config, keep_path=True)
+    state = GameState(config, state_file(config), keep_path=True)
     state.dynite_ore = 3
     state.save()
-    again = GameState(config, keep_path=True)
+    again = GameState(config, state_file(config), keep_path=True)
     again.num_caught = 4
     again.faints = [0, 0, 0]
     again.started = time.time() - 300
@@ -411,9 +416,9 @@ def test_assigning_dynite_ore_makes_it_known_after_save_and_reload(config: GameC
 
 def test_unread_dynite_ore_stays_unknown_after_save_and_reload(config: GameConfig) -> None:
     """没读到过极矿石的状态存档再读回来，还是未知：赢了照样锁定。"""
-    state = GameState(config, keep_path=True)
+    state = GameState(config, state_file(config), keep_path=True)
     state.save()
-    again = GameState(config, keep_path=True)
+    again = GameState(config, state_file(config), keep_path=True)
     again.num_caught = 4
     again.faints = [0, 0, 0]
     again.started = time.time() - 300
@@ -481,7 +486,7 @@ def test_finish_run_saves_state_to_file(config: GameConfig) -> None:
     """finish_run：结束时把状态写进文件，重新读出来锁定状态和胜负记录一致。"""
     state = finished_run(config, keep_path=True)
     state.finish_run([])
-    again = GameState(config)
+    again = GameState(config, state_file(config))
     assert again.lock_path is True
     assert again.lock_results == [True]
     assert again.path_results == [True]
@@ -489,7 +494,7 @@ def test_finish_run_saves_state_to_file(config: GameConfig) -> None:
 
 def test_should_unlock_before_window_needs_early_fails(config: GameConfig) -> None:
     """_should_unlock：没打满 lock_window_rounds 局时，输 1 局不解锁，输满 lock_early_fails（2）局解锁。"""
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     state.path_results = [True, False, True]
     assert state._should_unlock() is False
     state.path_results = [True, False, True, False]
@@ -498,7 +503,7 @@ def test_should_unlock_before_window_needs_early_fails(config: GameConfig) -> No
 
 def test_should_unlock_after_window_uses_win_rate(config: GameConfig) -> None:
     """_should_unlock：打满 10 局后，胜率 90%（不低于 lock_min_win_rate）不解锁，80% 解锁。"""
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     state.path_results = [True] * 9 + [False]
     assert state._should_unlock() is False
     state.path_results = [True] * 8 + [False] * 2
@@ -507,25 +512,25 @@ def test_should_unlock_after_window_uses_win_rate(config: GameConfig) -> None:
 
 def test_unspecified_defaults_to_false_without_file(config: GameConfig) -> None:
     """没有状态文件时 unspecified 是 False。"""
-    assert GameState(config).unspecified is False
+    assert GameState(config, state_file(config)).unspecified is False
 
 
 def test_unspecified_is_saved_and_read_back(config: GameConfig) -> None:
     """unspecified 设成 True 后 save，再建一个 GameState 读回来还是 True；设成 False 再存读回来是 False。"""
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     state.unspecified = True
     state.save()
-    assert GameState(config).unspecified is True
+    assert GameState(config, state_file(config)).unspecified is True
     state.unspecified = False
     state.save()
-    assert GameState(config).unspecified is False
+    assert GameState(config, state_file(config)).unspecified is False
 
 
 def test_old_state_file_without_unspecified_reads_false(config: GameConfig) -> None:
     """旧的状态文件里没有 unspecified 这一项，读出来是 False，其余键照读。"""
-    config.game_state_file.parent.mkdir(parents=True)
-    config.game_state_file.write_text(f"boss: {OTHER_BOSS}\nseed: 99\n", encoding="utf-8")
-    state = GameState(config)
+    state_file(config).parent.mkdir(parents=True)
+    state_file(config).write_text(f"boss: {OTHER_BOSS}\nseed: 99\n", encoding="utf-8")
+    state = GameState(config, state_file(config))
     assert state.unspecified is False
     assert state.boss == OTHER_BOSS
     assert state.seed == 99
@@ -536,25 +541,29 @@ def test_old_state_file_without_unspecified_reads_false(config: GameConfig) -> N
 
 def test_planned_defaults_to_empty_without_file(config: GameConfig) -> None:
     """没有状态文件时 planned 是空的。"""
-    assert GameState(config).planned == []
+    assert GameState(config, state_file(config)).planned == []
 
 
 def test_planned_is_saved_as_event_and_swap_pairs_and_read_back_equal(config: GameConfig) -> None:
     """planned 存进快照再读回来一样：每一项是（事件，换不换），读回来还是 tuple；YAML 里是 [事件, 换不换] 的列表。"""
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     state.planned = [("scientist", True), ("catch", False), ("catch", True)]
     state.save()
-    text = config.game_state_file.read_text(encoding="utf-8")
+    text = state_file(config).read_text(encoding="utf-8")
     assert "planned:" in text
     assert "scientist" in text
-    assert GameState(config).planned == [("scientist", True), ("catch", False), ("catch", True)]
+    assert GameState(config, state_file(config)).planned == [
+        ("scientist", True),
+        ("catch", False),
+        ("catch", True),
+    ]
 
 
 def test_old_state_file_without_planned_reads_empty(config: GameConfig) -> None:
     """旧的状态文件没有 planned 这一项：读出来是空的，其余键照读。"""
-    config.game_state_file.parent.mkdir(parents=True)
-    config.game_state_file.write_text(f"boss: {OTHER_BOSS}\nseed: 99\n", encoding="utf-8")
-    state = GameState(config)
+    state_file(config).parent.mkdir(parents=True)
+    state_file(config).write_text(f"boss: {OTHER_BOSS}\nseed: 99\n", encoding="utf-8")
+    state = GameState(config, state_file(config))
     assert state.seed == 99
     assert state.planned == []
 
@@ -565,7 +574,7 @@ def test_check_keep_that_does_not_keep_clears_planned(config: GameConfig) -> Non
     state.planned = [("catch", True)]
     assert state.check_keep(BOSS, 6) is False
     assert state.planned == []
-    assert GameState(config).planned == []
+    assert GameState(config, state_file(config)).planned == []
 
 
 def test_check_keep_that_keeps_leaves_planned(config: GameConfig) -> None:
@@ -578,11 +587,11 @@ def test_check_keep_that_keeps_leaves_planned(config: GameConfig) -> None:
 
 def test_start_run_does_not_clear_planned(config: GameConfig) -> None:
     """start_run 不清 planned（锁定的图下一局照用），存档里也还在。"""
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     state.planned = [("catch", True)]
     state.start_run()
     assert state.planned == [("catch", True)]
-    assert GameState(config).planned == [("catch", True)]
+    assert GameState(config, state_file(config)).planned == [("catch", True)]
 
 
 # ---------------------------------------------------------------- switch_boss
@@ -590,7 +599,7 @@ def test_start_run_does_not_clear_planned(config: GameConfig) -> None:
 
 def test_switch_boss_to_different_boss_clears_old_boss_records(config: GameConfig) -> None:
     """switch_boss：换了首领，上一只的胜负、抓到的数量、闪光都清掉，boss 记成新的。"""
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     state.lock_results = [True, False]
     state.caught_total = 7
     state.shinies = [{"time": "t", "round": 1, "stage": 1, "pokemon": "x"}]  # type: ignore[list-item]
@@ -603,7 +612,7 @@ def test_switch_boss_to_different_boss_clears_old_boss_records(config: GameConfi
 
 def test_switch_boss_to_same_boss_keeps_records(config: GameConfig) -> None:
     """switch_boss：首领没变，记录原样保留。"""
-    state = GameState(config)
+    state = GameState(config, state_file(config))
     state.lock_results = [True, False]
     state.caught_total = 7
     state.switch_boss(BOSS)
