@@ -34,7 +34,7 @@ class WaitConfig:
     # 等画面变化和操作超时
     timeout = 60.0
     # 两次截图之间的间隔
-    interval = 0.1
+    interval = 0.2
     # press_until 按一下之后最多看几秒画面，没变就再按。所有 press_until 都用这一个
     press_interval = 0.3
     # 推一下摇杆保持多久，光标正好移一格

@@ -46,3 +46,4 @@ def press_until_changed(
                 raise TimeoutError(f"按了 30 秒 {what} 那块画面一直没变化（手柄或采集卡可能坏了）")
             if now >= retry_at:
                 break  # interval 内没变 → 多半吞键 → 跳出去重按
+            time.sleep(sw.config.wait.interval)

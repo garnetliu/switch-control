@@ -20,7 +20,7 @@ def press_until(
 ) -> ImageChecker:
     """一直做 action（按键、推摇杆），直到 condition(截图) 为真，返回那张截图。
 
-    先做一次再看画面；做完之后 interval 秒里一直看画面，满足就返回，没满足就再做一次。
+    先做一次再看画面；做完之后 interval 秒里每隔 sw.config.wait.interval 秒看一次画面，满足就返回，没满足就再做一次。
     timeout: 最多等几秒，超时抛 TimeoutError。
     what: 在等什么，写进超时的报错里。
     interval: 做完一次之后，最多看几秒画面再做下一次。
@@ -37,6 +37,8 @@ def press_until(
         # 到了总超时就不再看了，不然会比 timeout 多等一整个 interval
         retry_at = min(time.monotonic() + interval, deadline)
         while time.monotonic() < retry_at:
+            # 两次看画面之间等一下：采集卡一秒能截几十帧，不等会一帧接一帧地识别，白占 CPU
+            time.sleep(sw.config.wait.interval)
             image = capture(sw, what)
             if condition(image):
                 logging.debug(what)
