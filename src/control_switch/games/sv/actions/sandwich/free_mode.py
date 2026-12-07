@@ -21,7 +21,10 @@ def selected_item(image: ImageChecker) -> str | None:
     def yellow(row: int) -> float:
         top = list_top + list_row * row
         return image.color_ratio(
-            ((0.05, top + 0.01), (0.45, top + list_row - 0.01)), (20, 150, 180), (35, 255, 255)
+            ((0.05, top + 0.01), (0.45, top + list_row - 0.01)),
+            (20, 150, 180),
+            (35, 255, 255),
+            label=f"材料第{row}行",
         )
 
     row = max(range(10), key=yellow)
@@ -29,7 +32,7 @@ def selected_item(image: ImageChecker) -> str | None:
         return None
     top = list_top + list_row * row
     # 选中的行底色有花纹，名字后面会多读出几个「。」
-    text = image.read_text(((0.10, top), (0.37, top + list_row)))
+    text = image.read_text(((0.10, top), (0.37, top + list_row)), label="选中的材料")
     # 只有一个字的名字（盐、醋）读不出来，返回「？」，这样往下找的时候不会卡在这一行
     return re.sub(r"[。.·…\s]+", "", text) or "？"
 

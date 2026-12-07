@@ -20,9 +20,9 @@ def menu_last_item(
 
     菜单只跟着对话出现时传 dialog（对话文字的范围）：那里没有文字就当作没有菜单。
     """
-    if dialog is not None and not screen.read_text(dialog):
+    if dialog is not None and not screen.read_text(dialog, label="菜单前的对话"):
         return ""
-    found = screen.find_menu(area)
+    found = screen.find_menu(area, label="菜单")
     if found is None:
         return ""
     _, options = found
@@ -31,7 +31,7 @@ def menu_last_item(
 
 def menu_options(screen: ImageChecker, area: Rect) -> list[tuple[str, Rect]]:
     """area 里的菜单的选项（文字，位置），从上到下；没有菜单返回空列表。"""
-    found = screen.find_menu(area)
+    found = screen.find_menu(area, label="菜单")
     if found is None:
         return []
     _, options = found
@@ -72,7 +72,7 @@ def move_menu_option(
         index = target
 
     for _ in range(len(rects)):
-        current = image.selected(rects)
+        current = image.selected(rects, label=f"{what}的选中项")
         if current == index:
             if label is not None:
                 logging.info(f"{what}选中了「{label}」")
@@ -80,7 +80,9 @@ def move_menu_option(
         image = press_until(
             sw,
             move,
-            lambda screen, before=current: screen.selected(rects) not in (before, -1),
+            lambda screen, before=current: (
+                screen.selected(rects, label=f"{what}的选中项") not in (before, -1)
+            ),
             f"{what}的光标移一格",
             # 选中的底色是慢慢换过去的，换的过程中认不出选中了哪一项；隔 0.5 秒就补按会多移一格
             # （真机上大厅菜单从第 1 项直接到了第 3 项），所以隔 1 秒

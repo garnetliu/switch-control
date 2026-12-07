@@ -20,11 +20,16 @@ from .types import MenuCursor
 def has_dialog_box(image: ImageChecker, config: SvConfig) -> bool:
     """下方有对话框：左上角是黄色，框里大部分是暗色。"""
     # 对话框左上角的黄色小角标，黄色占比超过 0.3
-    if image.color_ratio(((0.251, 0.724), (0.271, 0.741)), (20, 150, 180), (35, 255, 255)) <= 0.3:
+    if (
+        image.color_ratio(
+            ((0.251, 0.724), (0.271, 0.741)), (20, 150, 180), (35, 255, 255), label="对话框角标"
+        )
+        <= 0.3
+    ):
         return False
     # 框里的暗色底（BGR 三个通道都小于 60）占比超过 0.8。左边从文字左边缘之前开始，
     # 右边停在右下角翻页的小三角之前，左右离暗色底的边缘一样远（1080p 下暗色底 0.255 到 0.744）
-    body = image.crop(((0.279, 0.75), (0.721, 0.88)))
+    body = image.crop(((0.279, 0.75), (0.721, 0.88)), label="对话框暗底")
     dark = body.max(axis=2) < 60
     return float(dark.mean()) > 0.8
 
@@ -34,22 +39,27 @@ def is_dialog(image: ImageChecker, config: SvConfig) -> bool:
     if not has_dialog_box(image, config):
         return False
     # 右下角翻页的小三角（▽）：白色像素占比超过 0.03
-    return image.color_ratio(((0.705, 0.845), (0.745, 0.900)), (0, 0, 200), (180, 60, 255)) > 0.03
+    return (
+        image.color_ratio(
+            ((0.705, 0.845), (0.745, 0.900)), (0, 0, 200), (180, 60, 255), label="翻页三角"
+        )
+        > 0.03
+    )
 
 
 def is_battle_menu(image: ImageChecker, config: SvConfig) -> bool:
     """野生宝可梦战斗的指令菜单（战斗、宝可梦、包包、逃走）：右下角最后一行是「逃走」。"""
-    return "逃走" in image.read_text(((0.81, 0.89), (0.89, 0.96)))
+    return "逃走" in image.read_text(((0.81, 0.89), (0.89, 0.96)), label="战斗菜单逃走")
 
 
-def gradient_arrow(image: ImageChecker, area: Rect, config: SvConfig) -> bool:
+def gradient_arrow(image: ImageChecker, area: Rect, config: SvConfig, label: str) -> bool:
     """区域里有选中用的渐变箭头：黄绿色和青色的像素都够多。"""
     (left, top), (right, bottom) = area
     size = (right - left) * (bottom - top)
     # 黄绿色、青色的像素数占整张截图的比例，黄绿色超过 0.0002、青色超过 0.0001 才算有箭头
     return (
-        image.color_ratio(area, (30, 150, 200), (48, 255, 255)) * size > 0.0002
-        and image.color_ratio(area, (75, 100, 150), (105, 255, 255)) * size > 0.0001
+        image.color_ratio(area, (30, 150, 200), (48, 255, 255), label=label) * size > 0.0002
+        and image.color_ratio(area, (75, 100, 150), (105, 255, 255), label=label) * size > 0.0001
     )
 
 
@@ -57,7 +67,7 @@ def is_prompt(image: ImageChecker, config: SvConfig) -> bool:
     """对话框带选择框（「是 / 否」）：选择框里有选中的箭头。"""
     # 选择框的箭头在这个范围里
     return has_dialog_box(image, config) and gradient_arrow(
-        image, ((0.7156, 0.5435), (0.762, 0.7194)), config
+        image, ((0.7156, 0.5435), (0.762, 0.7194)), config, "选择框箭头"
     )
 
 
@@ -71,7 +81,9 @@ def is_overworld(image: ImageChecker, config: SvConfig) -> bool:
     # 亮度下限 245：画面完全亮起来时圆点亮度是 252 到 255，飞行落地、读档后画面从黑慢慢变亮，
     # 没亮完时人还不能动，不算野外（见 docs/实测-野外判定.md）
     if (
-        image.color_ratio(((0.9016, 0.8222), (0.9109, 0.8389)), (20, 150, 245), (35, 255, 255))
+        image.color_ratio(
+            ((0.9016, 0.8222), (0.9109, 0.8389)), (20, 150, 245), (35, 255, 255), label="小地图圆点"
+        )
         <= 0.8
     ):
         return False
@@ -92,7 +104,8 @@ def is_overworld(image: ImageChecker, config: SvConfig) -> bool:
         (
             (center_x - outer * height / width, center_y - outer),
             (center_x + outer * height / width, center_y + outer),
-        )
+        ),
+        "小地图外圈",
     )
     angles = np.linspace(0, 2 * np.pi, 360, endpoint=False)
     cx, cy = center_x * width, center_y * height
@@ -136,7 +149,9 @@ def is_picnic(image: ImageChecker, config: SvConfig) -> bool:
     )
     for name, rect in icons:
         template = _picnic_icon(name)
-        white = cv2.inRange(image.crop(rect, "hsv"), (0, 0, 200), (180, 40, 255))
+        white = cv2.inRange(
+            image.crop(rect, "hsv", label=f"野餐按键{name}"), (0, 0, 200), (180, 40, 255)
+        )
         white = cv2.resize(white, template.shape[::-1], interpolation=cv2.INTER_NEAREST) > 0
         if float(np.mean(white == template)) < 0.9:
             return False
@@ -174,14 +189,17 @@ def menu_cursor(image: ImageChecker, config: SvConfig) -> MenuCursor | None:
     ]
     lower, upper = config.menu.yellow
     ratio, cursor = max(
-        ((image.color_ratio(rect, lower, upper), cursor) for cursor, rect in places),
+        (
+            (image.color_ratio(rect, lower, upper, label="主菜单光标"), cursor)
+            for cursor, rect in places
+        ),
         key=lambda item: item[0],
     )
     if ratio <= config.menu.ratio:
         return None
     # 右边面板的标题「主菜单」（过渡中半透明的画面里也读得出来）
     title: Rect = ((0.69, 0.165), (0.77, 0.208))
-    return cursor if "主菜单" in image.read_text(title) else None
+    return cursor if "主菜单" in image.read_text(title, label="主菜单标题") else None
 
 
 def menu_row(image: ImageChecker, config: SvConfig) -> int:
@@ -208,7 +226,9 @@ def box_title(sw: SvSession) -> int:
             if (
                 match := re.search(
                     r"盒子\s*(\d+)",
-                    unicodedata.normalize("NFKC", image.read_text(((0.34, 0.11), (0.56, 0.165)))),
+                    unicodedata.normalize(
+                        "NFKC", image.read_text(((0.34, 0.11), (0.56, 0.165)), label="盒子编号")
+                    ),
                 )
             )
             else None

@@ -6,4 +6,4 @@ def panel_species(image: ImageChecker) -> str:
 
     第一行是名字，外国来的宝可梦名字是外文（英文的百变怪叫 Ditto），种类名一直是游戏的语言。
     """
-    return image.read_text(((0.735, 0.08), (0.86, 0.125)))
+    return image.read_text(((0.735, 0.08), (0.86, 0.125)), label="种类名")

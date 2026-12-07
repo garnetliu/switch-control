@@ -58,7 +58,9 @@ def wait_rental_dialog_gone(sw: LairSession) -> ImageChecker:
     rect = sw.config.rects.rental_dialog
     return wait_until(
         sw,
-        lambda screen: not screen.has_color(rect, lower, upper, ratio),
+        lambda screen: (
+            not screen.has_color(rect, lower, upper, ratio, label="选宝可梦界面的对话框")
+        ),
         "选宝可梦界面的对话框消失",
     )
 
@@ -79,18 +81,24 @@ def read_rentals(sw: LairSession) -> list[str]:
 def _read_card(sw: LairSession, image: ImageChecker, rects: RentalCardRects) -> CardText:
     """读一张卡片：名字、属性标签、特性、四个招式。"""
     return CardText(
-        name=_normalize(image.read_text(rects.name)),
+        name=_normalize(image.read_text(rects.name, label="租借宝可梦的名字")),
         types=_read_types(sw, image, rects),
-        ability=_normalize(image.read_text(rects.ability)),
+        ability=_normalize(image.read_text(rects.ability, label="租借宝可梦的特性")),
         moves=frozenset(
-            move for move in (_normalize(image.read_text(rect)) for rect in rects.moves) if move
+            move
+            for move in (
+                _normalize(image.read_text(rect, label="租借宝可梦的招式")) for rect in rects.moves
+            )
+            if move
         ),
     )
 
 
 def _read_types(sw: LairSession, image: ImageChecker, rects: RentalCardRects) -> frozenset[str]:
     """读属性标签：区域里认出的文字里包含哪些属性名（一个或两个）。"""
-    texts = [_normalize(text) for text, _ in image.text_lines(rects.types)]
+    texts = [
+        _normalize(text) for text, _ in image.text_lines(rects.types, label="租借宝可梦的属性")
+    ]
     return frozenset(
         type_name for type_name in _type_names(sw) if any(type_name in t for t in texts)
     )
@@ -147,7 +155,10 @@ def _similar(read: str, expected: str) -> bool:
 
 def read_swap_hps(sw: LairSession, image: ImageChecker) -> list[float] | None:
     """换不换的界面上队伍四只的血量比例，自上而下（第一只是自己）；四行「现在/上限」没读全返回 None。"""
-    lines = sorted(image.text_lines(sw.config.rects.swap_hp), key=lambda line: line[1][0][1])
+    lines = sorted(
+        image.text_lines(sw.config.rects.swap_hp, label="队伍的血量"),
+        key=lambda line: line[1][0][1],
+    )
     found = [match for text, _ in lines if (match := re.fullmatch(r"(\d+)/(\d+)", text))]
     if len(found) != 4 or not all(int(match[2]) for match in found):
         return None
@@ -159,7 +170,7 @@ def read_caught(sw: LairSession, image: ImageChecker) -> str | None:
 
     只读名字。名字对上几只（同名不同样子）时，用路线图上这一关的属性挑，还分不出就认不出。
     """
-    name = _normalize(image.read_text(sw.config.rects.caught_name))
+    name = _normalize(image.read_text(sw.config.rects.caught_name, label="刚抓到的宝可梦名字"))
     if not name:
         return None
     language = sw.config.language
@@ -183,7 +194,7 @@ def note_ore(sw: LairSession, image: ImageChecker) -> None:
     if not _ore_shown(sw, image):
         return
     if sw.game.ore_screen is None:
-        first_line = image.read_text(sw.config.rects.white_center_line1)
+        first_line = image.read_text(sw.config.rects.white_center_line1, label="对话框第一行")
         logging.info(f"右上角显示着极矿石数量，对话框第一行是「{first_line}」")
     sw.game.ore_screen = image
 
@@ -224,14 +235,14 @@ def _ore_shown(sw: LairSession, image: ImageChecker) -> bool:
     """右上角那条细条是橙色的：这时屏幕上显示着极矿石的数量。"""
     # 橙色：色相 5～25、饱和度和亮度都不低于 150；细条里一半以上是橙色
     lower, upper, ratio = (5, 150, 150), (25, 255, 255), 0.5
-    return image.has_color(sw.config.rects.ore_bar, lower, upper, ratio)
+    return image.has_color(sw.config.rects.ore_bar, lower, upper, ratio, label="极矿石数量的橙条")
 
 
 def _read_ore_digits(sw: LairSession, image: ImageChecker) -> str:
     """认右上角的数字：橙色底上的白字（饱和度低），变成白底黑字，四周补白边再识别。"""
     # 饱和度不超过 80、亮度不低于 200 的是字；白边每边 20 像素
     text_max_saturation, text_min_value, border = 80, 200, 20
-    hsv = image.crop(sw.config.rects.ore_count, "hsv")
+    hsv = image.crop(sw.config.rects.ore_count, "hsv", label="极矿石数量")
     text_on_white = cv2.bitwise_not(
         cv2.inRange(hsv, (0, 0, text_min_value), (180, text_max_saturation, 255))
     )
@@ -239,7 +250,7 @@ def _read_ore_digits(sw: LairSession, image: ImageChecker) -> str:
         text_on_white, border, border, border, border, cv2.BORDER_CONSTANT, value=255
     )
     whole = ImageChecker(cv2.cvtColor(padded, cv2.COLOR_GRAY2BGR))
-    return whole.read_text(((0.0, 0.0), (1.0, 1.0)))
+    return whole.read_text(((0.0, 0.0), (1.0, 1.0)), label="极矿石数量")
 
 
 # ---------------------------------------------------------------- 路线图（没有 seed 时看开场镜头）
@@ -325,9 +336,9 @@ class RouteMapReader:
         hearts: Rect = ((0.02, 0.035), (0.14, 0.07))
         min_ratio = 0.1
         # 红色的色相在 OpenCV 的 0～180 里跨过两头
-        red = image.color_ratio(hearts, (0, 150, 150), (8, 255, 255)) + image.color_ratio(
-            hearts, (172, 150, 150), (180, 255, 255)
-        )
+        red = image.color_ratio(
+            hearts, (0, 150, 150), (8, 255, 255), label="路线图的红心"
+        ) + image.color_ratio(hearts, (172, 150, 150), (180, 255, 255), label="路线图的红心")
         return red >= min_ratio
 
     def _classify(self, gaps: list[float], spread: float) -> tuple[MapType, int] | None:

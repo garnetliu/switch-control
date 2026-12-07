@@ -10,7 +10,6 @@ import re
 import time
 from difflib import SequenceMatcher
 
-import cv2
 import numpy as np
 
 from control_switch.actions import capture, press_until, wait_until
@@ -20,7 +19,7 @@ from control_switch.verify import ImageChecker
 from .battle_menus import battle_menu_shown, cheer_menu_shown, move_list_shown
 from .screen_text import normalize, save_screenshot
 from .session import LairSession
-from .sprite_icons import match_score
+from .sprite_icons import match_masked, match_score
 from .team_status import UNKNOWN_POKEMON, TeamStatus
 
 __all__ = [
@@ -73,11 +72,13 @@ def _panels_drawn(sw: LairSession, image: ImageChecker) -> bool:
     """
     min_brightness = 150
     boxes_drawn = all(
-        float(image.crop(icon, "gray").mean()) >= min_brightness or _is_fallen(image, icon)
+        float(image.crop(icon, "gray", label="队友图标框").mean()) >= min_brightness
+        or _is_fallen(image, icon)
         for icon in sw.config.rects.ally_icons
     )
     own_drawn = (
-        cheer_menu_shown(sw, image) or _hp_ratio(image, sw.config.rects.own_hp_bar) is not None
+        cheer_menu_shown(sw, image)
+        or _hp_ratio(image, sw.config.rects.own_hp_bar, "自己的血条") is not None
     )
     return boxes_drawn and own_drawn
 
@@ -163,7 +164,9 @@ def read_team(sw: LairSession) -> TeamStatus:
     if own == UNKNOWN_POKEMON:
         own = _read_own_name(sw, image)
         logging.info(f"自己带的是 {own}（画面左下角读到的）")
-    team = [(own, _read_hp(sw, image, sw.config.rects.own_hp_bar, _old_hp(previous, 0)))]
+    team = [
+        (own, _read_hp(sw, image, sw.config.rects.own_hp_bar, _old_hp(previous, 0), "自己的血条"))
+    ]
     for index in range(len(sw.config.rects.ally_icons)):
         team.append(_read_ally(sw, image, index, previous))
     return TeamStatus(team=team, own_pp=_read_own_pp(sw, image, own))
@@ -174,7 +177,7 @@ def _read_own_name(sw: LairSession, image: ImageChecker) -> str:
 
     同名不同样子的分不出，取第一只并记警告；认不出抛 RuntimeError。
     """
-    texts = [normalize(image.read_text(sw.config.rects.own_name))]
+    texts = [normalize(image.read_text(sw.config.rects.own_name, label="自己的名字"))]
     candidates = _named(_rental_names(sw), texts, fuzzy=True)
     if not candidates:
         save_screenshot(sw, image, "own-unrecognized")
@@ -187,33 +190,46 @@ def _read_own_name(sw: LairSession, image: ImageChecker) -> str:
 def read_opponent(sw: LairSession) -> str:
     """对手的 name_id。
 
-    第 4 场首领已知（game.boss）直接用首领。其他按顶部的名字在数据文件里找，读不到隔 1 秒重读，共 5 次
-    （名字要完整出现，或者只错一个字并且这样的名字只有一个；最后一次还允许按相似度认），每次先直接读，认不出再只留白色笔画读一遍（名字压在 NPC 的帽子、脸上时用），
-    还不行抛 RuntimeError、存截图。
-    同名不同样子的（有 11 种）：先用路线图上这一关的属性挑，还分不出就**按 Y 打开宝可梦列表、认对手卡片上的图标、
-    再按 B 退回战斗菜单**（所以调用时要在战斗菜单上）；还是分不出取第一只并记警告。
+    第 4 场首领已知（game.boss）直接用首领。其他按 Y 打开宝可梦列表，拿对手卡片上的图标和图标库比，
+    取最像的那只，比完按 B 退回战斗菜单（所以调用时要在战斗菜单上）。
+    顶部的名字也读一遍，只写进日志：文字识别不稳定，不拿来认。
+    现在不在战斗菜单上、宝可梦列表没打开时抛 RuntimeError。
     """
     game = sw.game
     if game.in_boss_battle and game.boss:
         return game.boss
     pool = _boss_names(sw) if game.in_boss_battle else _rental_names(sw)
-    attempts, retry_wait = 5, 1.0
-    attempt = 0
-    while True:
-        attempt += 1
-        image = capture(sw, "对手的名字")
-        texts = [normalize(image.read_text(sw.config.rects.opponent_name))]
-        candidates = _named(pool, texts, fuzzy=False)
-        if not candidates:
-            # 名字压在 NPC 的帽子、脸上时直接读会被背景带偏，只留白色笔画再读一遍
-            texts.append(normalize(image.read_white_text(sw.config.rects.opponent_name)))
-            candidates = _named(pool, texts, fuzzy=attempt == attempts)
-        if candidates:
-            return _pick_opponent(sw, candidates)
-        if attempt == attempts:
-            save_screenshot(sw, image, "opponent-unrecognized")
-            raise RuntimeError(f"读不出对手的名字：{texts}")
-        time.sleep(retry_wait)
+    text = normalize(
+        capture(sw, "对手的名字").read_text(sw.config.rects.opponent_name, label="对手的名字")
+    )
+    if not battle_menu_shown(sw, wait_battle_screen(sw)):
+        raise RuntimeError("现在不在战斗菜单上，打不开宝可梦列表认对手")
+    image = open_opponent_list(sw)
+    if image is None:
+        raise RuntimeError("宝可梦列表没打开，认不出对手")
+    scores = _opponent_icon_scores(sw, image, _unique([name_id for name_id, _ in pool]))
+    close_opponent_screens(sw)
+    best, second = sorted(scores, key=lambda name_id: scores[name_id], reverse=True)[:2]
+    logging.info(
+        f"对手：{best}（图标 {scores[best]:.3f}，第二像的 {second} {scores[second]:.3f}），"
+        f"顶部的名字读到「{text}」"
+    )
+    named = _named(pool, [text], fuzzy=False)
+    if named and best not in named:
+        logging.warning(f"顶部的名字像是 {named}，和图标认出的 {best} 不一样，按图标")
+    return best
+
+
+def _opponent_icon_scores(
+    sw: LairSession, image: ImageChecker, name_ids: list[str]
+) -> dict[str, float]:
+    """宝可梦列表上对手卡片的图标和 name_ids 每一只比：{name_id: 几种样子里最高的匹配度}。"""
+    area = image.crop(sw.config.rects.opponent_list_icon, "gray", label="对手卡片的图标")
+    icons = sw.data.opponent_icons(image.bgr.shape[0])
+    return {
+        name_id: max(match_masked(icon, mask, area) for icon, mask in icons[name_id])
+        for name_id in name_ids
+    }
 
 
 def _old_hp(previous: list[tuple[str, float]], index: int) -> float | None:
@@ -239,7 +255,11 @@ def _read_ally(
     if fallen:
         return name, 0.0
     return name, _read_hp(
-        sw, image, sw.config.rects.ally_hp_bars[index], _old_hp(previous, position)
+        sw,
+        image,
+        sw.config.rects.ally_hp_bars[index],
+        _old_hp(previous, position),
+        f"队友 {position} 的血条",
     )
 
 
@@ -249,8 +269,8 @@ def _is_fallen(image: ImageChecker, rect: Rect) -> bool:
     还没画出来的图标框也是纯色，但是深褐色，不能算倒下。
     """
     max_std, fallen_bgr, max_distance = 6.0, (156, 99, 0), 40
-    area = image.crop(rect)
-    if float(np.std(image.crop(rect, "gray"))) >= max_std:
+    area = image.crop(rect, label="队友倒下")
+    if float(np.std(image.crop(rect, "gray", label="队友倒下"))) >= max_std:
         return False
     mean = area.reshape(-1, 3).mean(axis=0)
     return bool(np.all(np.abs(mean - fallen_bgr) <= max_distance))
@@ -267,32 +287,37 @@ def _icon_template_rect(rect: Rect) -> Rect:
 def _identify_ally(sw: LairSession, image: ImageChecker, icon: Rect) -> str | None:
     """图标库里最像这个队友图标的那只，不够像返回 None。"""
     min_score = 0.8
-    area = image.crop(_icon_template_rect(icon))
+    area = image.crop(_icon_template_rect(icon), label="队友图标")
+    height = image.bgr.shape[0]
     scores = {
-        name_id: match_score(sprite, area)
-        for name_id, sprite in sw.data.ally_icons(image.bgr.shape[0]).items()
+        name_id: match_score(sprite, area) for name_id, sprite in sw.data.ally_icons(height).items()
     }
+    # 雌性样子不一样的（雌性胖嘟嘟是粉色的）再和雌性的图标比，取高的那个
+    for name_id, sprite in sw.data.ally_female_icons(height).items():
+        scores[name_id] = max(scores[name_id], match_score(sprite, area))
     best = max(scores, key=lambda name_id: scores[name_id])
     return best if scores[best] >= min_score else None
 
 
-def _read_hp(sw: LairSession, image: ImageChecker, rect: Rect, old: float | None) -> float:
+def _read_hp(
+    sw: LairSession, image: ImageChecker, rect: Rect, old: float | None, label: str
+) -> float:
     """血条按颜色算比例；读不出沿用 old 并记警告，old 也没有（game.team 里没这一只）就当满血。"""
-    ratio = _hp_ratio(image, rect)
+    ratio = _hp_ratio(image, rect, label)
     if ratio is not None:
         return ratio
     logging.warning(f"血条读不出来，沿用原来的血量 {old}")
     return 1.0 if old is None else old
 
 
-def _hp_ratio(image: ImageChecker, rect: Rect) -> float | None:
+def _hp_ratio(image: ImageChecker, rect: Rect, label: str) -> float | None:
     """血条区域里从左边起一段颜色均匀的绿、黄或红占整条的比例，右边是灰色的空槽；读不出返回 None。
 
     一列里一半以上的像素够鲜艳（饱和度和亮度都不低）就算这一列有血；有血的列要从最左边连着、颜色是同一类，
     右边不能再有鲜艳的列。比如噪点、别的画面会读不出来。血量空了（0）也读不出来：倒下的看图标。
     """
     min_saturation, min_value, min_columns = 100, 100, 1
-    hsv = image.crop(rect, "hsv")
+    hsv = image.crop(rect, "hsv", label=label)
     vivid = (hsv[:, :, 1] >= min_saturation) & (hsv[:, :, 2] >= min_value)
     filled = vivid.mean(axis=0) >= 0.5
     width = filled.size
@@ -355,7 +380,9 @@ def _pp_on_move_list(sw: LairSession, image: ImageChecker, own_name: str) -> lis
     pattern = re.compile(r"(\d+)\s*/\s*\d+")
     own_pp = []
     for index, full in enumerate(_full_pp(sw, own_name)):
-        found = pattern.search(image.read_text(sw.config.rects.move_pp[index]))
+        found = pattern.search(
+            image.read_text(sw.config.rects.move_pp[index], label=f"招式 {index + 1} 的 PP")
+        )
         if found is None:
             logging.warning(f"第 {index + 1} 个招式的 PP 读不出来，当满 PP {full}")
         own_pp.append(int(found.group(1)) if found else full)
@@ -450,67 +477,6 @@ def _named(pool: Pool, texts: list[str], fuzzy: bool) -> list[str]:
 def _unique(name_ids: list[str]) -> list[str]:
     """去掉重复，顺序不变。"""
     return list(dict.fromkeys(name_ids))
-
-
-def _pick_opponent(sw: LairSession, candidates: list[str]) -> str:
-    """名字对上了几只（同名不同样子）时，先用路线图上这一关的属性挑，还分不出就打开宝可梦列表，
-    拿对手卡片上的小图标和对手图标库比；都分不出取第一只并记警告。
-    """
-    if len(candidates) > 1:
-        stage_type = stage_type_of(sw)
-        matched = [
-            name_id
-            for name_id in candidates
-            if stage_type in sw.data.pokemon_object(name_id).type_ids
-        ]
-        candidates = matched or candidates
-    if len(candidates) > 1:
-        found = _identify_by_list_icon(sw, candidates)
-        if found is not None:
-            return found
-        logging.warning(f"对手有几种样子分不出，取第一只：{candidates}")
-    return candidates[0]
-
-
-def _identify_by_list_icon(sw: LairSession, candidates: list[str]) -> str | None:
-    """按 Y 打开宝可梦列表，列表上对手卡片的图标和 candidates 这几只的图标比明暗，比完退回战斗菜单。
-
-    现在不在战斗菜单上、列表没打开、几只一样像（比如只差颜色的）返回 None。
-    """
-    if not battle_menu_shown(sw, wait_battle_screen(sw)):
-        logging.warning("现在不在战斗菜单上，不打开宝可梦列表")
-        return None
-    image = open_opponent_list(sw)
-    if image is None:
-        return None
-    area = _opponent_icon_area(sw, image)
-    close_opponent_screens(sw)
-    icons = sw.data.opponent_icons(image.bgr.shape[0])
-    scores = sorted(
-        ((match_score(icons[name_id], area), name_id) for name_id in candidates), reverse=True
-    )
-    min_score, min_gap = 0.3, 0.05
-    (best_score, best), (second_score, _) = scores[0], scores[1]
-    if best_score < min_score or best_score - second_score < min_gap:
-        logging.warning(f"列表上对手的图标分不出是哪一只：{scores}")
-        return None
-    return best
-
-
-def _opponent_icon_area(sw: LairSession, image: ImageChecker) -> np.ndarray:
-    """宝可梦列表上对手图标那一块的灰度图，性别标记涂成白色。"""
-    rects = sw.config.rects
-    area = image.crop(rects.opponent_list_icon, "gray").copy()
-    (left, top), (right, bottom) = rects.opponent_list_icon
-    height, width = area.shape
-    cx, cy = rects.opponent_list_badge_center
-    center = (
-        round((cx - left) / (right - left) * width),
-        round((cy - top) / (bottom - top) * height),
-    )
-    radius = round(rects.opponent_list_badge_radius * image.bgr.shape[1])
-    cv2.circle(area, center, radius, 255, -1)
-    return area
 
 
 def stage_type_of(sw: LairSession) -> str | None:

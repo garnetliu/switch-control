@@ -40,7 +40,7 @@ def hand_in_image(image: ImageChecker, kind: HandKind, area: Rect) -> tuple[floa
     """
     template = hand_template(kind)
     min_ratio = 0.00193 if kind == "free" else 0.00174
-    image.mark(area)
+    image.mark(area, "三明治的手")
     bgr = image.bgr
     height, width = bgr.shape[:2]
     (left, top), (right, bottom) = area
@@ -73,7 +73,9 @@ def hand_in_image(image: ImageChecker, kind: HandKind, area: Rect) -> tuple[floa
 def is_plate_label_yellow(image: ImageChecker) -> bool:
     """盘子的标签是黄色：从盘子里抓着东西时标签会变黄，没抓着（盘子空了）不变。黄色至少占画面的 0.0000965。"""
     yellow = cv2.inRange(
-        image.crop(((0.397, 0.268), (0.600, 0.312))), (0, 161, 180), (100, 255, 255)
+        image.crop(((0.397, 0.268), (0.600, 0.312)), label="盘子标签"),
+        (0, 161, 180),
+        (100, 255, 255),
     )
     height, width = image.bgr.shape[:2]
     return int(np.count_nonzero(yellow)) >= 0.0000965 * height * width

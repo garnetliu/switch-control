@@ -17,7 +17,9 @@ SandwichState = Literal["picnic", "menu", "recipes", "dialog", "unknown"]
 
 def is_table_menu_arrow(image: ImageChecker, sw: SvSession) -> bool:
     """桌子的菜单（做料理、更改配置……）里，选中第一项「做料理」的箭头。"""
-    return sv_verify.gradient_arrow(image, ((0.7161, 0.3213), (0.7625, 0.4139)), sw.config)
+    return sv_verify.gradient_arrow(
+        image, ((0.7161, 0.3213), (0.7625, 0.4139)), sw.config, "桌子菜单箭头"
+    )
 
 
 def sandwich_state(sw: SvSession) -> SandwichState:
@@ -76,7 +78,12 @@ def enter_recipe_list(sw: SvSession) -> bool:
 
 def has_a_hint(image: ImageChecker) -> bool:
     """野餐时左边有 A 按钮的提示（「聊天」）：身边有宝可梦在跟前。白色像素占比超过 0.05。"""
-    return image.color_ratio(((0.020, 0.590), (0.055, 0.650)), (0, 0, 200), (180, 40, 255)) > 0.05
+    return (
+        image.color_ratio(
+            ((0.020, 0.590), (0.055, 0.650)), (0, 0, 200), (180, 40, 255), label="A 键提示"
+        )
+        > 0.05
+    )
 
 
 def clear_mons_in_front(sw: SvSession) -> None:

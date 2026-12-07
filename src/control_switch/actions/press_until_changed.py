@@ -32,13 +32,16 @@ def press_until_changed(
     threshold = 8.0  # region 灰度平均绝对差超过这个才算变了，采集卡有噪点，8 能滤掉
     # 一个操作不可能 30 秒那块画面都没任何变化，到点还没变多半是手柄断了或采集卡挂了，抛错防无限空按
     deadline = time.monotonic() + 30.0
-    base = capture(sw, what).crop(region, "gray")  # 操作前那块的基准，一直拿它比
+    base = capture(sw, what).crop(region, "gray", label=what)  # 操作前那块的基准，一直拿它比
     while True:
         action()
         retry_at = time.monotonic() + interval
         while True:
             image = capture(sw, what)
-            if float(np.mean(cv2.absdiff(base, image.crop(region, "gray")))) >= threshold:
+            if (
+                float(np.mean(cv2.absdiff(base, image.crop(region, "gray", label=what))))
+                >= threshold
+            ):
                 logging.debug(what)
                 return image
             now = time.monotonic()

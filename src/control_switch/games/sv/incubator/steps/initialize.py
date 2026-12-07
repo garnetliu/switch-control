@@ -112,8 +112,8 @@ def _party_eggs(image: ImageChecker, config: IncubatorConfig) -> int:
     """盒子画面左边的队伍里有几个蛋：每一行的名字是「蛋」就算一个。"""
     # 第 0 行名字的位置，每往下一行加 0.1167
     return sum(
-        image.read_text(((0.03, 0.235 + 0.1167 * row), (0.17, 0.29 + 0.1167 * row))).startswith(
-            "蛋"
-        )
+        image.read_text(
+            ((0.03, 0.235 + 0.1167 * row), (0.17, 0.29 + 0.1167 * row)), label="队伍里的蛋"
+        ).startswith("蛋")
         for row in range(config.party_rows)
     )

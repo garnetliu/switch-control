@@ -14,4 +14,4 @@ def panel_stats(image: ImageChecker) -> list[str]:
         ((0.70, 0.405), (0.78, 0.45)),
         ((0.70, 0.305), (0.78, 0.35)),
     )
-    return [image.read_text(area) for area in areas]
+    return [image.read_text(area, label=f"能力{i}") for i, area in enumerate(areas)]

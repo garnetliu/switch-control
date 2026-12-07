@@ -73,7 +73,7 @@ def box_cursor(image: ImageChecker, config: IncubatorConfig) -> Cursor | None:
     template, mask = _arrow_template(image.bgr.shape[0])
     best: tuple[float, Cursor] | None = None
     for cursor, rect in candidates:
-        area = image.crop(rect)
+        area = image.crop(rect, label="盒子光标")
         if area.shape[0] < template.shape[0] or area.shape[1] < template.shape[1]:
             continue
         result = cv2.matchTemplate(area, template, cv2.TM_CCOEFF_NORMED, mask=mask)

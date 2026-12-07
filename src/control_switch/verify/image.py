@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 from rapidocr_onnxruntime import RapidOCR
 
-from control_switch.types import Hsv, Picture, Rect
+from control_switch.types import Hsv, Mark, Picture, Rect
 
 
 def _clean(text: str) -> str:
@@ -56,8 +56,8 @@ class ImageChecker:
         self._bgr = img
         self._hsv = cv2.cvtColor(self._bgr, cv2.COLOR_BGR2HSV)
         self._gray = cv2.cvtColor(self._bgr, cv2.COLOR_BGR2GRAY)
-        # 这张图上检查过的区域，出错存图时画出来
-        self.rects: list[Rect] = []
+        # 这张图上检查过的区域和检查的说明，出错存图时画出来
+        self.marks: list[Mark] = []
 
     @property
     def bgr(self) -> np.ndarray:
@@ -78,40 +78,44 @@ class ImageChecker:
         if not cv2.imwrite(path, self.bgr):
             raise OSError(f"无法写入图片：{path}")
 
-    def mark(self, rect: Rect) -> None:
-        """记下检查过的区域。直接用 bgr 做判断的地方自己调用，用 ImageChecker 的方法时会自动记。"""
-        if rect not in self.rects:
-            self.rects.append(rect)
+    def mark(self, rect: Rect, label: str) -> None:
+        """记下检查过的区域和检查的说明。直接用 bgr 做判断的地方自己调用，用 ImageChecker 的方法时会自动记。
 
-    def _area(self, image: np.ndarray, rect: Rect) -> np.ndarray:
-        """按比例裁剪 image，并记下这个区域。"""
-        self.mark(rect)
+        label 写这次检查在判断什么，出错存图时写在框旁边。同一个区域、同一个说明只记一次。
+        """
+        mark = Mark(rect, label)
+        if mark not in self.marks:
+            self.marks.append(mark)
+
+    def _area(self, image: np.ndarray, rect: Rect, label: str) -> np.ndarray:
+        """按比例裁剪 image，并记下这个区域和检查的说明。"""
+        self.mark(rect, label)
         return _crop(image, rect)
 
-    def crop(self, rect: Rect, channel: str = "bgr") -> np.ndarray:
+    def crop(self, rect: Rect, channel: str = "bgr", *, label: str) -> np.ndarray:
         """按比例裁剪截图。channel: bgr（彩色）、gray（灰度）或 hsv。"""
         image = {"bgr": self._bgr, "gray": self._gray, "hsv": self._hsv}[channel]
-        return self._area(image, rect)
+        return self._area(image, rect, label)
 
     # ---- 文字 ----
 
-    def read_text(self, rect: Rect) -> str:
+    def read_text(self, rect: Rect, *, label: str) -> str:
         """识别区域内的一行文字，没有文字返回空字符串。
 
         区域里要正好是一行字：只识别、不先检测文字在哪里，比检测加识别快几十倍
         （真机截图上 0.01 秒对 0.5 秒）。识别结果的置信度低于 0.5 时当作没有字，
         所以空的区域也能直接用来判断「有没有字」。要读多行的区域用 text_lines。
         """
-        return self._recognize(self._area(self._bgr, rect))
+        return self._recognize(self._area(self._bgr, rect, label))
 
-    def read_white_text(self, rect: Rect) -> str:
+    def read_white_text(self, rect: Rect, *, label: str) -> str:
         """只看区域里的白色像素（饱和度低、很亮），其他都抹成白底，再识别一行文字。
 
         白字红边的名字压在 NPC 的帽子、脸这类花的背景上时，直接识别会被背景带偏，只留白色笔画就读得出来。
         没有文字返回空字符串。
         """
         max_saturation, min_value = 40, 215
-        area = self._area(self._bgr, rect)
+        area = self._area(self._bgr, rect, label)
         hsv = cv2.cvtColor(area, cv2.COLOR_BGR2HSV)
         white = (hsv[..., 1] < max_saturation) & (hsv[..., 2] > min_value)
         black_on_white = np.where(white, 0, 255).astype(np.uint8)
@@ -127,12 +131,14 @@ class ImageChecker:
         score = float(result[0][1])
         return text.strip() if score >= min_text_score else ""
 
-    def read_line(self, rect: Rect) -> str:
+    def read_line(self, rect: Rect, *, label: str) -> str:
         """只识别、不检测文字位置：rect 里要正好是一行字。读不出返回空字符串。"""
-        result, _ = self._ocr(self.crop(rect), use_det=False, use_cls=False, use_rec=True)
+        result, _ = self._ocr(
+            self.crop(rect, label=label), use_det=False, use_cls=False, use_rec=True
+        )
         return result[0][0].strip() if result else ""
 
-    def text_lines(self, rect: Rect) -> list[tuple[str, Rect]]:
+    def text_lines(self, rect: Rect, *, label: str) -> list[tuple[str, Rect]]:
         """识别区域内的每一行文字，返回 (文字, 这一行文字所在的区域)，从上到下排列。
 
         返回的区域是整张截图上的比例坐标，可以直接交给 ImageChecker 的其他方法。
@@ -140,7 +146,7 @@ class ImageChecker:
         height, width = self.bgr.shape[:2]
         (left, top), _ = rect
         x0, y0 = round(left * width), round(top * height)
-        result, _ = self._ocr(self.crop(rect))
+        result, _ = self._ocr(self.crop(rect, label=label))
         lines = []
         for box, text, _score in result or []:
             xs = [point[0] for point in box]
@@ -152,16 +158,16 @@ class ImageChecker:
             lines.append((text, line_rect))
         return sorted(lines, key=lambda line: line[1][0][1])
 
-    def find_options(self, area: Rect) -> list[tuple[str, Rect]]:
+    def find_options(self, area: Rect, *, label: str) -> list[tuple[str, Rect]]:
         """找出区域里的选项：每一行文字和它在整张截图上的位置。"""
-        return self.text_lines(area)
+        return self.text_lines(area, label=label)
 
-    def find_menu(self, area: Rect) -> tuple[Rect, list[tuple[str, Rect]]] | None:
+    def find_menu(self, area: Rect, *, label: str) -> tuple[Rect, list[tuple[str, Rect]]] | None:
         """在 area 里找菜单，返回菜单外框和里面的选项；找不到返回 None。
 
         菜单是画面右侧的白色框：在 area 里找最大的白色连通区域。
         """
-        self.mark(area)
+        self.mark(area, label)
         height, width = self.bgr.shape[:2]
         (left, top), (right, bottom) = area
         x0, y0 = round(left * width), round(top * height)
@@ -183,15 +189,15 @@ class ImageChecker:
             ((x0 + x) / width, (y0 + y) / height),
             ((x0 + x + w) / width, (y0 + y + h) / height),
         )
-        return menu, self.find_options(menu)
+        return menu, self.find_options(menu, label=label)
 
-    def has_text(self, rect: Rect, text: str, min_similarity: float = 0.8) -> bool:
+    def has_text(self, rect: Rect, text: str, min_similarity: float = 0.8, *, label: str) -> bool:
         """区域内识别到的文字里，有没有 text。
 
         OCR 偶尔会错字，所以不要求完全相等：在识别结果里滑动一个和 text 等长的窗口，
         任何一处的相似度达到 min_similarity 就算有。
         """
-        found, text = _clean(self.read_text(rect)), _clean(text)
+        found, text = _clean(self.read_text(rect, label=label)), _clean(text)
         window = len(text)
         for start in range(max(1, len(found) - window + 1)):
             if SequenceMatcher(None, found[start : start + window], text).ratio() >= min_similarity:
@@ -200,14 +206,14 @@ class ImageChecker:
 
     # ---- 选中项 ----
 
-    def selected(self, rects: Sequence[Rect]) -> int:
+    def selected(self, rects: Sequence[Rect], *, label: str) -> int:
         """多个选项里，当前选中的是第几个（从 0 开始）。
 
         选中项是深色底，其他是白底，所以取平均亮度最低的那个区域。
         没有哪一项明显更暗时返回 -1。
         """
         min_highlight_gap = 40
-        brightness = [self.brightness(rect) for rect in rects]
+        brightness = [self.brightness(rect, label=label) for rect in rects]
         darkest = int(np.argmin(brightness))
         others = [b for i, b in enumerate(brightness) if i != darkest]
         if not others or min(others) - brightness[darkest] < min_highlight_gap:
@@ -216,25 +222,27 @@ class ImageChecker:
 
     # ---- 颜色和亮度 ----
 
-    def brightness(self, rect: Rect) -> float:
+    def brightness(self, rect: Rect, *, label: str) -> float:
         """区域的平均亮度，0 到 255。"""
-        return float(self._area(self._gray, rect).mean())
+        return float(self._area(self._gray, rect, label).mean())
 
-    def color_ratio(self, rect: Rect, lower: Hsv, upper: Hsv) -> float:
+    def color_ratio(self, rect: Rect, lower: Hsv, upper: Hsv, *, label: str) -> float:
         """区域内 HSV 在 lower 到 upper 之间的像素占比，0 到 1。"""
-        mask = cv2.inRange(self._area(self._hsv, rect), lower, upper)
+        mask = cv2.inRange(self._area(self._hsv, rect, label), lower, upper)
         return float(mask.mean()) / 255
 
-    def has_color(self, rect: Rect, lower: Hsv, upper: Hsv, min_ratio: float) -> bool:
+    def has_color(
+        self, rect: Rect, lower: Hsv, upper: Hsv, min_ratio: float, *, label: str
+    ) -> bool:
         """区域内指定颜色的像素占比是否超过 min_ratio。"""
-        return self.color_ratio(rect, lower, upper) > min_ratio
+        return self.color_ratio(rect, lower, upper, label=label) > min_ratio
 
-    def edge_ratio(self, rect: Rect) -> float:
+    def edge_ratio(self, rect: Rect, *, label: str) -> float:
         """区域内 Canny 边缘像素的占比，0 到 1。
 
         空白、渐变、大块纯色接近 0，有轮廓和细节的地方更高。用来看画面里的东西有没有画出来。
         """
-        edges = cv2.Canny(self._area(self._gray, rect), 50, 150)
+        edges = cv2.Canny(self._area(self._gray, rect, label), 50, 150)
         return float((edges > 0).mean())
 
     def is_black(self) -> bool:
@@ -252,6 +260,8 @@ class ImageChecker:
         template: np.ndarray,
         lower: Hsv | None = None,
         upper: Hsv | None = None,
+        *,
+        label: str,
     ) -> float:
         """在区域里找模板，返回最高的匹配度，0 到 1。
 
@@ -259,7 +269,7 @@ class ImageChecker:
         这时 template 也要是同样处理过的单通道图。
         区域比模板小时没法匹配，返回 0。
         """
-        score, _ = self.match_template_position(rect, template, lower, upper)
+        score, _ = self.match_template_position(rect, template, lower, upper, label=label)
         return score
 
     def match_template_position(
@@ -268,24 +278,26 @@ class ImageChecker:
         template: np.ndarray,
         lower: Hsv | None = None,
         upper: Hsv | None = None,
+        *,
+        label: str,
     ) -> tuple[float, tuple[int, int]]:
         """在区域里找模板，返回最高匹配度和模板左上角相对区域的像素位置。"""
         if lower is not None and upper is not None:
-            area = cv2.inRange(self._area(self._hsv, rect), lower, upper)
+            area = cv2.inRange(self._area(self._hsv, rect, label), lower, upper)
         else:
-            area = self._area(self._bgr, rect)
+            area = self._area(self._bgr, rect, label)
         if area.shape[0] < template.shape[0] or area.shape[1] < template.shape[1]:
             return 0.0, (0, 0)
         result = cv2.matchTemplate(area, template, cv2.TM_CCOEFF_NORMED)
         _, score, _, location = cv2.minMaxLoc(result)
         return float(score), (int(location[0]), int(location[1]))
 
-    def match_sprite(self, rect: Rect, sprite: np.ndarray) -> float:
+    def match_sprite(self, rect: Rect, sprite: np.ndarray, *, label: str) -> float:
         """区域里的图在 sprite 模板里的最高匹配度。
 
         用在截图里的小图标和完整精灵图之间比较，区域必须不大于模板。
         """
-        area = self.crop(rect)
+        area = self.crop(rect, label=label)
         if area.shape[0] > sprite.shape[0] or area.shape[1] > sprite.shape[1]:
             return 0.0
         result = cv2.matchTemplate(sprite, area, cv2.TM_CCOEFF_NORMED)
@@ -298,6 +310,8 @@ class ImageChecker:
         min_score: float = 0.85,
         lower: Hsv | None = None,
         upper: Hsv | None = None,
+        *,
+        label: str,
     ) -> bool:
         """区域里有没有和模板匹配度达到 min_score 的内容。"""
-        return self.match_template(rect, template, lower, upper) >= min_score
+        return self.match_template(rect, template, lower, upper, label=label) >= min_score

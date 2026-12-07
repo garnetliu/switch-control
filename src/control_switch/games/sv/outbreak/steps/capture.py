@@ -160,12 +160,14 @@ def _throw_ball(sw: OutbreakSession) -> None:
     press_until(
         sw,
         lambda: sw.click("X", 0),
-        lambda s: bool(s.read_text(ball_name)),
+        lambda s: bool(s.read_text(ball_name, label="球的名字")),
         "球的列表",
         interval=1.5,
     )
     for _ in range(limit):
-        name = read_stable(sw, lambda s: s.read_text(ball_name) or None, "选中的球")
+        name = read_stable(
+            sw, lambda s: s.read_text(ball_name, label="球的名字") or None, "选中的球"
+        )
         if config.throw_ball in name:
             sw.click("A", 0)
             logging.info(f"丢出{config.throw_ball}")

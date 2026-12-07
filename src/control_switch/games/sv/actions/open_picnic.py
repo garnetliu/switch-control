@@ -65,5 +65,5 @@ def open_picnic(sw: SvSession) -> None:
 def _riding_dialog(image: ImageChecker, config: SvConfig) -> bool:
     """对话框里是「骑着坐骑宝可梦时无法野餐！」。"""
     return verify.has_dialog_box(image, config) and "无法野餐" in image.read_text(
-        ((0.28, 0.75), (0.72, 0.81))
+        ((0.28, 0.75), (0.72, 0.81)), label="骑坐骑提示"
     )

@@ -10,6 +10,13 @@ Hsv = tuple[int, int, int]
 Picture = bytes | np.ndarray
 
 
+class Mark(NamedTuple):
+    """截图上检查过的一个区域：rect 是区域，label 是这次检查在判断什么，出错存图时写在框旁边。"""
+
+    rect: Rect
+    label: str
+
+
 class Push(NamedTuple):
     """左摇杆推一下：x、y 是占满推的比例（y 正数向上），推 seconds 秒，推完再等 wait 秒。"""
 

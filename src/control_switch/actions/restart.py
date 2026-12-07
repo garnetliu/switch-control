@@ -32,13 +32,15 @@ def restart_to_title(sw: Session) -> None:
     press_until(
         sw,
         lambda: sw.click("Y", 0),
-        lambda screen: screen.has_text(restart.close_dialog, "将关闭软件"),
+        lambda screen: screen.has_text(
+            restart.close_dialog, "将关闭软件", label="关闭软件的确认框"
+        ),
         "切换用户前关闭软件的确认框",
     )
     sw.click("A", 0)
     wait_until(
         sw,
-        lambda screen: screen.has_text(restart.user_picker, "由谁来游玩软件"),
+        lambda screen: screen.has_text(restart.user_picker, "由谁来游玩软件", label="选用户的界面"),
         "选用户的界面",
         timeout=sw.config.restart.load_timeout,
     )
@@ -68,13 +70,15 @@ def enter_game(sw: Session) -> None:
 
 def home_shown(sw: Session, screen: ImageChecker) -> bool:
     """HOME 菜单：游戏图标下面有「切换用户」的提示。"""
-    return screen.has_text(sw.config.restart.home_hint, "切换用户")
+    return screen.has_text(sw.config.restart.home_hint, "切换用户", label="HOME 菜单")
 
 
 def _colorful(sw: Session, screen: ImageChecker) -> bool:
     """画面是彩色的：开机 logo 和黑屏 0，选用户的界面 0.08，HOME 0.21，开场动画、标题画面和游戏里都在 0.32 以上。"""
     restart = sw.config.restart
     return (
-        screen.color_ratio(((0, 0), (1, 1)), restart.colorful_lower, restart.colorful_upper)
+        screen.color_ratio(
+            ((0, 0), (1, 1)), restart.colorful_lower, restart.colorful_upper, label="开场的彩色画面"
+        )
         >= restart.colorful_ratio
     )

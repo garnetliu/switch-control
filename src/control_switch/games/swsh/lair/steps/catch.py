@@ -18,7 +18,9 @@ def catch(sw: LairSession) -> str:
     boss = sw.game.in_boss_battle
     wait_until(
         sw,
-        lambda screen: screen.has_text(sw.config.rects.catch_option, "捕捉"),
+        lambda screen: screen.has_text(
+            sw.config.rects.catch_option, "捕捉", label="「捕捉 / 不捕捉」"
+        ),
         "「捕捉 / 不捕捉」",
     )
     if boss:
@@ -66,34 +68,37 @@ def _catch_pokemon(sw: LairSession, boss: bool) -> None:
     press_until(
         sw,
         lambda: sw.click("A", 0),
-        lambda screen: not screen.has_text(sw.config.rects.catch_option, "捕捉"),
+        lambda screen: (
+            not screen.has_text(sw.config.rects.catch_option, "捕捉", label="「捕捉 / 不捕捉」")
+        ),
         "「捕捉」消失",
     )
 
     image = wait_until(
         sw,
-        lambda screen: screen.has_text(sw.config.rects.ball_use, "使用"),
+        lambda screen: screen.has_text(sw.config.rects.ball_use, "使用", label="选球界面"),
         "选球界面",
     )
 
     max_turns = 30
     for _ in range(max_turns):
-        name = image.read_text(sw.config.rects.ball_name).strip()
+        name = image.read_text(sw.config.rects.ball_name, label="球的名字").strip()
         if ball in name:
             break
         image = press_until(
             sw,
             lambda: sw.click("DLEFT", 0),
             lambda screen, before=name: (
-                screen.read_text(sw.config.rects.ball_name).strip() not in ("", before)
+                screen.read_text(sw.config.rects.ball_name, label="球的名字").strip()
+                not in ("", before)
             ),
             "换到左边那种球",
         )
     else:
-        name = image.read_text(sw.config.rects.ball_name).strip()
+        name = image.read_text(sw.config.rects.ball_name, label="球的名字").strip()
         logging.warning(f"翻了 {max_turns} 下也没找到{ball}，扔现在选中的{name}")
         ball = name
-    count = image.read_text(sw.config.rects.ball_count).strip()
+    count = image.read_text(sw.config.rects.ball_count, label="球的数量").strip()
     logging.info(f"选好了{ball}，还有 {count}")
     digits = re.sub(r"\D", "", count)
     if digits:
@@ -102,7 +107,7 @@ def _catch_pokemon(sw: LairSession, boss: bool) -> None:
     press_until(
         sw,
         lambda: sw.click("A", 0),
-        lambda screen: not screen.read_text(sw.config.rects.ball_name).strip(),
+        lambda screen: not screen.read_text(sw.config.rects.ball_name, label="球的名字").strip(),
         "扔出球，选球界面消失",
     )
     sw.game.num_caught += 1
@@ -112,7 +117,9 @@ def _swap_pokemon(sw: LairSession) -> None:
     """等换不换的界面，读界面上的数据，决定换不换，按决定选，等结果并按结果更新队伍。"""
     image = wait_until(
         sw,
-        lambda screen: screen.has_text(sw.config.rects.swap_options[0], "替换"),
+        lambda screen: screen.has_text(
+            sw.config.rects.swap_options[0], "替换", label="换不换的界面"
+        ),
         "换不换的界面",
     )
     read = readers.record_swap_screen(sw, image)

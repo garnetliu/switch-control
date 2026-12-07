@@ -9,6 +9,6 @@ def box_tab(image: ImageChecker) -> int | None:
     for index in range(3):
         left = 0.049 + 0.122 * index
         line = ((left, 0.052), (left + 0.117, 0.072))
-        if image.color_ratio(line, (20, 150, 180), (35, 255, 255)) > 0.15:
+        if image.color_ratio(line, (20, 150, 180), (35, 255, 255), label="盒子模式") > 0.15:
             return index
     return None

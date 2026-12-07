@@ -6,4 +6,9 @@ def is_box_selecting(image: ImageChecker) -> bool:
 
     底栏中间白色像素占比低于 0.01 就算。
     """
-    return image.color_ratio(((0.391, 0.939), (0.791, 0.986)), (0, 0, 200), (180, 40, 255)) < 0.01
+    return (
+        image.color_ratio(
+            ((0.391, 0.939), (0.791, 0.986)), (0, 0, 200), (180, 40, 255), label="盒子选择模式"
+        )
+        < 0.01
+    )

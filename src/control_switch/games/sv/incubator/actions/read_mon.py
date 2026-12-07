@@ -23,7 +23,7 @@ def read_mon(sw: IncubatorSession) -> Mon:
 
 def _nature(image: ImageChecker) -> str | None:
     """面板上「性格」右边那一格的字，读不出返回 None。"""
-    return image.read_text(((0.755, 0.535), (0.86, 0.58))) or None
+    return image.read_text(((0.755, 0.535), (0.86, 0.58)), label="性格") or None
 
 
 def _read_shiny(sw: IncubatorSession) -> bool:

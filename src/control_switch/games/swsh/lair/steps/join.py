@@ -58,7 +58,7 @@ def _prepare_run(sw: LairSession) -> None:
 
     def dialog_gone(screen: ImageChecker) -> bool:
         readers.note_ore(sw, screen)
-        return not screen.read_text(rects.white_center_line1)
+        return not screen.read_text(rects.white_center_line1, label="开场白的对话框")
 
     press_until(sw, lambda: sw.click("A", 0), opening_menu_shown, "开场白的菜单")
     press_until(sw, lambda: sw.click("B", 0), dialog_gone, "对话框消失")
@@ -198,7 +198,7 @@ def _legend_menu_drawn(sw: LairSession, screen: ImageChecker) -> bool:
     if menu_last_item(screen, rects.menu_search, dialog=rects.white_center_line1) != "不指定":
         return False
     options = menu_options(screen, rects.menu_search)
-    return screen.selected([rect for _, rect in options]) == 0
+    return screen.selected([rect for _, rect in options], label="传说菜单的光标") == 0
 
 
 def _lobby_menu_drawn(sw: LairSession, screen: ImageChecker, solo: str) -> bool:
@@ -210,7 +210,7 @@ def _lobby_menu_drawn(sw: LairSession, screen: ImageChecker, solo: str) -> bool:
     options = menu_options(screen, sw.config.rects.lobby_menu)
     if len(options) != 3 or options[1][0] != solo:
         return False
-    return screen.selected([rect for _, rect in options]) == 0
+    return screen.selected([rect for _, rect in options], label="大厅菜单的光标") == 0
 
 
 def _select_starter(sw: LairSession) -> bool:
@@ -224,7 +224,9 @@ def _select_starter(sw: LairSession) -> bool:
     # 不能用面板高亮判断界面是否出来：刚切出来时面板还在淡入，选中位置会看错
     wait_until(
         sw,
-        lambda screen: screen.has_text(sw.config.rects.starter_hint, "按顺序选择"),
+        lambda screen: screen.has_text(
+            sw.config.rects.starter_hint, "按顺序选择", label="选宝可梦的界面"
+        ),
         "选宝可梦的界面",
     )
 
@@ -262,7 +264,7 @@ def _scan_opening_shot(sw: LairSession, on_frame: Callable[[ImageChecker], objec
     frames = 0
     while True:
         image = capture(sw, "读地图类型")
-        if image.has_text(sw.config.rects.black_center_line1, "要走哪条路"):
+        if image.has_text(sw.config.rects.black_center_line1, "要走哪条路", label="岔路口"):
             sw.samples.route_scan_done(sw)
             seconds = time.monotonic() - started
             logging.info(f"开场镜头处理了 {frames} 帧，用了 {seconds:.1f} 秒")
@@ -345,17 +347,19 @@ def _move_starter_cursor(sw: LairSession) -> None:
     rects = sw.config.rects.starter_candidates
     image = wait_until(
         sw,
-        lambda screen: screen.selected(rects) != -1,
+        lambda screen: screen.selected(rects, label="选宝可梦的光标") != -1,
         "选宝可梦的光标",
     )
     for _ in range(len(rects)):
-        current = image.selected(rects)
+        current = image.selected(rects, label="选宝可梦的光标")
         if current == sw.game.lock_pokemon_index:
             return
         image = press_until(
             sw,
             lambda: sw.click("DDOWN", 0),
-            lambda screen, before=current: screen.selected(rects) not in (before, -1),
+            lambda screen, before=current: (
+                screen.selected(rects, label="选宝可梦的光标") not in (before, -1)
+            ),
             "选宝可梦的光标移一格",
         )
     raise RuntimeError(

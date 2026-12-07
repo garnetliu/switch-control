@@ -14,7 +14,7 @@ def fly_to_gate(sw: IncubatorSession) -> None:
     press_until(
         sw,
         lambda: sw.click("Y", 0),
-        lambda s: s.has_text(((0.17, 0.12), (0.25, 0.18)), "地图"),
+        lambda s: s.has_text(((0.17, 0.12), (0.25, 0.18)), "地图", label="地图画面"),
         "地图",
     )
     press_until(sw, lambda: sw.click("A", 0), lambda s: s.is_black(), "飞走的黑屏")

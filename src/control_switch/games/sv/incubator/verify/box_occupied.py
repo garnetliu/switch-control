@@ -18,7 +18,7 @@ def box_occupied(image: ImageChecker, config: IncubatorConfig) -> list[Cursor]:
         for col in columns if row % 2 == 0 else reversed(columns):
             # 第 0 行第 0 列格子中间那一块，相邻两格横向隔 0.0656、纵向隔 0.1167
             left, top = 0.242 + 0.0656 * col, 0.213 + 0.1167 * row
-            cell = image.crop(((left, top), (left + 0.046, top + 0.07)))
+            cell = image.crop(((left, top), (left + 0.046, top + 0.07)), label="格子有没有占")
             if float(np.std(cell, axis=(0, 1)).sum()) > 30:
                 occupied.append(("slots", row, col))
     return occupied

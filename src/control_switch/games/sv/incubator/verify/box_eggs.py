@@ -30,7 +30,10 @@ def box_eggs(image: ImageChecker, config: IncubatorConfig) -> list[tuple[int, in
         for col in range(config.box_columns):
             # 第 0 行第 0 列的格子，相邻两格横向隔 0.0656、纵向隔 0.1167
             left, top = 0.234 + 0.0656 * col, 0.183 + 0.1167 * row
-            cell = cv2.resize(image.crop(((left, top), (left + 0.0625, top + 0.111))), (120, 120))
+            cell = cv2.resize(
+                image.crop(((left, top), (left + 0.0625, top + 0.111)), label="盒子里的蛋"),
+                (120, 120),
+            )
             if float(cv2.matchTemplate(cell, template, cv2.TM_CCOEFF_NORMED).max()) > 0.9:
                 eggs.append((row, col))
     return eggs

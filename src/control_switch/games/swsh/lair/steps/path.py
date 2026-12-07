@@ -118,11 +118,13 @@ def _match_state(sw: LairSession, image: ImageChecker, states: tuple[str, ...]) 
         "fork": "要走哪条路",
     }
     rects = sw.config.rects
-    found = image.read_text(rects.black_center_line1)
+    found = image.read_text(rects.black_center_line1, label="路上的事件")
     for state in [s for s in states if s != "battle"]:
         if contains(found, keywords[state]):
             return state
-    if "battle" in states and contains(image.read_text(rects.black_full_line1), keywords["battle"]):
+    if "battle" in states and contains(
+        image.read_text(rects.black_full_line1, label="「×××出现了」"), keywords["battle"]
+    ):
         return "battle"
     return None
 
@@ -132,7 +134,9 @@ def _handle_berry(sw: LairSession) -> None:
     press_until(
         sw,
         lambda: sw.click("A", 0),
-        lambda screen: not screen.has_text(sw.config.rects.black_center_line1, "树果"),
+        lambda screen: (
+            not screen.has_text(sw.config.rects.black_center_line1, "树果", label="树果的对话")
+        ),
         "树果的对话结束",
     )
 
@@ -195,7 +199,9 @@ def _move_fork_cursor(sw: LairSession, cursors: dict[int, Rect], column: int) ->
 def _path_cursor_index(sw: LairSession, image: ImageChecker, rects: tuple[Rect, ...]) -> int:
     """几个光标区域里白色占比最高的序号，没有明显的返回 -1。"""
     ratios = [
-        image.color_ratio(rect, sw.config.cursor_white_lower, sw.config.cursor_white_upper)
+        image.color_ratio(
+            rect, sw.config.cursor_white_lower, sw.config.cursor_white_upper, label="岔路口光标"
+        )
         for rect in rects
     ]
     best = max(range(len(ratios)), key=ratios.__getitem__)
@@ -210,7 +216,10 @@ def _handle_backpacker(sw: LairSession) -> None:
         lambda screen: _backpacker_shown(sw, screen),
         "背包客的道具面板",
     )
-    items = [image.read_text(rect).strip() for rect in sw.config.rects.backpacker_items]
+    items = [
+        image.read_text(rect, label="背包客的道具").strip()
+        for rect in sw.config.rects.backpacker_items
+    ]
     logging.info(f"背包客的道具: {items}")
     sw.click("A", 0)
     wait_until(
@@ -231,7 +240,9 @@ def _handle_scientist(sw: LairSession) -> None:
     choice = run_plan.decide_scientist(sw)
     wait_until(
         sw,
-        lambda screen: screen.has_text(sw.config.rects.black_center_line1, "希望交换成"),
+        lambda screen: screen.has_text(
+            sw.config.rects.black_center_line1, "希望交换成", label="研究员问换不换"
+        ),
         "研究员问换不换",
     )
     own = sw.game.team[0][0]
@@ -241,7 +252,11 @@ def _handle_scientist(sw: LairSession) -> None:
     sw.click("A" if choice.take else "B", 0)
     wait_until(
         sw,
-        lambda screen: not screen.has_text(sw.config.rects.black_center_line1, "希望交换成"),
+        lambda screen: (
+            not screen.has_text(
+                sw.config.rects.black_center_line1, "希望交换成", label="研究员问换不换"
+            )
+        ),
         "研究员问话消失",
     )
     if choice.record:
@@ -261,6 +276,7 @@ def _backpacker_shown(sw: LairSession, image: ImageChecker) -> bool:
             sw.config.rects.backpacker,
             sw.config.backpacker_lower,
             sw.config.backpacker_upper,
+            label="背包客的道具面板",
         )
         > sw.config.backpacker_ratio
     )

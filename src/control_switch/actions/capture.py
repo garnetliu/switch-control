@@ -25,6 +25,6 @@ def capture(sw: Session, what: str) -> ImageChecker:
         if not ok:
             raise ValueError("截图压成 JPEG 失败")
         data = encoded.tobytes()
-    sw.frames.append(Frame(time.time(), sw.step, what, data, image.rects))
+    sw.frames.append(Frame(time.time(), sw.step, what, data, image.marks))
     del sw.frames[:-max_frames]
     return image

@@ -47,7 +47,9 @@ class LabelFinder:
         """
         config = self._sw.config
         area = cv2.inRange(
-            image.crop(rect, "hsv"), config.label_icon_lower, config.label_icon_upper
+            image.crop(rect, "hsv", label="路线图属性标签"),
+            config.label_icon_lower,
+            config.label_icon_upper,
         )
         candidates: list[tuple[float, str, int, int, int]] = []
         for type_id, icon in self._icons(image).items():

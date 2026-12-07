@@ -181,7 +181,10 @@ def _battle_row(image: ImageChecker, config: IncubatorConfig) -> int | None:
         row
         for row in range(4)
         if sv_verify.gradient_arrow(
-            image, ((0.755, 0.645 + 0.0815 * row), (0.795, 0.715 + 0.0815 * row)), config
+            image,
+            ((0.755, 0.645 + 0.0815 * row), (0.795, 0.715 + 0.0815 * row)),
+            config,
+            "战斗菜单箭头",
         )
     ]
     return rows[0] if len(rows) == 1 else None

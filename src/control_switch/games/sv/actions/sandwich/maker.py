@@ -91,7 +91,7 @@ def finish_eating(sw: SvSession, read_powers: bool = False) -> list[str]:
 
     def back_at_picnic(image: ImageChecker) -> bool:
         if read_powers:
-            for text, _ in image.text_lines(FULL_SCREEN):
+            for text, _ in image.text_lines(FULL_SCREEN, label="食力"):
                 if "力" in text and len(text) <= 12 and text not in powers:
                     powers.append(text)
         return sv_verify.is_picnic(image, config)

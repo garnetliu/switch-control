@@ -10,7 +10,7 @@ from control_switch.games.swsh.pokemon import Move, Pokemon
 
 from .boss import Boss
 from .game_config import GameConfig
-from .sprite_icons import ALLY_SCALE, OPPONENT_SCALE, load_icons
+from .sprite_icons import ALLY_SCALE, OPPONENT_SCALE, load_icons, load_opponent_icons
 
 
 class GameData:
@@ -34,6 +34,7 @@ class GameData:
         self._type_icons_cache: dict[int, dict[str, Any]] = {}
         self._name_aliases_cache: dict[str, list[str]] | None = None
         self._ally_icons_cache: dict[int, dict[str, Any]] = {}
+        self._ally_female_icons_cache: dict[int, dict[str, Any]] = {}
         self._opponent_icons_cache: dict[int, dict[str, Any]] = {}
         self._boss_data_cache: dict[str, dict] | None = None
         self._lair_events_cache: dict[str, dict[str, dict[str, list[str]]]] | None = None
@@ -170,15 +171,32 @@ class GameData:
             self._ally_icons_cache[screen_height] = icons
         return icons
 
-    def opponent_icons(self, screen_height: int) -> dict[str, Any]:
-        """宝可梦列表上对手卡片的图标：{name_id: 白底的灰度图标}，放大到 screen_height 行的画面上的大小（只比明暗，因为屏幕上是红色的）。"""
-        icons = self._opponent_icons_cache.get(screen_height)
+    def ally_female_icons(self, screen_height: int) -> dict[str, Any]:
+        """雌性样子不一样的队友图标：{name_id: 白底的彩色图标}，只有上游大图里有雌性小图的那几只（胖嘟嘟、高傲雉鸡）。
+
+        雌性的图标和雄性的差很多（雌性胖嘟嘟是粉色的），只拿雄性的比认不出来。
+        """
+        icons = self._ally_female_icons_cache.get(screen_height)
         if icons is None:
             icons = load_icons(
                 self._sprite_directory,
                 self._icon_names(),
+                ALLY_SCALE * self._icon_scale(screen_height),
+                gray=False,
+                suffix="-f",
+            )
+            self._ally_female_icons_cache[screen_height] = icons
+        return icons
+
+    def opponent_icons(self, screen_height: int) -> dict[str, Any]:
+        """宝可梦列表上对手卡片的图标：{name_id: [(灰度图标, 遮罩), ...]}，每种样子一张，
+        放大到 screen_height 行的画面上的大小（只比明暗，因为屏幕上是红色的）。"""
+        icons = self._opponent_icons_cache.get(screen_height)
+        if icons is None:
+            icons = load_opponent_icons(
+                self._sprite_directory,
+                self._icon_names(),
                 OPPONENT_SCALE * self._icon_scale(screen_height),
-                gray=True,
             )
             self._opponent_icons_cache[screen_height] = icons
         return icons

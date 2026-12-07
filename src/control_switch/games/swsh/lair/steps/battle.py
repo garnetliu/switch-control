@@ -32,7 +32,7 @@ def battle(sw: LairSession) -> str:
             war.faint()
             _cheer(sw)
         elif state == "field":
-            war.update(image.read_text(sw.config.rects.black_full_line1))
+            war.update(image.read_text(sw.config.rects.black_full_line1, label="天气、场地变化"))
         elif state == "storm":
             if _storm(sw, war):
                 _record_faints(sw, war)
@@ -61,7 +61,7 @@ class Messages:
     def read(self, image: ImageChecker) -> None:
         """读这张截图上的两行字。字是一个一个出来的：新读到的接着上一次的，就还是同一句，先不打印；
         换成了别的字或者字没了，上一句就是显示完了，打印出来。"""
-        lines = [image.read_text(rect) for rect in self._rects]
+        lines = [image.read_text(rect, label=self._label) for rect in self._rects]
         text = " / ".join(line for line in lines if line)
         if text.startswith(self._text):
             self._text = text
@@ -190,7 +190,7 @@ def _log_turn(sw: LairSession, war: War) -> None:
 
 def _move_blocked(sw: LairSession, image: ImageChecker) -> bool:
     """招式被定身法之类封住：战斗文字第二行是「而无法使出×××！」。"""
-    return image.has_text(sw.config.rects.black_full_line2, "无法使出")
+    return image.has_text(sw.config.rects.black_full_line2, "无法使出", label="招式被封住")
 
 
 def _use_move(sw: LairSession) -> bool:
@@ -214,7 +214,7 @@ def _use_move(sw: LairSession) -> bool:
     )
 
     def used(screen: ImageChecker) -> bool:
-        return screen.has_text(sw.config.rects.black_full_line1, "使出了")
+        return screen.has_text(sw.config.rects.black_full_line1, "使出了", label="出招")
 
     # 先看「无法使出」再看「使出了」：两句都带「使出」
     image = wait_until(
@@ -246,7 +246,9 @@ def _target_cursors(sw: LairSession, image: ImageChecker) -> list[int]:
     一般只有一个；对象是固定的一组的招式（比如广域防守是我方全体），那一组卡片同时带光标。
     """
     rects = (sw.config.rects.target_cursor, *sw.config.rects.ally_target_cursor_rects)
-    return [index for index, rect in enumerate(rects) if _marker_shown(sw, image, rect)]
+    return [
+        index for index, rect in enumerate(rects) if _marker_shown(sw, image, rect, "选目标的光标")
+    ]
 
 
 def _target_cursor(sw: LairSession, image: ImageChecker) -> int:
@@ -259,9 +261,14 @@ def _target_selectable(sw: LairSession, image: ImageChecker, index: int) -> bool
     """选目标界面第 index 张卡片能不能选：能选的是不透明的白底或黑底，不能选的是半透明的灰底。"""
     rect = (sw.config.rects.target_card, *sw.config.rects.ally_target_card_rects)[index]
     white = image.color_ratio(
-        rect, sw.config.target_card_white_lower, sw.config.target_card_white_upper
+        rect,
+        sw.config.target_card_white_lower,
+        sw.config.target_card_white_upper,
+        label="选目标的卡片能不能选",
     )
-    dark = image.color_ratio(rect, sw.config.marker_dark_lower, sw.config.marker_dark_upper)
+    dark = image.color_ratio(
+        rect, sw.config.marker_dark_lower, sw.config.marker_dark_upper, label="选目标的卡片能不能选"
+    )
     return max(white, dark) > sw.config.target_card_ratio
 
 
@@ -299,7 +306,9 @@ def _dynamax(sw: LairSession) -> ImageChecker:
     sw.stick("LEFT", -sw.controller.STICK_MAX, 0, sw.config.wait.stick_tick)
     wait_until(
         sw,
-        lambda screen: _marker_shown(sw, screen, sw.config.rects.dynamax_cursor),
+        lambda screen: _marker_shown(
+            sw, screen, sw.config.rects.dynamax_cursor, "极巨化按钮的光标"
+        ),
         "光标移到极巨化按钮上",
     )
     # 按键偶尔会丢：光标还停在极巨化按钮上就再按。光标一离开按钮就不能再按了，招式列表的光标要过一会儿才画出来，
@@ -307,7 +316,9 @@ def _dynamax(sw: LairSession) -> ImageChecker:
     press_until(
         sw,
         lambda: sw.click("A", 0),
-        lambda screen: not _marker_shown(sw, screen, sw.config.rects.dynamax_cursor),
+        lambda screen: (
+            not _marker_shown(sw, screen, sw.config.rects.dynamax_cursor, "极巨化按钮的光标")
+        ),
         "光标离开极巨化按钮",
     )
     image = wait_until(
@@ -326,6 +337,7 @@ def _dynamax_available(sw: LairSession, image: ImageChecker) -> bool:
             sw.config.rects.dynamax_button,
             sw.config.dynamax_lower,
             sw.config.dynamax_upper,
+            label="极巨化按钮",
         )
         > sw.config.dynamax_ratio
     )
@@ -356,7 +368,9 @@ def _storm(sw: LairSession, war: War) -> bool:
     logging.info(f"有一只倒下了，这一场倒下 {war.faints} 次，还剩 {lives} 条命")
     wait_until(
         sw,
-        lambda screen: not screen.has_text(sw.config.rects.black_full_line1, "倒下了"),
+        lambda screen: (
+            not screen.has_text(sw.config.rects.black_full_line1, "倒下了", label="「倒下了」")
+        ),
         "「倒下了」消失",
     )
     return lives <= 0
@@ -389,10 +403,14 @@ def _cheer(sw: LairSession) -> None:
     )
 
 
-def _marker_shown(sw: LairSession, image: ImageChecker, rect: Rect) -> bool:
+def _marker_shown(sw: LairSession, image: ImageChecker, rect: Rect, label: str) -> bool:
     """区域里有菜单光标「>」：白色描边加黑色填充。"""
-    white = image.color_ratio(rect, sw.config.marker_white_lower, sw.config.marker_white_upper)
-    dark = image.color_ratio(rect, sw.config.marker_dark_lower, sw.config.marker_dark_upper)
+    white = image.color_ratio(
+        rect, sw.config.marker_white_lower, sw.config.marker_white_upper, label=label
+    )
+    dark = image.color_ratio(
+        rect, sw.config.marker_dark_lower, sw.config.marker_dark_upper, label=label
+    )
     return white > sw.config.marker_white_ratio and dark > sw.config.marker_dark_ratio
 
 
@@ -403,19 +421,24 @@ def _battle_state(sw: LairSession, image: ImageChecker) -> str:
         return "fight"
     if battle_menus.cheer_menu_shown(sw, image):
         return "cheer"
-    if image.has_text(sw.config.rects.black_full_line2, "使用精灵球的好机会"):
+    if image.has_text(sw.config.rects.black_full_line2, "使用精灵球的好机会", label="可以抓了"):
         return "catch"
     # 战败时黑屏上出两行字：「×××他们」「被风刮到巢穴外了……」
-    if image.has_text(sw.config.rects.black_full_line2, "巢穴外"):
+    if image.has_text(sw.config.rects.black_full_line2, "巢穴外", label="战败"):
         return "loss"
-    if image.has_text(sw.config.rects.black_full_line1, "倒下了"):
+    if image.has_text(sw.config.rects.black_full_line1, "倒下了", label="「倒下了」"):
         return "storm"
-    if Field.change(image.read_text(sw.config.rects.black_full_line1)) is not None:
+    if (
+        Field.change(image.read_text(sw.config.rects.black_full_line1, label="天气、场地变化"))
+        is not None
+    ):
         return "field"
     return "none"
 
 
 def _move_cursor(sw: LairSession, image: ImageChecker) -> int:
     """招式列表光标在第几行，不在招式列表上返回 -1。"""
-    marks = [_marker_shown(sw, image, rect) for rect in sw.config.rects.move_cursor_rects]
+    marks = [
+        _marker_shown(sw, image, rect, "招式光标") for rect in sw.config.rects.move_cursor_rects
+    ]
     return marks.index(True) if marks.count(True) == 1 else -1

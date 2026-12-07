@@ -10,12 +10,12 @@ from .session import LairSession
 
 def fight_menu_shown(sw: LairSession, image: ImageChecker) -> bool:
     """战斗菜单在，第一项是「战斗」。"""
-    return image.has_text(sw.config.rects.battle_menu_text, "战斗")
+    return image.has_text(sw.config.rects.battle_menu_text, "战斗", label="战斗菜单「战斗」")
 
 
 def cheer_menu_shown(sw: LairSession, image: ImageChecker) -> bool:
     """战斗菜单在，自己倒下了，第一项是「助威」。"""
-    return image.has_text(sw.config.rects.battle_menu_text, "助威")
+    return image.has_text(sw.config.rects.battle_menu_text, "助威", label="战斗菜单「助威」")
 
 
 def battle_menu_shown(sw: LairSession, image: ImageChecker) -> bool:
@@ -25,4 +25,4 @@ def battle_menu_shown(sw: LairSession, image: ImageChecker) -> bool:
 
 def move_list_shown(sw: LairSession, image: ImageChecker) -> bool:
     """招式列表在：正上方有「招式说明」（战斗菜单上同一个位置是「信息」，选目标界面上没有字）。"""
-    return image.has_text(sw.config.rects.move_hint, "招式说明")
+    return image.has_text(sw.config.rects.move_hint, "招式说明", label="招式列表")

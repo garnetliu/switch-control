@@ -6,7 +6,12 @@ from ..session import IncubatorSession
 
 def _panel_present(image: ImageChecker) -> bool:
     """右边的面板上有宝可梦：顶上的名字栏是黄色，黄色占比超过 0.5。光标在空格上时没有面板。"""
-    return image.color_ratio(((0.70, 0.01), (0.99, 0.06)), (20, 150, 180), (35, 255, 255)) > 0.5
+    return (
+        image.color_ratio(
+            ((0.70, 0.01), (0.99, 0.06)), (20, 150, 180), (35, 255, 255), label="面板名字栏"
+        )
+        > 0.5
+    )
 
 
 def slot_has_pokemon(sw: IncubatorSession) -> bool:

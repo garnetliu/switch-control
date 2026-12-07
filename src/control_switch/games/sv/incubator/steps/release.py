@@ -252,21 +252,25 @@ def _give_item(sw: IncubatorSession, item: str) -> None:
     )
     # 光标默认在第 0 行「携带」
     sw.click("A", 0)
-    wait_until(sw, lambda s: bool(s.read_text(title)), "包包")
+    wait_until(sw, lambda s: bool(s.read_text(title, label="包包口袋名")), "包包")
     press_until(
         sw,
         lambda: sw.click("DRIGHT", 0),
-        lambda s: s.read_text(title) == "道具",
+        lambda s: s.read_text(title, label="包包口袋名") == "道具",
         "包包的「道具」口袋",
         interval=1.0,
     )
-    first = read_stable(sw, lambda s: s.read_text(name) or None, "包包里选中的道具")
+    first = read_stable(
+        sw, lambda s: s.read_text(name, label="选中的道具") or None, "包包里选中的道具"
+    )
     current = first
     for _ in range(limit):
         if item in current:
             break
         sw.click("DDOWN", 0.2)
-        current = read_stable(sw, lambda s: s.read_text(name) or None, "包包里选中的道具")
+        current = read_stable(
+            sw, lambda s: s.read_text(name, label="选中的道具") or None, "包包里选中的道具"
+        )
         if current == first:
             raise RuntimeError(f"包包的「道具」口袋里没有{item}")
     else:
@@ -275,12 +279,14 @@ def _give_item(sw: IncubatorSession, item: str) -> None:
     press_until(
         sw,
         lambda: sw.click("A", 0),
-        lambda s: "携带了" in s.read_text(dialog),
+        lambda s: "携带了" in s.read_text(dialog, label="携带对话"),
         f"带上{item}",
         interval=1.0,
     )
     sw.click("A", 0)
-    wait_until(sw, lambda s: "携带了" not in s.read_text(dialog), "关掉携带了的对话")
+    wait_until(
+        sw, lambda s: "携带了" not in s.read_text(dialog, label="携带对话"), "关掉携带了的对话"
+    )
     press_until(
         sw,
         lambda: sw.click("B", 0),
@@ -365,11 +371,11 @@ def _release_one(sw: IncubatorSession, col: int) -> None:
     press_until(
         sw,
         lambda: sw.click("A", 0),
-        lambda s: "放生了" in s.read_text(first_line),
+        lambda s: "放生了" in s.read_text(first_line, label="放生对话"),
         f"已将{name}放生了",
         interval=1,
     )
-    wait_until(sw, lambda s: "再见" in s.read_text(second_line), f"再见，{name}")
+    wait_until(sw, lambda s: "再见" in s.read_text(second_line, label="放生对话"), f"再见，{name}")
     press_until(
         sw,
         lambda: sw.click("A", 0),
@@ -416,8 +422,8 @@ def _operation_row(image: ImageChecker, col: int) -> int | None:
     for row in range(6):
         center = 0.222 + 0.0556 * row
         rect = ((left, center - 0.040), (right, center + 0.040))
-        image.mark(rect)
-        area = image.crop(rect)
+        image.mark(rect, "操作菜单箭头")
+        area = image.crop(rect, label="操作菜单箭头")
         if area.shape[0] < template.shape[0] or area.shape[1] < template.shape[1]:
             continue
         result = cv2.matchTemplate(area, template, cv2.TM_CCOEFF_NORMED, mask=mask)
@@ -431,8 +437,12 @@ def _operation_row(image: ImageChecker, col: int) -> int | None:
 def _prompt_row(image: ImageChecker, config: IncubatorConfig) -> int | None:
     """放生确认框选中的是「是」（0）还是「否」（1），两个都不像或都像返回 None。"""
     # 「是」「否」左边箭头的位置，上下差一行
-    yes = sv_verify.gradient_arrow(image, ((0.7161, 0.5713), (0.7625, 0.6639)), config)
-    no = sv_verify.gradient_arrow(image, ((0.7161, 0.6269), (0.7625, 0.7195)), config)
+    yes = sv_verify.gradient_arrow(
+        image, ((0.7161, 0.5713), (0.7625, 0.6639)), config, "放生确认箭头"
+    )
+    no = sv_verify.gradient_arrow(
+        image, ((0.7161, 0.6269), (0.7625, 0.7195)), config, "放生确认箭头"
+    )
     if yes == no:
         return None
     return 0 if yes else 1

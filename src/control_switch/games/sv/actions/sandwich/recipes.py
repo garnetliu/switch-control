@@ -29,7 +29,7 @@ def selected_recipe_cell(image: ImageChecker, sw: SvSession) -> int:
         i
         for i in range(6)
         if sv_verify.gradient_arrow(
-            image, recipe_rect((0.112, 0.0731), (0.0521, 0.0825), i), sw.config
+            image, recipe_rect((0.112, 0.0731), (0.0521, 0.0825), i), sw.config, "食谱选中箭头"
         )
     ]
     return found[0] if len(found) == 1 else -1
@@ -37,19 +37,23 @@ def selected_recipe_cell(image: ImageChecker, sw: SvSession) -> int:
 
 def is_pick_arrow(image: ImageChecker, sw: SvSession) -> bool:
     """选三明治签子的界面：选中第一根签子的箭头。"""
-    return sv_verify.gradient_arrow(image, ((0.0208, 0.1611), (0.0672, 0.2537)), sw.config)
+    return sv_verify.gradient_arrow(
+        image, ((0.0208, 0.1611), (0.0672, 0.2537)), sw.config, "签子选中箭头"
+    )
 
 
 def read_recipe_number(image: ImageChecker, rect: Rect) -> int:
     """读食谱左下角的编号，认不出是 0。编号是白色的粗体数字：白色变黑、其余变白，放大 3 倍、加白边再认。"""
-    gray = image.crop(rect, "gray")
+    gray = image.crop(rect, "gray", label="食谱编号")
     black_on_white = np.where(gray >= 180, 0, 255).astype(np.uint8)
     enlarged = cv2.resize(black_on_white, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
     padded = cv2.copyMakeBorder(enlarged, 10, 10, 10, 10, cv2.BORDER_CONSTANT, value=255)
     ok, encoded = cv2.imencode(".png", padded)
     if not ok:
         return 0
-    digits = re.sub(r"\D", "", ImageChecker(encoded.tobytes()).read_text(FULL_SCREEN))
+    digits = re.sub(
+        r"\D", "", ImageChecker(encoded.tobytes()).read_text(FULL_SCREEN, label="食谱编号")
+    )
     number = int(digits) if digits else 0
     # 食谱一共 151 个
     return number if 0 < number <= 151 else 0
