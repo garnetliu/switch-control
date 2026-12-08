@@ -48,11 +48,17 @@ class ImageChecker:
         return RapidOCR()
 
     @staticmethod
-    def _crop(img: np.ndarray, rect: Rect) -> np.ndarray:
-        """按比例坐标裁剪。"""
+    def _pixels(img: np.ndarray, rect: Rect) -> tuple[int, int, int, int]:
+        """比例坐标换成这张图上的像素：(左, 上, 右, 下)。"""
         h, w = img.shape[:2]
         (left, top), (right, bottom) = rect
-        return img[round(top * h) : round(bottom * h), round(left * w) : round(right * w)]
+        return round(left * w), round(top * h), round(right * w), round(bottom * h)
+
+    @classmethod
+    def _crop(cls, img: np.ndarray, rect: Rect) -> np.ndarray:
+        """按比例坐标裁剪。"""
+        x0, y0, x1, y1 = cls._pixels(img, rect)
+        return img[y0:y1, x0:x1]
 
     @property
     def bgr(self) -> np.ndarray:
@@ -119,13 +125,12 @@ class ImageChecker:
         返回的区域是整张截图上的比例坐标，可以直接交给 ImageChecker 的其他方法。
         """
         height, width = self.bgr.shape[:2]
-        (left, top), _ = rect
-        x0, y0 = round(left * width), round(top * height)
+        x0, y0, _, _ = self._pixels(self.bgr, rect)
         result, _ = self._shared_ocr()(self.crop(rect, label=label))
         lines = []
         for box, text, _score in result or []:
-            xs = [point[0] for point in box]
-            ys = [point[1] for point in box]
+            xs = [float(point[0]) for point in box]
+            ys = [float(point[1]) for point in box]
             line_rect = (
                 ((x0 + min(xs)) / width, (y0 + min(ys)) / height),
                 ((x0 + max(xs)) / width, (y0 + max(ys)) / height),

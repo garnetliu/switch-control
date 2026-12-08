@@ -30,18 +30,16 @@ def press_until(
     deadline = time.monotonic() + timeout
     while True:
         action()
-        image = capture(sw, what)
-        if condition(image):
-            logging.debug(what)
-            return image
-        if time.monotonic() >= deadline:
-            raise TimeoutError(f"等了 {timeout} 秒，画面一直没有出现：{what}")
         # 到了总超时就不再看了，不然会比 timeout 多等一整个 interval
         retry_at = min(time.monotonic() + interval, deadline)
-        while time.monotonic() < retry_at:
-            # 两次看画面之间等一下：采集卡一秒能截几十帧，不等会一帧接一帧地识别，白占 CPU
-            time.sleep(sw.config.capture_interval)
+        while True:
             image = capture(sw, what)
             if condition(image):
                 logging.debug(what)
                 return image
+            if time.monotonic() >= retry_at:
+                break
+            # 两次看画面之间等一下：采集卡一秒能截几十帧，不等会一帧接一帧地识别，白占 CPU
+            time.sleep(sw.config.capture_interval)
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"等了 {timeout} 秒，画面一直没有出现：{what}")

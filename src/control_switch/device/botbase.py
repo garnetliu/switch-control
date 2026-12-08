@@ -1,6 +1,6 @@
 """和 Switch 上的 botbase 通信：Wi-Fi 用 sys-botbase（TCP），USB 用 usb-botbase。
 
-用哪种由 src/control_switch/switches.toml 里这台机器的 connection 决定：usb，或者 wifi（默认，要写 ip、port）。
+用哪种由 switches.toml 里这台机器的 connection 决定：usb，或者 wifi（默认，要写 ip、port）。
 两种连接对外的方法完全一样。connect_botbase(machine) 按配置建连接，返回 Botbase。
 """
 
@@ -123,46 +123,31 @@ class _UsbConnection(Connection):
             raise ConnectionError("找不到 usb-botbase：USB 线连着吗？Switch 上的插件启动了吗？")
         device.set_configuration()
         interface = device.get_active_configuration()[(0, 0)]
-        out = cast(
-            Any,
-            usb.util.find_descriptor(
-                interface,
-                custom_match=lambda e: (
-                    usb.util.endpoint_direction(e.bEndpointAddress) == usb.util.ENDPOINT_OUT
-                ),
-            ),
-        )
-        into = cast(
-            Any,
-            usb.util.find_descriptor(
-                interface,
-                custom_match=lambda e: (
-                    usb.util.endpoint_direction(e.bEndpointAddress) == usb.util.ENDPOINT_IN
-                ),
-            ),
-        )
+        out = self._endpoint(interface, usb.util.ENDPOINT_OUT)
+        into = self._endpoint(interface, usb.util.ENDPOINT_IN)
         if out is None or into is None:
             raise ConnectionError("usb-botbase 没有找到收发端点")
         self.device = device
         self.out = out
         self.into = into
 
+    @staticmethod
+    def _endpoint(interface: Any, direction: int) -> Any:
+        """接口上 direction 方向（收或发）的端点，没有返回 None。"""
+        return usb.util.find_descriptor(
+            interface,
+            custom_match=lambda e: usb.util.endpoint_direction(e.bEndpointAddress) == direction,
+        )
+
     def _reconnect(self):
-        """USB 断开后等设备重新出现，最多等 RECONNECT_TIMEOUT 秒。"""
+        """USB 断开后等设备重新出现，最多等 RECONNECT_TIMEOUT 秒，没连上抛 ConnectionError。"""
         self.close()
-        deadline = time.monotonic() + self.RECONNECT_TIMEOUT
-        last_error = None
-        while True:
-            try:
-                self._open()
-                return
-            except (usb.core.USBError, ConnectionError) as exc:
-                last_error = exc
-            if time.monotonic() >= deadline:
-                raise ConnectionError(
-                    f"USB 连接断开，{self.RECONNECT_TIMEOUT} 秒内没有重新连上"
-                ) from last_error
-            time.sleep(1)
+        try:
+            self._wait_open(self.RECONNECT_TIMEOUT)
+        except (usb.core.USBError, ConnectionError) as error:
+            raise ConnectionError(
+                f"USB 连接断开，{self.RECONNECT_TIMEOUT} 秒内没有重新连上"
+            ) from error
 
     def close(self):
         # 进程可能是在发命令的中途退出的，botbase 会一直等剩下的字节，不复位的话下次写入会超时。

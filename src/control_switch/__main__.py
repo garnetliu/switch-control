@@ -108,7 +108,7 @@ def main(argv: list[str] | None = None) -> None:
         print(
             "用法：control-switch run 游戏/脚本 机器 | restart 机器\n"
             "例如 control-switch run sv/incubator lite、control-switch restart living，"
-            "机器是 src/control_switch/switches.toml 里 [switch.名字] 的名字"
+            "机器是 switches.toml 里 [switch.名字] 的名字"
         )
         raise SystemExit(2)
     # SIGKILL 拦不住；SIGTERM、SIGHUP 转成正常退出，设备在 finally 里关掉

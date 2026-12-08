@@ -1,4 +1,4 @@
-"""读 src/control_switch/switches.toml：每台 Switch 用什么设备（Machine.load）。只在 device 里用，外面只拿创建好的设备。"""
+"""读机器配置文件 switches.toml（位置是 Machine.FILE）：每台 Switch 用什么设备。只在 device 里用，外面只拿创建好的设备。"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -10,14 +10,14 @@ from tomlkit.exceptions import TOMLKitError
 
 
 class SwitchesError(ValueError):
-    """src/control_switch/switches.toml 写错了：缺了要写的项、值不对、有不认识的项。"""
+    """switches.toml 写错了：缺了要写的项、值不对、有不认识的项。"""
 
 
 @dataclass(frozen=True)
 class Machine:
     """一台机器的设备配置。各项的写法见 README「机器配置」。"""
 
-    # 这台机器在 src/control_switch/switches.toml 里的名字
+    # 这台机器在 switches.toml 里的名字
     switch: str
     # 画面、按键、内存各自用哪种设备
     screen: str

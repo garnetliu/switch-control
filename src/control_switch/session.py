@@ -45,7 +45,7 @@ class Session:
         devices 只是拿来用，不归 Session 关：谁创建的谁用 close_devices 关。
         """
         self.config = config
-        # 这台机器在 src/control_switch/switches.toml 里的名字，日志目录和通知里用来区分是哪台
+        # 这台机器在 switches.toml 里的名字，日志目录和通知里用来区分是哪台
         self.switch = switch
         # 现在是哪一步：从 FIRST_STEP 开始，入口的循环每一步之前写进来
         self.step = self.FIRST_STEP

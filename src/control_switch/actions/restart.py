@@ -1,7 +1,6 @@
 """重启游戏。"""
 
 import logging
-import time
 
 from control_switch.session import Session
 from control_switch.verify.system import (
@@ -47,14 +46,16 @@ def restart_to_title(sw: Session) -> None:
 
 
 def enter_game(sw: Session) -> None:
-    """开场彩色画面出现之后用：持续按 A，每次截图检查，画面变黑就停止。超过 timeout 秒还没变黑抛 TimeoutError。"""
-    screen = capture(sw, "进游戏")
-    presses = 0
-    deadline = time.monotonic() + sw.config.wait_timeout
-    while not screen.is_black():
-        if time.monotonic() >= deadline:
-            raise TimeoutError(f"等了 {sw.config.wait_timeout} 秒，画面一直没有变黑：进游戏")
-        sw.controller.click("A", 0)
-        presses += 1
-        screen = capture(sw, "进游戏")
-    logging.info(f"画面变黑，停止按 A（共按 {presses} 次）")
+    """开场彩色画面出现之后用：一直按 A，每按一下截一张图，画面变黑就停。
+
+    等了 sw.config.wait_timeout 秒还没变黑抛 TimeoutError。
+    """
+    # interval 是 0：按一下看一张图，没变黑马上再按
+    press_until(
+        sw,
+        lambda: sw.controller.click("A", 0),
+        lambda image: image.is_black(),
+        "进游戏：画面变黑",
+        interval=0,
+    )
+    logging.info("画面变黑，停止按 A")

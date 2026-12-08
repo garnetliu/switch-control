@@ -1,4 +1,4 @@
-"""按 src/control_switch/switches.toml 创建设备：选了 botbase 的共用同一个 Botbase，只连接一次。"""
+"""按 switches.toml 创建设备：选了 botbase 的共用同一个 Botbase，只连接一次。"""
 
 from collections.abc import Collection
 
