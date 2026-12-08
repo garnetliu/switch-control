@@ -12,7 +12,9 @@ from typing import Any, Protocol, cast
 import usb.core
 import usb.util
 
-from .base import Controller, Memory, Screen
+from control_switch.types import Button, Side
+
+from .base import Controller, Memory, Screen, check_button, check_side
 from .switches import Machine
 
 
@@ -217,46 +219,46 @@ class Botbase(Screen, Controller, Memory):
         """摇杆坐标转成 botbase 要的十六进制文本，负数写成 -0x...。"""
         return f"-{abs(value):#x}" if value < 0 else f"{value:#x}"
 
-    def click(self, button: str, delay: float = 0.15) -> None:
+    def click(self, button: Button, delay: float = 0.15) -> None:
         """按一下按键（按下再松开），然后等 delay 秒。
 
         button: 按键名，例如 A、B、X、Y、HOME、DUP。
         delay: 按完之后等待的秒数，给游戏留出响应时间。
         """
-        self.check_button(button)
+        check_button(button)
         self._connection.send(f"click {button}")
         time.sleep(delay)
 
-    def stick(self, side: str, x: int, y: int, hold: float) -> None:
+    def stick(self, side: Side, x: int, y: int, hold: float) -> None:
         """把摇杆推到 (x, y)，保持 hold 秒，再回中。
 
         side: LEFT 或 RIGHT。
         x, y: 范围 -STICK_MAX 到 STICK_MAX，x 正数向右，y 正数向上。
         hold: 保持的秒数。
         """
-        self.check_side(side)
+        check_side(side)
         self._connection.send(f"setStick {side} {self._hex(x)} {self._hex(y)}")
         time.sleep(hold)
         self._connection.send(f"setStick {side} 0x0 0x0")
 
-    def press(self, button: str) -> None:
+    def press(self, button: Button) -> None:
         """按住按键，直到 release。"""
-        self.check_button(button)
+        check_button(button)
         self._connection.send(f"press {button}")
 
-    def release(self, button: str) -> None:
+    def release(self, button: Button) -> None:
         """松开按键。"""
-        self.check_button(button)
+        check_button(button)
         self._connection.send(f"release {button}")
 
-    def press_stick(self, side: str, x: int, y: int) -> None:
+    def press_stick(self, side: Side, x: int, y: int) -> None:
         """把摇杆推到 (x, y) 并一直保持，直到 release_stick。参数同 stick。"""
-        self.check_side(side)
+        check_side(side)
         self._connection.send(f"setStick {side} {self._hex(x)} {self._hex(y)}")
 
-    def release_stick(self, side: str) -> None:
+    def release_stick(self, side: Side) -> None:
         """摇杆回中。"""
-        self.check_side(side)
+        check_side(side)
         self._connection.send(f"setStick {side} 0x0 0x0")
 
     def title_id(self) -> str:

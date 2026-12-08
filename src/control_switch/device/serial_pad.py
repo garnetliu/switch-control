@@ -5,7 +5,9 @@ from typing import ClassVar, Protocol
 
 import serial
 
-from .base import Controller
+from control_switch.types import Button, Side
+
+from .base import Controller, check_button, check_side
 from .errors import DeviceCheckError
 from .switches import Machine
 
@@ -26,7 +28,7 @@ class SerialPad(Controller):
     """单片机按键，实现 Controller。"""
 
     # 按键名对应报文里按键字段的位
-    BUTTON_BITS: ClassVar[dict[str, int]] = {
+    BUTTON_BITS: ClassVar[dict[Button, int]] = {
         "Y": 0x01,
         "B": 0x02,
         "A": 0x04,
@@ -43,7 +45,7 @@ class SerialPad(Controller):
         "CAPTURE": 0x2000,
     }
     # 十字键在报文里的值：上 0、右上 1、右 2、右下 3、下 4、左下 5、左 6、左上 7，居中 8
-    HATS: ClassVar[dict[str, int]] = {"DUP": 0, "DRIGHT": 2, "DDOWN": 4, "DLEFT": 6}
+    HATS: ClassVar[dict[Button, int]] = {"DUP": 0, "DRIGHT": 2, "DDOWN": 4, "DLEFT": 6}
     # 报文里十字键居中、摇杆居中的值
     HAT_CENTER = 8
     AXIS_CENTER = 128
@@ -56,7 +58,7 @@ class SerialPad(Controller):
         self._held_buttons = 0
         # 十字键在报文里只有一个值，同时只能按住一个方向，再按别的方向就换成新的
         self._held_hat: int | None = None
-        self._held_sticks: dict[str, tuple[int, int]] = {}
+        self._held_sticks: dict[Side, tuple[int, int]] = {}
 
     @staticmethod
     def _pack(raw: bytes) -> bytes:
@@ -107,7 +109,7 @@ class SerialPad(Controller):
         self,
         extra_buttons: int = 0,
         hat: int | None = None,
-        extra_stick: tuple[str, tuple[int, int]] | None = None,
+        extra_stick: tuple[Side, tuple[int, int]] | None = None,
     ) -> bytes:
         """按住的状态加上这一次的按键、十字键、摇杆，做成一个报文。hat 不传时用按住的十字键，没按住就居中。"""
         sticks = dict(self._held_sticks)
@@ -132,16 +134,16 @@ class SerialPad(Controller):
             value = -value
         return min(255, max(0, round(self.AXIS_CENTER + value * 127 / self.STICK_MAX)))
 
-    def _stick_position(self, side: str, x: int, y: int) -> tuple[int, int]:
+    def _stick_position(self, side: Side, x: int, y: int) -> tuple[int, int]:
         """摇杆坐标换成报文里的 (x, y)，side 不对抛 ValueError。"""
-        self.check_side(side)
+        check_side(side)
         return self._axis(x), self._axis(y, up_is_positive=True)
 
-    def click(self, button: str, delay: float = 0.15) -> None:
+    def click(self, button: Button, delay: float = 0.15) -> None:
         """发按下的报文，等 0.1 秒，发松开的报文（回到按住的状态），再等 delay 秒。"""
         # 按下和松开两个报文之间隔多久
         press_time = 0.1
-        self.check_button(button)
+        check_button(button)
         if button in self.HATS:
             packet = self._packet(hat=self.HATS[button])
         else:
@@ -151,25 +153,25 @@ class SerialPad(Controller):
         self._send(self._packet())
         time.sleep(delay)
 
-    def stick(self, side: str, x: int, y: int, hold: float) -> None:
+    def stick(self, side: Side, x: int, y: int, hold: float) -> None:
         """把摇杆推到 (x, y)，保持 hold 秒，再回中。y 正数向上。"""
         position = self._stick_position(side, x, y)
         self._send(self._packet(extra_stick=(side, position)))
         time.sleep(hold)
         self._send(self._packet())
 
-    def press(self, button: str) -> None:
+    def press(self, button: Button) -> None:
         """按住按键，直到 release。十字键同时只能按住一个方向。"""
-        self.check_button(button)
+        check_button(button)
         if button in self.HATS:
             self._held_hat = self.HATS[button]
         else:
             self._held_buttons |= self.BUTTON_BITS[button]
         self._send(self._packet())
 
-    def release(self, button: str) -> None:
+    def release(self, button: Button) -> None:
         """松开按键。"""
-        self.check_button(button)
+        check_button(button)
         if button in self.HATS:
             # 按住的是别的方向时不动它
             if self._held_hat == self.HATS[button]:
@@ -178,14 +180,14 @@ class SerialPad(Controller):
             self._held_buttons &= ~self.BUTTON_BITS[button]
         self._send(self._packet())
 
-    def press_stick(self, side: str, x: int, y: int) -> None:
+    def press_stick(self, side: Side, x: int, y: int) -> None:
         """把摇杆推到 (x, y) 并一直保持，直到 release_stick。y 正数向上。"""
         self._held_sticks[side] = self._stick_position(side, x, y)
         self._send(self._packet())
 
-    def release_stick(self, side: str) -> None:
+    def release_stick(self, side: Side) -> None:
         """摇杆回中。"""
-        self.check_side(side)
+        check_side(side)
         self._held_sticks.pop(side, None)
         self._send(self._packet())
 

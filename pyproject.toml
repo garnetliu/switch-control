@@ -24,6 +24,7 @@ control-switch = "control_switch.__main__:main"
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.17",
     "pyright",
     "pytest",
     "pytest-cov",
@@ -62,6 +63,22 @@ exclude = ["docs/**"]
 [tool.ruff.lint.isort]
 # 包在 src/ 下：明确写出来，模块删了或者改名了也按本项目的导入排序
 known-first-party = ["control_switch"]
+
+# 包里各目录只能从上往下引用，同一行用 | 隔开的互相也不能引用。make lint 时检查，规则说明见 CLAUDE.md「目录分层」
+[tool.importlinter]
+root_package = "control_switch"
+
+[[tool.importlinter.contracts]]
+name = "目录分层：只能从上往下引用"
+type = "layers"
+layers = [
+    "control_switch.__main__",
+    "control_switch.games",
+    "control_switch.actions",
+    "control_switch.session",
+    "control_switch.verify | control_switch.device | control_switch.clients | control_switch.config",
+    "control_switch.types",
+]
 
 [tool.uv]
 # Intel Mac 也要能装：新版 onnxruntime 没有它的安装包，uv 会给它单独选一个旧版

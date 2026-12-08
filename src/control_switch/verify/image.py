@@ -170,6 +170,18 @@ class ImageChecker:
         edges = cv2.Canny(self._area(self._gray, rect, label), 50, 150)
         return float((edges > 0).mean())
 
+    def difference(self, other: "ImageChecker", rect: Rect, *, label: str) -> float:
+        """这张图的 rect 区域和 other 的同一块差多少：灰度的平均绝对差，0 到 255。两张图都记下这个区域。
+
+        用来看一次操作之后这一块画面变了没有。两张图要一样大。
+        """
+        other.mark(rect, label)
+        return float(
+            np.mean(
+                cv2.absdiff(self._area(self._gray, rect, label), other._crop(other._gray, rect))
+            )
+        )
+
     def is_black(self) -> bool:
         """是不是黑屏：亮度不超过 50 的像素占比至少 98%，并且亮度的标准差不超过 10。只看当前这一张。"""
         dark_value, dark_ratio, dark_std = 50, 0.98, 10

@@ -3,10 +3,16 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal, get_args
 
 import tomlkit
 from tomlkit.exceptions import TOMLKitError
+
+# 每一项可以写的值，第一个是不写时的默认值
+ScreenKind = Literal["botbase", "capture"]
+ControllerKind = Literal["botbase", "serial"]
+MemoryKind = Literal["botbase", "none"]
+ConnectionKind = Literal["wifi", "usb"]
 
 
 class SwitchesError(ValueError):
@@ -20,11 +26,11 @@ class Machine:
     # 这台机器在 switches.toml 里的名字
     switch: str
     # 画面、按键、内存各自用哪种设备
-    screen: str
-    controller: str
-    memory: str
+    screen: ScreenKind
+    controller: ControllerKind
+    memory: MemoryKind
     # 连接 Switch：wifi 或 usb，wifi 要 ip 和端口
-    connection: str
+    connection: ConnectionKind
     ip: str | None
     port: int | None
     # 单片机的串口路径和波特率，controller = "serial" 时用
@@ -66,10 +72,10 @@ class Machine:
         capture_device = cls._integer(table, "capture_device", where)
         machine = cls(
             switch=switch,
-            screen=cls._choice(table, "screen", ("botbase", "capture"), where),
-            controller=cls._choice(table, "controller", ("botbase", "serial"), where),
-            memory=cls._choice(table, "memory", ("botbase", "none"), where),
-            connection=cls._choice(table, "connection", ("wifi", "usb"), where),
+            screen=cls._choice(table, "screen", get_args(ScreenKind), where),
+            controller=cls._choice(table, "controller", get_args(ControllerKind), where),
+            memory=cls._choice(table, "memory", get_args(MemoryKind), where),
+            connection=cls._choice(table, "connection", get_args(ConnectionKind), where),
             ip=cls._text(table, "ip", where),
             port=cls._integer(table, "port", where),
             serial_port=cls._text(table, "serial_port", where),
@@ -128,8 +134,8 @@ class Machine:
             )
 
     @staticmethod
-    def _choice(table: Mapping[str, Any], key: str, options: tuple[str, ...], where: str) -> str:
-        """读一个有固定可选值的项，不分大小写，不写时是第一个。"""
+    def _choice(table: Mapping[str, Any], key: str, options: tuple[Any, ...], where: str) -> Any:
+        """读一个有固定可选值的项，不分大小写，不写时是第一个。options 是那一项的类型列出的全部值。"""
         value = table.get(key, options[0])
         if not isinstance(value, str) or value.lower() not in options:
             raise SwitchesError(f"{where} 的 {key} 写的是 {value!r}，可以写 {'、'.join(options)}")

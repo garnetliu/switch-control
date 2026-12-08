@@ -4,9 +4,6 @@ import logging
 import time
 from collections.abc import Callable
 
-import cv2
-import numpy as np
-
 from control_switch.session import Session
 from control_switch.types import Rect
 from control_switch.verify import ImageChecker
@@ -37,16 +34,14 @@ def press_until_changed(
     timeout = sw.config.wait_timeout if timeout is None else timeout
     interval = sw.config.press_interval if interval is None else interval
     deadline = time.monotonic() + timeout
-    base = capture(sw, what).crop(region, "gray", label=what)  # 操作前那块的基准，一直拿它比
+    # 操作前的那张图，之后每张都拿它比
+    base = capture(sw, what)
     while True:
         action()
         retry_at = time.monotonic() + interval
         while True:
             image = capture(sw, what)
-            if (
-                float(np.mean(cv2.absdiff(base, image.crop(region, "gray", label=what))))
-                >= threshold
-            ):
+            if image.difference(base, region, label=what) >= threshold:
                 logging.debug(what)
                 return image
             now = time.monotonic()

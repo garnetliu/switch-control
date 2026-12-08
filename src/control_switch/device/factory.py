@@ -1,26 +1,20 @@
 """按 switches.toml 创建设备：选了 botbase 的共用同一个 Botbase，只连接一次。"""
 
-from collections.abc import Collection
-
 from .base import Controller, Devices, Screen
 from .botbase import Botbase, connect_botbase
 from .capture_card import CaptureCard, open_capture_card
-from .check import check_memory_required
 from .errors import DeviceCheckError
 from .serial_pad import open_serial_pad
 from .switches import Machine
 
 
-def create_devices(switch: str, requires: Collection[str]) -> Devices:
-    """读 switch 这台机器的配置，创建设备。
+def create_devices(switch: str) -> Devices:
+    """读 switch 这台机器的配置，照配置创建设备。脚本要哪些设备这里不管，由启动检查（check_devices）看。
 
-    requires 是脚本要的设备：要读内存而这台机器的 memory 是 none 时，不连任何设备直接抛 DeviceCheckError。
     打开顺序：采集卡、单片机、botbase；后面的失败时先把前面已经打开的关掉再抛错。
     取图、按键、内存都不用 botbase 时不连 botbase。
     """
     machine = Machine.load(switch)
-    # 只看配置就知道缺读内存的设备时，一个设备都不连
-    check_memory_required(requires, machine.memory != "none")
     opened: list[Screen | Controller] = []
     try:
         screen = open_capture_card(machine) if machine.screen == "capture" else None

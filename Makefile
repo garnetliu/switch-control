@@ -22,8 +22,10 @@ inject:
 format:
 	uv run ruff format .
 
+# ruff 查写法，lint-imports 查目录之间的引用方向（规则在 pyproject.toml 的 [tool.importlinter]）
 lint:
 	uv run ruff check .
+	uv run lint-imports
 
 test:
 	uv run pytest

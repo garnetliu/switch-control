@@ -1,4 +1,5 @@
 from control_switch.actions import press_until, read_stable
+from control_switch.types import Button
 
 from .. import verify
 from ..session import IncubatorSession
@@ -16,7 +17,7 @@ def _coordinates(cursor: Cursor) -> tuple[int, int]:
     return ((2, -1), (1, 5), (4, 5))[row]
 
 
-def _next_button(current: Cursor, target: Cursor) -> str:
+def _next_button(current: Cursor, target: Cursor) -> Button:
     """从 current 往 target 下一下该按哪个方向键，照 PokemonAutomation 的 BoxDetector::move_cursor：
 
     在队伍里时，目标也在队伍就上下按，不然先出队伍：目标列小于 3 往右，否则往左；

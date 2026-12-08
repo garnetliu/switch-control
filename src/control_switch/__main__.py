@@ -7,35 +7,26 @@ restart 重启这台机器上的游戏，回到游戏里可以操作为止，极
 import logging
 import signal
 import sys
-from collections.abc import Callable, Collection, Mapping
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import Any, TypeVar
 
 from control_switch.actions import check_buttons, check_devices, restart, save_frames
 from control_switch.clients import Log
-from control_switch.device import (
-    DeviceCheckError,
-    Devices,
-    SwitchesError,
-    close_devices,
-    create_devices,
-)
+from control_switch.device import DeviceCheckError, SwitchesError, close_devices, create_devices
 from control_switch.games.registry import load_script
 from control_switch.session import Session
 
+T = TypeVar("T")
 
-def _create_devices(switch: str, requires: Collection[str]) -> Devices:
-    """创建设备，连不上、机器配置写错（SwitchesError）或者缺脚本要的设备时打印报错退出，不打印 traceback。"""
+
+def _or_exit(action: Callable[[], T]) -> T:
+    """跑一步启动阶段的事（创建设备、启动检查），返回它的结果。
+
+    连不上、机器配置写错、检查没通过时打印报错退出，不打印 traceback。
+    """
     try:
-        return create_devices(switch, requires)
+        return action()
     except (DeviceCheckError, SwitchesError) as error:
-        sys.exit(str(error))
-
-
-def _check(action: Callable[[], None]) -> None:
-    """跑一项启动检查，没通过时打印报错退出。"""
-    try:
-        action()
-    except DeviceCheckError as error:
         sys.exit(str(error))
 
 
@@ -45,11 +36,11 @@ def run(name: str, switch: str) -> None:
     # 一开始就开日志：创建设备、检查设备的日志也写进 main.log，之后挂在 sw.log 上用
     log = Log(script.SESSION.CONFIG.log_dir, switch)
     log.start()
-    devices = _create_devices(switch, script.REQUIRES)
+    devices = _or_exit(lambda: create_devices(switch))
     try:
-        _check(lambda: check_devices(devices, script.TITLE_IDS))
+        _or_exit(lambda: check_devices(devices, script.REQUIRES, script.TITLE_IDS))
         sw = script.SESSION(switch, devices, log)
-        _check(lambda: check_buttons(sw))
+        _or_exit(lambda: check_buttons(sw))
         _run_steps(sw, script.STEPS)
     finally:
         close_devices(devices)
@@ -79,11 +70,10 @@ def restart_game(switch: str) -> None:
     """重启这台机器上的游戏，回到游戏里可以操作为止。只用取图和按键，不看是哪个游戏。"""
     log = Log(Session.CONFIG.log_dir, switch)
     log.start_single("restart")
-    requires = frozenset({"screen", "controller"})
-    devices = _create_devices(switch, requires)
+    devices = _or_exit(lambda: create_devices(switch))
     try:
-        # 重启时游戏可能已经崩了，不检查游戏
-        _check(lambda: check_devices(devices, None))
+        # 重启只用取图和按键，不要求读内存；游戏可能已经崩了，不检查游戏
+        _or_exit(lambda: check_devices(devices, frozenset(), None))
         sw = Session(Session.CONFIG(), switch, devices, log)
         restart(sw)
     finally:

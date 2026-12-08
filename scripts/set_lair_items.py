@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None) -> None:
         "极矿石": (a.item_pouch_offset, a.item_pouch_slots, config.dynite_ore_item),
         "究极球": (a.ball_pouch_offset, a.ball_pouch_slots, config.ball_items["究极球"]),
     }
-    devices = create_devices(switch, frozenset({"memory"}))
+    devices = create_devices(switch)
     # 只改道具数量，不开日志文件，结果用 print 输出
     sw = Session(config, switch, devices, Log(config.log_dir, switch))
     try:

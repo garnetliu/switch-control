@@ -1,6 +1,6 @@
-"""整个包共用的类型：画面上的区域、颜色、一张画面、截图上检查过的区域。"""
+"""整个包共用的类型：画面上的区域、颜色、一张画面、手柄的按键名和摇杆名、截图上检查过的区域。"""
 
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import numpy as np
 
@@ -10,6 +10,13 @@ Rect = tuple[tuple[float, float], tuple[float, float]]
 Hsv = tuple[int, int, int]
 # 一张画面：botbase 给的是 JPEG 字节；采集卡给的是读到的那一帧（BGR 数组），不编码
 Picture = bytes | np.ndarray
+# 手柄的按键名（D 开头的四个是十字键）和摇杆名，全包只在这里写一次
+Button = Literal[
+    "A", "B", "X", "Y", "L", "R", "ZL", "ZR",
+    "PLUS", "MINUS", "LSTICK", "RSTICK", "HOME", "CAPTURE",
+    "DUP", "DDOWN", "DLEFT", "DRIGHT",
+]  # fmt: skip
+Side = Literal["LEFT", "RIGHT"]
 
 
 class Mark(NamedTuple):

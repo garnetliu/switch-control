@@ -1,4 +1,4 @@
-"""启动时的检查：取图能不能用、前台是不是这个脚本的游戏。"""
+"""启动时的检查：脚本要的设备这台机器有没有、取图能不能用、前台是不是这个脚本的游戏。"""
 
 import logging
 from collections.abc import Collection
@@ -7,12 +7,19 @@ from control_switch.device import DeviceCheckError, Devices, Memory, Screen
 from control_switch.verify import ImageChecker
 
 
-def check_devices(devices: Devices, title_ids: Collection[str] | None) -> None:
-    """按顺序检查设备，遇到第一个不通过的抛 DeviceCheckError。
+def check_devices(
+    devices: Devices, requires: Collection[str], title_ids: Collection[str] | None
+) -> None:
+    """按顺序检查设备，遇到第一个不通过的抛 DeviceCheckError。在创建 Session 之前跑，所以收的是 devices。
 
-    脚本要的设备有没有、按键能不能连上，create_devices 创建时就确认了，这里不再检查。
+    requires 是脚本要的设备（脚本的 REQUIRES）：里面有 memory 而这台机器没有读内存的设备就不通过。
+    按键能不能连上，create_devices 连接时就确认了，这里不再检查。
     title_ids 是 None 时不检查前台游戏。
     """
+    if "memory" in requires and devices.memory is None:
+        raise DeviceCheckError(
+            "内存：这个脚本要读内存，switches.toml 里这台机器的 memory 不能是 none"
+        )
     _check_screen(devices.screen)
     if devices.memory is not None and title_ids is not None:
         _check_game(devices.memory, title_ids)
