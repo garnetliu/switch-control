@@ -9,7 +9,7 @@ import pytest
 from control_switch.clients import PokemonRecord
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.game_data import GameData
-from control_switch.games.swsh.pokemon import Pokemon
+from control_switch.games.swsh.types import Pokemon
 
 
 @pytest.fixture(scope="session")

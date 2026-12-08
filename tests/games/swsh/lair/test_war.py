@@ -9,9 +9,8 @@ from collections.abc import Callable
 import pytest
 
 from control_switch.games.swsh import scoring
-from control_switch.games.swsh.field import Field
 from control_switch.games.swsh.lair.war import War
-from control_switch.games.swsh.pokemon import Pokemon
+from control_switch.games.swsh.types import Field, Pokemon
 
 MonFactory = Callable[[str], Pokemon]
 

@@ -29,7 +29,6 @@
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 
-from control_switch.games.swsh.field import Field
 from control_switch.games.swsh.scoring import (
     DYNAMAX_HP,
     average_damage,
@@ -38,6 +37,7 @@ from control_switch.games.swsh.scoring import (
     teammate_damage,
     transform_ditto,
 )
+from control_switch.games.swsh.types import Field
 
 from .game_data import GameData
 from .lair import Lair, _first

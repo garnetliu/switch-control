@@ -706,7 +706,7 @@ def test_log_battle_data_reads_battle_data_through_memory_and_logs_each_pokemon(
     messages = messages_of(caplog)
     assert (
         f"回合数据 对手 {OPPONENT}（种类 321）：血量 150/200，能力 [11, 22, 33, 44, 55]，"
-        f"变化 [0, 1, -1, 0, 0, 0, 0]，招式 {move.name()} 9/15、9999 3/5"
+        f"变化 [0, 1, -1, 0, 0, 0, 0]，招式 {move.name(sw.config.language)} 9/15、9999 3/5"
     ) in messages
     assert sum(message.startswith("回合数据 ") for message in messages) == 5
     assert any(message.startswith(f"回合数据 队友3 {TEAM[3]}（种类 0）") for message in messages)

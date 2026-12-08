@@ -2,13 +2,12 @@
 
 from dataclasses import dataclass, field, replace
 
-from control_switch.games.swsh.field import Field
-from control_switch.games.swsh.pokemon import Pokemon
 from control_switch.games.swsh.scoring import (
     MAX_MOVE_PROBABILITY,
     select_best_move,
     transform_ditto,
 )
+from control_switch.games.swsh.types import Field, Pokemon
 
 
 @dataclass(kw_only=True)

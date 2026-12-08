@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from control_switch.clients.pkhex import PokemonRecord
-from control_switch.games.swsh.pokemon import Pokemon
+from control_switch.games.swsh.types import Pokemon
 
 from . import readers
 from .session import LairSession
@@ -225,7 +225,10 @@ def log_battle_data(sw: LairSession, names: Sequence[str]) -> None:
         numbers = [int.from_bytes(data[at : at + 2], "little") for at in range(0, 6, 2)]
         stats = [int.from_bytes(data[at : at + 2], "little") for at in range(0x232, 0x23C, 2)]
         stages = [value - 6 for value in data[0x244:0x24B]]
-        known = {move.id_num: move.name() for move in sw.data.pokemon_object(name).moves}
+        known = {
+            move.id_num: move.name(sw.config.language)
+            for move in sw.data.pokemon_object(name).moves
+        }
         moves = []
         for at in range(0x258, data_size, 28):
             number = int.from_bytes(data[at : at + 2], "little")

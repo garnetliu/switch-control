@@ -6,11 +6,11 @@ from dataclasses import replace
 from typing import cast
 
 from control_switch.actions import capture, press_until, wait_until
-from control_switch.games.swsh.field import Field
 from control_switch.games.swsh.lair import battle_menus, readers, run_plan
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.games.swsh.lair.team_status import TeamStatus
 from control_switch.games.swsh.lair.war import War
+from control_switch.games.swsh.types import Field
 from control_switch.types import Rect
 from control_switch.verify import ImageChecker
 
@@ -166,7 +166,7 @@ def _choose_move(sw: LairSession, war: War) -> None:
             war.dynamax()
         own = war.own
         move = own.max_moves[best] if own.dynamax else own.moves[best]
-        logging.info(f"用第 {best + 1} 个招式 {move.name()}，得分 {score:.2f}")
+        logging.info(f"用第 {best + 1} 个招式 {move.name(sw.config.language)}，得分 {score:.2f}")
 
         # 招式不满 4 个时列表靠下排：只有 1 个招式的百变怪，那一行在第 4 行的位置（真机 2026-12-08）
         row = best + len(sw.config.rects.move_cursor_rects) - len(own.moves)
@@ -185,7 +185,7 @@ def _choose_move(sw: LairSession, war: War) -> None:
         blocked.add(best)
         if len(blocked) == len(own.moves):
             raise RuntimeError("四个招式都用不了")
-        logging.info(f"{move.name()} 被封住了用不了，换一个招式")
+        logging.info(f"{move.name(sw.config.language)} 被封住了用不了，换一个招式")
         # 「无法使出」这行字自己会消失，消失后回到招式列表
         image = wait_until(
             sw,

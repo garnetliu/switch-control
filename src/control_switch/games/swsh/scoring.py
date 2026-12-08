@@ -8,8 +8,7 @@
 from collections.abc import Iterable
 from dataclasses import replace
 
-from control_switch.games.swsh.field import Field
-from control_switch.games.swsh.pokemon import Move, Pokemon
+from control_switch.games.swsh.types import Field, Move, Pokemon
 
 TYPES = (
     "normal",

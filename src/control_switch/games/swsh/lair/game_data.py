@@ -6,7 +6,7 @@ from typing import Any
 
 import cv2
 
-from control_switch.games.swsh.pokemon import Move, Pokemon
+from control_switch.games.swsh.types import Move, Pokemon
 
 from .boss import Boss
 from .game_config import GameConfig
