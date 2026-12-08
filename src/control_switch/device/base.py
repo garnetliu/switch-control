@@ -1,11 +1,10 @@
 """设备的接口：取图、按键、读写内存各一个。具体用什么硬件实现，由 device 下的其他模块决定。"""
 
-from typing import ClassVar, NamedTuple, Protocol, runtime_checkable
+from typing import ClassVar, NamedTuple, Protocol
 
 from control_switch.types import Picture
 
 
-@runtime_checkable
 class Screen(Protocol):
     """取图。"""
 
@@ -16,7 +15,6 @@ class Screen(Protocol):
     def close(self) -> None: ...
 
 
-@runtime_checkable
 class Controller(Protocol):
     """按键和摇杆。实现它的类要显式继承，STICK_MAX 从这里继承下来。"""
 
@@ -50,7 +48,6 @@ class Controller(Protocol):
     def close(self) -> None: ...
 
 
-@runtime_checkable
 class Memory(Protocol):
     """读写游戏内存。"""
 

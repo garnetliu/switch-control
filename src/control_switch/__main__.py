@@ -29,7 +29,7 @@ def _create_devices(switch: str, requires: Collection[str]) -> Devices:
     """创建设备，连不上、机器配置写错（SwitchesError）或者缺脚本要的设备时打印报错退出，不打印 traceback。"""
     try:
         return create_devices(switch, requires)
-    except (DeviceCheckError, SwitchesError, NotImplementedError) as error:
+    except (DeviceCheckError, SwitchesError) as error:
         sys.exit(str(error))
 
 

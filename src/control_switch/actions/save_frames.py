@@ -24,7 +24,7 @@ def save_frames(sw: Session) -> list[Path]:
         stamp = time.strftime("%H%M%S", time.localtime(frame.time))
         what = frame.what.replace("/", "_")
         path = directory / f"{index:04d}-{stamp}-{frame.step}-{what}.jpg"
-        if isinstance(frame.data, bytes) and not frame.marks:
+        if not frame.marks:
             path.write_bytes(frame.data)
         elif not cv2.imwrite(str(path), _draw_marks(frame)):
             raise OSError(f"无法写入图片：{path}")
@@ -38,13 +38,9 @@ def _draw_marks(frame: Frame) -> np.ndarray:
 
     同一个说明用同一种颜色，不同说明换颜色，文字和框同色。
     """
-    if isinstance(frame.data, bytes):
-        decoded = cv2.imdecode(np.frombuffer(frame.data, np.uint8), cv2.IMREAD_COLOR)
-        if decoded is None:
-            raise ValueError("截图解码失败")
-        image = np.asarray(decoded)
-    else:
-        image = np.array(frame.data)
+    image = cv2.imdecode(np.frombuffer(frame.data, np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        raise ValueError("截图解码失败")
     height, width = image.shape[:2]
     # 字的大小是画面高度的 0.025（1080 行的画面上是 27 像素）
     font = _font(max(round(height * 0.025), 12))

@@ -6,7 +6,7 @@ from typing import NamedTuple
 from control_switch.clients import Log, Notifier
 from control_switch.config import BaseConfig
 from control_switch.device import Devices, Memory
-from control_switch.types import Mark, Picture
+from control_switch.types import Mark
 
 
 class Frame(NamedTuple):
@@ -18,7 +18,7 @@ class Frame(NamedTuple):
     step: str
     what: str
     # 截图：JPEG 字节（采集卡的 BGR 数组在 capture 里压成 JPEG 再记）
-    data: Picture
+    data: bytes
     # 在这张图上检查过的区域和检查的说明（和 ImageChecker.marks 是同一个列表，检查时往里加），存图时画出来
     marks: Sequence[Mark] = ()
 

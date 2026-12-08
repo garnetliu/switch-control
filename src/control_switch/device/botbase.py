@@ -217,19 +217,13 @@ class Botbase(Screen, Controller, Memory):
         """摇杆坐标转成 botbase 要的十六进制文本，负数写成 -0x...。"""
         return f"-{abs(value):#x}" if value < 0 else f"{value:#x}"
 
-    def _send(self, cmd: str):
-        self._connection.send(cmd)
-
-    def _request_bytes(self, cmd: str) -> bytes:
-        return self._connection.request(cmd)
-
     def click(self, button: str, delay: float = 0.15):
         """按一下按键（按下再松开），然后等 delay 秒。
 
         button: 按键名，例如 A、B、X、Y、HOME、DUP。
         delay: 按完之后等待的秒数，给游戏留出响应时间。
         """
-        self._send(f"click {button}")
+        self._connection.send(f"click {button}")
         time.sleep(delay)
 
     def stick(self, side: str, x: int, y: int, hold: float):
@@ -239,25 +233,25 @@ class Botbase(Screen, Controller, Memory):
         x, y: 范围 -STICK_MAX 到 STICK_MAX，x 正数向右，y 正数向上。
         hold: 保持的秒数。
         """
-        self._send(f"setStick {side} {self._hex(x)} {self._hex(y)}")
+        self._connection.send(f"setStick {side} {self._hex(x)} {self._hex(y)}")
         time.sleep(hold)
-        self._send(f"setStick {side} 0x0 0x0")
+        self._connection.send(f"setStick {side} 0x0 0x0")
 
     def press(self, button: str):
         """按住按键，直到 release。"""
-        self._send(f"press {button}")
+        self._connection.send(f"press {button}")
 
     def release(self, button: str):
         """松开按键。"""
-        self._send(f"release {button}")
+        self._connection.send(f"release {button}")
 
     def press_stick(self, side: str, x: int, y: int):
         """把摇杆推到 (x, y) 并一直保持，直到 release_stick。参数同 stick。"""
-        self._send(f"setStick {side} {self._hex(x)} {self._hex(y)}")
+        self._connection.send(f"setStick {side} {self._hex(x)} {self._hex(y)}")
 
     def release_stick(self, side: str):
         """摇杆回中。"""
-        self._send(f"setStick {side} 0x0 0x0")
+        self._connection.send(f"setStick {side} 0x0 0x0")
 
     def title_id(self) -> str:
         """当前前台游戏的 Title ID，16 位十六进制文本；没有游戏在运行时返回空字符串。
@@ -276,7 +270,7 @@ class Botbase(Screen, Controller, Memory):
         tries = 3
 
         for _ in range(tries):
-            data = self._request_bytes("pixelPeek")
+            data = self._connection.request("pixelPeek")
             if data:
                 return data
         raise ConnectionError(f"截图连着 {tries} 次都是空的")
@@ -286,11 +280,11 @@ class Botbase(Screen, Controller, Memory):
 
         和 title_id 一样要挂调试器，读的时候游戏会停一下。
         """
-        return self._request_bytes(f"peek {offset:#x} {size:#x}")
+        return self._connection.request(f"peek {offset:#x} {size:#x}")
 
     def poke(self, offset: int, data: bytes) -> None:
         """把 data 写到游戏 heap 上 offset 处（和 peek 同一个基址）。"""
-        self._send(f"poke {offset:#x} 0x{data.hex()}")
+        self._connection.send(f"poke {offset:#x} 0x{data.hex()}")
 
     def pointer_all(self, jumps: list[int]) -> int:
         """按指针链算出绝对地址，不读数据。
@@ -298,16 +292,16 @@ class Botbase(Screen, Controller, Memory):
         jumps 是 [main 上的偏移, 中间的偏移..., 最后的偏移]，例如 [[main+A]+B]+C 写成 [A, B, C]：
         从 main+A 读出地址，加 B 再读出地址，最后加 C 得到绝对地址。
         """
-        data = self._request_bytes("pointerAll " + " ".join(f"{jump:#x}" for jump in jumps))
+        data = self._connection.request("pointerAll " + " ".join(f"{jump:#x}" for jump in jumps))
         return int.from_bytes(data, "little" if self._connection.pointer_little_endian else "big")
 
     def peek_absolute(self, address: int, size: int) -> bytes:
         """读绝对地址 address 处的 size 个字节。"""
-        return self._request_bytes(f"peekAbsolute {address:#x} {size:#x}")
+        return self._connection.request(f"peekAbsolute {address:#x} {size:#x}")
 
     def poke_absolute(self, address: int, data: bytes) -> None:
         """把 data 写到绝对地址 address。"""
-        self._send(f"pokeAbsolute {address:#x} 0x{data.hex()}")
+        self._connection.send(f"pokeAbsolute {address:#x} 0x{data.hex()}")
 
     def close(self):
         """断开连接。没连接时调用也没问题。"""
