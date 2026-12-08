@@ -8,11 +8,9 @@
 
 import sys
 
-from control_switch.clients import Log
 from control_switch.device import close_devices, create_devices
 from control_switch.device.base import Memory
 from control_switch.games.swsh.lair.game_config import GameConfig
-from control_switch.session import Session
 
 TARGET = 999  # 数量上限是 10 位，1023，999 放得下
 
@@ -55,12 +53,13 @@ def main(argv: list[str] | None = None) -> None:
         "极矿石": (a.item_pouch_offset, a.item_pouch_slots, config.dynite_ore_item),
         "究极球": (a.ball_pouch_offset, a.ball_pouch_slots, config.ball_items["究极球"]),
     }
+    # 只改道具数量，不写日志文件，结果用 print 输出
     devices = create_devices(switch)
-    # 只改道具数量，不开日志文件，结果用 print 输出
-    sw = Session(config, switch, devices, Log(config.log_dir, switch))
     try:
+        if devices.memory is None:
+            sys.exit(f"{switch} 这台机器没有读内存的设备，改不了道具")
         for name, (pouch_offset, slots, item) in items.items():
-            old = _set_count(sw.memory, a.items + pouch_offset, slots, item, TARGET)
+            old = _set_count(devices.memory, a.items + pouch_offset, slots, item, TARGET)
             print(f"{name} {old} → {TARGET}")
     finally:
         close_devices(devices)

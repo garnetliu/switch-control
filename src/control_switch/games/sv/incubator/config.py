@@ -11,7 +11,6 @@ from control_switch.games.sv.config import SvConfig
 class IncubatorConfig(SvConfig):
     """孵蛋刷闪的配置。"""
 
-    log_dir = SvConfig.root / "runs" / "logs" / "incubator"
     # 孵出闪光时的截图，几个脚本、几台机器共用这一个目录
     shiny_dir = SvConfig.root / "runs" / "shinys"
 

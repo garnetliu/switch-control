@@ -16,8 +16,8 @@ class BaseConfig:
     # ---- 路径 ----
     # 仓库根目录
     root = Path(__file__).resolve().parents[2]
-    # 这个脚本的日志和出错时的截图，每个脚本覆盖成自己的目录
-    log_dir = root / "runs" / "logs"
+    # 所有日志的根目录。下面按「脚本名/机器名」分，由入口定，脚本里用 sw.log.directory 取
+    logs_root = root / "runs" / "logs"
 
     # ---- 等画面 ----
     # 等画面出现、一直按到画面出现，最多等几秒
@@ -37,11 +37,6 @@ class BaseConfig:
         self._load_env()
         self.pkhex_api_url = os.environ.get("PKHEX_API_URL") or None
         self.discord_webhook_url = os.environ.get("DISCORD_WEBHOOK_URL") or None
-
-    @property
-    def failed_dir(self) -> Path:
-        """出错时存下的这一局的截图，清空日志时不删。"""
-        return self.log_dir / "failed"
 
     @staticmethod
     @cache

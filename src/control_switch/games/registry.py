@@ -13,8 +13,13 @@ SCRIPTS = {
 }
 
 
-def load_script(name: str) -> ModuleType:
-    """按名字导入脚本的模块。用到才导入，跑一个游戏的脚本不会加载另一个游戏的数据。"""
+def check_script(name: str) -> None:
+    """脚本表里没有这个名字就打印报错退出。只查名字，不导入脚本：入口在开日志之前先调它。"""
     if name not in SCRIPTS:
         raise SystemExit(f"没有「{name}」这个脚本，可以用的有：{'、'.join(SCRIPTS)}")
+
+
+def load_script(name: str) -> ModuleType:
+    """按名字导入脚本的模块。用到才导入，跑一个游戏的脚本不会加载另一个游戏的数据。"""
+    check_script(name)
     return importlib.import_module(SCRIPTS[name])

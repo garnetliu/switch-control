@@ -110,9 +110,9 @@ def _save_list_screenshots(sw: LairSession, results: list[bool]) -> list[Path]:
 
 def _save_screenshot(sw: LairSession, image: ImageChecker, kind: str, shiny: bool) -> Path:
     """存一张战果截图，返回存下的文件：闪光的存进 shiny_dir，文件名带 shiny-，Switch 自己也截一张
-    存进相册；不是闪光的存进这台机器的 results 文件夹。kind 是 summary（资料页）或 list（带走列表）。
+    存进相册；不是闪光的存进这台机器的日志目录下的 results 文件夹。kind 是 summary（资料页）或 list（带走列表）。
     """
-    directory = sw.config.shiny_dir if shiny else sw.log_folder("results")
+    directory = sw.config.shiny_dir if shiny else sw.log.directory / "results"
     directory.mkdir(parents=True, exist_ok=True)
     name = f"shiny-{kind}" if shiny else kind
     path = directory / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}.jpg"

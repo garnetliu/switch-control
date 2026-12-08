@@ -10,6 +10,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 from control_switch.session import Frame, Session
 
+# 出错时的截图存在 sw.log.directory 下的这个文件夹里，脚本清空日志时要留着它
+FAILED_DIR = "failed"
 # 框和文字的颜色（BGR），按说明出现的顺序轮着用：红、绿、蓝、品红、橙、青、黄、紫
 _COLORS = (
     (0, 0, 255),
@@ -31,12 +33,12 @@ _FONT_FILES = (
 
 
 def save_frames(sw: Session) -> list[Path]:
-    """把内存里这一局的截图按顺序写进 failed_dir/这一次的时间/，返回写下的文件。
+    """把内存里这一局的截图按顺序写进 sw.log.directory/failed/这一次的时间/，返回写下的文件。
 
     文件名是「序号-时分秒-步骤-在看什么」。这张图上检查过的区域画成框，框旁边写检查的说明；
     没检查过区域的 JPEG 字节原样写。
     """
-    directory = sw.config.failed_dir / time.strftime("%Y%m%d-%H%M%S")
+    directory = sw.log.directory / FAILED_DIR / time.strftime("%Y%m%d-%H%M%S")
     directory.mkdir(parents=True, exist_ok=True)
     paths = []
     for index, frame in enumerate(sw.frames):

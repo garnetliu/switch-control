@@ -28,8 +28,7 @@ class Session:
 
     # 每个脚本都从这一步开始跑，脚本的 STEPS 里必须有它
     FIRST_STEP = "initialize"
-    # 这个 Session 用的配置类，子类改成自己的。配置类只在这里写一次：
-    # 入口创建 Session 之前用它的 log_dir 先开日志，子类创建时用 self.CONFIG() 建出 config 传上来
+    # 这个 Session 用的配置类，子类改成自己的。配置类只在这里写一次，子类创建时用 self.CONFIG() 建出 config 传上来
     CONFIG = BaseConfig
 
     def __init__(
@@ -51,7 +50,7 @@ class Session:
         self.step = self.FIRST_STEP
         # 这一局截过的图，只放在内存里；出错时入口才把它们写进日志目录，新的一局开始时清空
         self.frames: list[Frame] = []
-        # 这次运行的日志：入口建好传进来，每一轮开始时步骤里调 sw.log.new_round()
+        # 这次运行的日志：入口建好传进来。每一轮开始时步骤里调 sw.log.new_round()，脚本要存东西放在 sw.log.directory 下面
         self.log = log
         # 往 Discord 推送消息，步骤里用 sw.notifier 取
         self.notifier = notifier or Notifier(webhook_url=config.discord_webhook_url, name=switch)

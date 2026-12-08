@@ -8,8 +8,6 @@ class OutbreakConfig(SvConfig):
 
     # 存档块表的指针链：main+... → ...，照 Eppin/Sysbot.NET（朱紫 4.0.0）的 PokeDataOffsetsSV
     block_key_pointer = (0x47350D8, 0xD8, 0x0, 0x0, 0x30, 0x0)
-    # 日志和出错时的截图
-    log_dir = SvConfig.root / "runs" / "logs" / "sv-outbreak"
 
     # ---- 刷哪一个 ----
     # 用哪张地图的第几个大量出现（从 0 数）：「帕底亚」「北上乡」「蓝莓学园」。人要在这张地图上

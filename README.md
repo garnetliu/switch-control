@@ -172,12 +172,12 @@ capture_device = 0   # 采集卡的序号，不写是 0
 
 ## 启动时的检查
 
-每个脚本在 `__init__.py` 的 `REQUIRES` 里写明要用取图、按键、内存里的哪几样，`TITLE_IDS` 写明能跑的游戏。`control-switch run` 开始时先检查，`restart` 只检查取图，没通过就打印报错、以非 0 退出，不发通知。报错开头是哪一类，就是哪一类设备没通过：
+每个脚本在 `__init__.py` 的 `REQUIRES` 里写明要用取图、按键、内存里的哪几样，`TITLE_IDS` 写明能跑的游戏。`control-switch run` 开始时先检查，`restart` 只检查取图，没通过就把报错写进日志和终端、以非 0 退出，不发通知。报错开头是哪一类，就是哪一类设备没通过：
 
 | 报错开头 | 意思 |
 |---|---|
 | `取图、按键、内存：botbase（USB）连接失败` | 连不上 Switch，前面写的是用 botbase 的那几类，括号里是 USB 或 WiFi，后面是原来的报错 |
-| `内存：这个脚本要读内存` | 脚本要读内存，这台机器的 `memory` 不能是 `none`。连接之前就会报 |
+| `内存：这个脚本要读内存` | 脚本要读内存，这台机器的 `memory` 不能是 `none`。连上设备之后检查时报 |
 | `取图：` | 取不到画面、画面是空的、不是图片，或者宽高比不是 16:9（报错里有实际的宽高）。画面全黑不报错，只在终端打一条警告，可能是没有画面输出 |
 | `内存：` | 读不到前台游戏的 Title ID，或者没有游戏在运行，或者前台不是这个脚本的游戏（报错里有读到的 Title ID） |
 | `按键：` | 只有 `run` 检查：按一下 HOME，画面没有变化，按键可能没有送到，或者取图和按键接的不是同一台 Switch。检查会按两次 HOME，第一次让画面切到 HOME 或回到游戏，第二次切回来 |
@@ -194,7 +194,7 @@ src/control_switch/
 ├── config.py          BaseConfig：所有脚本共用的配置（路径、等画面、摇杆、.env 里的服务地址），每个脚本的配置继承它
 ├── types.py           共用的类型：区域 Rect、颜色 Hsv
 ├── clients/           调外部服务，不引用包里其他模块
-│   ├── log.py             日志：输出到终端和 runs/logs 下的文件，一局一个文件
+│   ├── log.py             日志：输出到终端和 runs/logs 下的文件，一次运行一个文件夹，里面 main.log 加每一轮一个文件
 │   ├── notifier.py        发 Discord 通知
 │   └── pkhex.py           调本机的 PKHeX 服务解析宝可梦数据
 ├── device/            和 Switch 打交道的硬件：取图、按键、读写内存
@@ -237,8 +237,9 @@ src/control_switch/
         └── egg/               孵蛋刷闪：config、session，steps/ 下每个步骤一个文件，画面判断 screens.py，盒子里的操作 box.py，飞到闸口 fly.py
 
 runs/                  运行时生成的，不进 git
-├── logs/              日志，每个脚本一个目录：swsh-lair/、sv-outbreak/、sv-egg/
-│                      出错时这一局的截图写进 failed/；极巨大冒险不是闪光的战果截图在 swsh-lair/results/机器名/
+├── logs/              日志，按「脚本名/机器名」分目录，比如 swsh/lair/living/、sv/incubator/lite/；重启是 restart/机器名/
+│                      里面 start/启动时间/ 是这次运行的日志（main.log 加每一轮一个文件）；出错时这一局的截图写进 failed/；
+│                      极巨大冒险不是闪光的战果截图在 results/，路线图在 maps/
 ├── shinys/            闪光宝可梦的截图
 └── state/             极巨大冒险这一局的状态 game.机器名.yaml（每台机器一个），用来断线恢复和 keep path
 

@@ -387,8 +387,6 @@ class GameConfig(BaseConfig):
     addresses = Addresses()
     # 画面上的坐标范围
     rects = Rects()
-    # 日志和出错时的截图
-    log_dir = BaseConfig.root / "runs" / "logs" / "swsh-lair"
     # 闪光的战果截图，几个脚本、几台机器共用这一个目录
     shiny_dir = BaseConfig.root / "runs" / "shinys"
     # 路线图第 2 层四个标签里最高和最低的间距对应的地图类型，间距是占画面高度的比例。
