@@ -1,7 +1,7 @@
 """一次运行的状态：配置、当前步骤、这一局的截图、通知，以及取图、按键、读写内存的设备。"""
 
 from collections.abc import Sequence
-from typing import ClassVar, NamedTuple
+from typing import NamedTuple
 
 from control_switch.clients import Log, Notifier
 from control_switch.config import BaseConfig
@@ -28,8 +28,9 @@ class Session:
 
     # 每个脚本都从这一步开始跑，脚本的 STEPS 里必须有它
     FIRST_STEP = "initialize"
-    # 这个 Session 用的配置类：入口创建 Session 之前要用它的 log_dir 先开日志，子类改成自己的配置
-    CONFIG: ClassVar[type[BaseConfig]] = BaseConfig
+    # 这个 Session 用的配置类，子类改成自己的。配置类只在这里写一次：
+    # 入口创建 Session 之前用它的 log_dir 先开日志，子类创建时用 self.CONFIG() 建出 config 传上来
+    CONFIG = BaseConfig
 
     def __init__(
         self,

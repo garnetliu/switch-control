@@ -21,7 +21,7 @@ class LairSession(Session):
     CONFIG = GameConfig
 
     def __init__(self, switch: str, devices: Devices, log: Log):
-        super().__init__(GameConfig(), switch, devices, log)
+        super().__init__(self.CONFIG(), switch, devices, log)
         self.game = GameState(
             self.config,
             self.config.game_state_dir / f"game.{switch}.yaml",

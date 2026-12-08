@@ -16,7 +16,7 @@ class OutbreakSession(SvSession):
     CONFIG = OutbreakConfig
 
     def __init__(self, switch: str, devices: Devices, log: Log):
-        super().__init__(OutbreakConfig(), switch, devices, log)
+        super().__init__(self.CONFIG(), switch, devices, log)
         self.pkhex = Pkhex(self.config.pkhex_api_url)
         self.blocks = SaveBlocks(self.memory, self.pkhex, self.config.block_key_pointer)
         # 上一个三明治是什么时候吃的（time.monotonic()），还没吃过是 None

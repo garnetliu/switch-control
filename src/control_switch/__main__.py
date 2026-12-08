@@ -14,7 +14,6 @@ from control_switch.actions import restart, save_frames
 from control_switch.actions.check_buttons import check_buttons
 from control_switch.actions.check_devices import check_devices
 from control_switch.clients.log import Log
-from control_switch.config import BaseConfig
 from control_switch.device import (
     DeviceCheckError,
     Devices,
@@ -80,14 +79,14 @@ def _run_steps(sw: Session, steps: Mapping[str, Callable[[Any], str]]) -> None:
 
 def restart_game(switch: str) -> None:
     """重启这台机器上的游戏，回到游戏里可以操作为止。只用取图和按键，不看是哪个游戏。"""
-    log = Log(BaseConfig.log_dir, switch)
+    log = Log(Session.CONFIG.log_dir, switch)
     log.start_single("restart")
     requires = frozenset({"screen", "controller"})
     devices = _create_devices(switch, requires)
     try:
         # 重启时游戏可能已经崩了，不检查游戏
         _check(lambda: check_devices(devices, None))
-        sw = Session(BaseConfig(), switch, devices, log)
+        sw = Session(Session.CONFIG(), switch, devices, log)
         restart(sw)
     finally:
         close_devices(devices)

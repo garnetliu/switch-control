@@ -15,7 +15,7 @@ class IncubatorSession(SvSession):
     CONFIG = IncubatorConfig
 
     def __init__(self, switch: str, devices: Devices, log: Log):
-        super().__init__(IncubatorConfig(), switch, devices, log)
+        super().__init__(self.CONFIG(), switch, devices, log)
         # 当前队伍是孵蛋还是拿蛋、亲代和目标一样的项数（同 Mon.matched），initialize 读出来
         self.team_type = TeamType.FETCH
         self.parent_matched: tuple[int, int, int, int] = (0, 0, 0, 0)
