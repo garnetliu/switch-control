@@ -12,13 +12,13 @@ from typing import Any
 
 from control_switch.actions import restart, save_frames
 from control_switch.actions.check_buttons import check_buttons
+from control_switch.actions.check_devices import check_devices
 from control_switch.clients.log import Log
 from control_switch.config import BaseConfig
 from control_switch.device import (
     DeviceCheckError,
     Devices,
     SwitchesError,
-    check_devices,
     close_devices,
     create_devices,
 )
@@ -50,7 +50,7 @@ def run(name: str, switch: str) -> None:
     log.start()
     devices = _create_devices(switch, script.REQUIRES)
     try:
-        _check(lambda: check_devices(devices, script.REQUIRES, script.TITLE_IDS))
+        _check(lambda: check_devices(devices, script.TITLE_IDS))
         sw = script.SESSION(switch, devices, log)
         _check(lambda: check_buttons(sw))
         _run_steps(sw, script.STEPS)
@@ -86,7 +86,7 @@ def restart_game(switch: str) -> None:
     devices = _create_devices(switch, requires)
     try:
         # 重启时游戏可能已经崩了，不检查游戏
-        _check(lambda: check_devices(devices, requires, None))
+        _check(lambda: check_devices(devices, None))
         sw = Session(BaseConfig(), switch, devices, log)
         restart(sw)
     finally:
