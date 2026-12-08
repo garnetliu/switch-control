@@ -5,7 +5,7 @@ from typing import ClassVar, NamedTuple
 
 from control_switch.clients import Log, Notifier
 from control_switch.config import BaseConfig
-from control_switch.device import Devices, Memory, close_devices
+from control_switch.device import Devices, Memory
 from control_switch.types import Mark, Picture
 
 
@@ -39,7 +39,10 @@ class Session:
         log: Log,
         notifier: Notifier | None = None,
     ):
-        """log 是入口一开始就建好、已经开始写的这次运行的日志。notifier 不给时按 config 里的 Discord 地址建一个。"""
+        """log 是入口一开始就建好、已经开始写的这次运行的日志。notifier 不给时按 config 里的 Discord 地址建一个。
+
+        devices 只是拿来用，不归 Session 关：谁创建的谁用 close_devices 关。
+        """
         self.config = config
         # 这台机器在 src/control_switch/switches.toml 里的名字，日志目录和通知里用来区分是哪台
         self.switch = switch
@@ -71,7 +74,3 @@ class Session:
     def has_memory(self) -> bool:
         """这台机器配了读内存的设备吗。破解和没破解做法不一样的地方看它。"""
         return self._memory is not None
-
-    def close(self) -> None:
-        """关闭设备：同一个对象只关一次，没有的跳过。"""
-        close_devices(Devices(self.screen, self.controller, self._memory))

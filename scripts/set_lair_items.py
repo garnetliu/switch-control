@@ -9,7 +9,7 @@
 import sys
 
 from control_switch.clients import Log
-from control_switch.device import create_devices
+from control_switch.device import close_devices, create_devices
 from control_switch.device.base import Memory
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.session import Session
@@ -63,7 +63,7 @@ def main(argv: list[str] | None = None) -> None:
             old = _set_count(sw.memory, a.items + pouch_offset, slots, item, TARGET)
             print(f"{name} {old} → {TARGET}")
     finally:
-        sw.close()
+        close_devices(devices)
 
 
 if __name__ == "__main__":
