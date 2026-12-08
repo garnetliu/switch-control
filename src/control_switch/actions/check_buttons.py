@@ -34,7 +34,7 @@ def _press_and_wait(sw: Session, want_home: bool, which: str) -> None:
         press_until_changed(sw, lambda: sw.controller.click("HOME", 0), HOME_HINT, what)
         wait_until(
             sw,
-            lambda screen: home_shown(screen) == want_home,
+            lambda image: home_shown(image) == want_home,
             what,
             timeout=timeout,
         )

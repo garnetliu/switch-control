@@ -10,6 +10,25 @@ from PIL import Image, ImageDraw, ImageFont
 
 from control_switch.session import Frame, Session
 
+# 框和文字的颜色（BGR），按说明出现的顺序轮着用：红、绿、蓝、品红、橙、青、黄、紫
+_COLORS = (
+    (0, 0, 255),
+    (0, 200, 0),
+    (255, 64, 0),
+    (255, 0, 255),
+    (0, 140, 255),
+    (255, 255, 0),
+    (0, 255, 255),
+    (200, 0, 128),
+)
+# 写说明用的中文字体，按顺序找第一个有的：macOS、Linux（Noto CJK）、Windows（微软雅黑）
+_FONT_FILES = (
+    "/System/Library/Fonts/Hiragino Sans GB.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+    "C:/Windows/Fonts/msyh.ttc",
+)
+
 
 def save_frames(sw: Session) -> list[Path]:
     """把内存里这一局的截图按顺序写进 failed_dir/这一次的时间/，返回写下的文件。
@@ -62,26 +81,6 @@ def _draw_marks(frame: Frame) -> np.ndarray:
         y = box[1] - text_height - 2 if box[1] - text_height - 2 >= 0 else box[1] + 2
         draw.text((box[0] + 2, y), label, fill=color, font=font)
     return np.asarray(canvas)
-
-
-# 框和文字的颜色（BGR），按说明出现的顺序轮着用：红、绿、蓝、品红、橙、青、黄、紫
-_COLORS = (
-    (0, 0, 255),
-    (0, 200, 0),
-    (255, 64, 0),
-    (255, 0, 255),
-    (0, 140, 255),
-    (255, 255, 0),
-    (0, 255, 255),
-    (200, 0, 128),
-)
-# 写说明用的中文字体，按顺序找第一个有的：macOS、Linux（Noto CJK）、Windows（微软雅黑）
-_FONT_FILES = (
-    "/System/Library/Fonts/Hiragino Sans GB.ttc",
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-    "C:/Windows/Fonts/msyh.ttc",
-)
 
 
 def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:

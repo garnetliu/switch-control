@@ -37,24 +37,24 @@ class _WifiConnection(Connection):
     # sys-botbase 回的是打印出来的十六进制数（大端）
     pointer_little_endian = False
 
-    def __init__(self, host: str, port: int = 6000, timeout: float = 5.0):
+    def __init__(self, host: str, port: int = 6000, timeout: float = 5.0) -> None:
         """连接到 Switch。连不上或超时会抛 OSError。"""
         sock = socket.create_connection((host, port), timeout)
         sock.settimeout(timeout)
-        self.sock: socket.socket | None = sock
+        self._sock: socket.socket | None = sock
 
     def send(self, cmd: str) -> None:
-        if self.sock is None:
+        if self._sock is None:
             raise ConnectionError("Wi-Fi 连接已经关了")
-        self.sock.sendall((cmd + "\r\n").encode())
+        self._sock.sendall((cmd + "\r\n").encode())
 
     def _readline(self) -> str:
         """读取一行返回值，读到 \\n 为止，返回去掉首尾空白的文本。"""
-        if self.sock is None:
+        if self._sock is None:
             raise ConnectionError("Wi-Fi 连接已经关了")
         buf = b""
         while not buf.endswith(b"\n"):
-            chunk = self.sock.recv(65536)
+            chunk = self._sock.recv(65536)
             if not chunk:
                 raise ConnectionError("Switch 断开了 Wi-Fi 连接")
             buf += chunk
@@ -70,9 +70,9 @@ class _WifiConnection(Connection):
         return bytes.fromhex(self._readline())
 
     def close(self) -> None:
-        if self.sock:
-            self.sock.close()
-            self.sock = None
+        if self._sock:
+            self._sock.close()
+            self._sock = None
 
 
 class _UsbConnection(Connection):
@@ -89,17 +89,17 @@ class _UsbConnection(Connection):
     # usb-botbase 回的是原始的 8 字节（小端）
     pointer_little_endian = True
 
-    def __init__(self, timeout: float = 5.0):
+    def __init__(self, timeout: float = 5.0) -> None:
         """找到 usb-botbase，先复位一次，再占用它的接口。找不到抛 ConnectionError。
 
         上一个进程可能是在发命令的中途被停掉的，botbase 还在等剩下的字节，
         不复位的话第一次写入就会超时。复位后设备会重新枚举，要等它重新出现。
         只在创建连接时复位一次，运行中断线重连（_reconnect）不走这里。
         """
-        self.timeout_ms = int(timeout * 1000)
-        self.device: Any = None
-        self.out: Any = None
-        self.into: Any = None
+        self._timeout_ms = int(timeout * 1000)
+        self._device: Any = None
+        self._out: Any = None
+        self._into: Any = None
         # 上次退出时复位过设备的话，要等它重新枚举
         self._wait_open(5)
         self.close()
@@ -117,7 +117,7 @@ class _UsbConnection(Connection):
                     raise
                 time.sleep(0.5)
 
-    def _open(self):
+    def _open(self) -> None:
         device = cast(Any, usb.core.find(idVendor=self.VENDOR_ID, idProduct=self.PRODUCT_ID))
         if device is None:
             raise ConnectionError("找不到 usb-botbase：USB 线连着吗？Switch 上的插件启动了吗？")
@@ -127,9 +127,9 @@ class _UsbConnection(Connection):
         into = self._endpoint(interface, usb.util.ENDPOINT_IN)
         if out is None or into is None:
             raise ConnectionError("usb-botbase 没有找到收发端点")
-        self.device = device
-        self.out = out
-        self.into = into
+        self._device = device
+        self._out = out
+        self._into = into
 
     @staticmethod
     def _endpoint(interface: Any, direction: int) -> Any:
@@ -139,7 +139,7 @@ class _UsbConnection(Connection):
             custom_match=lambda e: usb.util.endpoint_direction(e.bEndpointAddress) == direction,
         )
 
-    def _reconnect(self):
+    def _reconnect(self) -> None:
         """USB 断开后等设备重新出现，最多等 RECONNECT_TIMEOUT 秒，没连上抛 ConnectionError。"""
         self.close()
         try:
@@ -149,28 +149,28 @@ class _UsbConnection(Connection):
                 f"USB 连接断开，{self.RECONNECT_TIMEOUT} 秒内没有重新连上"
             ) from error
 
-    def close(self):
+    def close(self) -> None:
         # 进程可能是在发命令的中途退出的，botbase 会一直等剩下的字节，不复位的话下次写入会超时。
         # 复位会让设备重新枚举，所以 __init__ 里要等它一会儿。
-        if self.device is not None:
+        if self._device is not None:
             try:
-                self.device.reset()
+                self._device.reset()
             except usb.core.USBError:
                 pass
             try:
-                usb.util.dispose_resources(self.device)
+                usb.util.dispose_resources(self._device)
             except usb.core.USBError:
                 pass
-        self.device = None
-        self.out = None
-        self.into = None
+        self._device = None
+        self._out = None
+        self._into = None
 
-    def _send_once(self, cmd: str):
+    def _send_once(self, cmd: str) -> None:
         data = cmd.encode()
-        self.out.write(struct.pack("<I", len(data) + 2), self.timeout_ms)
-        self.out.write(data, self.timeout_ms)
+        self._out.write(struct.pack("<I", len(data) + 2), self._timeout_ms)
+        self._out.write(data, self._timeout_ms)
 
-    def send(self, cmd: str):
+    def send(self, cmd: str) -> None:
         try:
             self._send_once(cmd)
         except usb.core.USBError:
@@ -190,10 +190,10 @@ class _UsbConnection(Connection):
 
     def _receive(self) -> bytes:
         """收一次返回：先收长度，再把数据收完。超时抛 usb.core.USBTimeoutError。"""
-        size = struct.unpack("<I", bytes(self.into.read(4, self.timeout_ms)))[0]
+        size = struct.unpack("<I", bytes(self._into.read(4, self._timeout_ms)))[0]
         data = bytearray()
         while len(data) < size:
-            data += bytes(self.into.read(size - len(data), self.timeout_ms))
+            data += bytes(self._into.read(size - len(data), self._timeout_ms))
         return bytes(data)
 
     def title_id(self) -> str:
@@ -209,7 +209,7 @@ class _UsbConnection(Connection):
 class Botbase(Screen, Controller, Memory):
     """botbase 的实现：取图、按键、读写内存都走同一条连接。"""
 
-    def __init__(self, connection: Connection):
+    def __init__(self, connection: Connection) -> None:
         self._connection = connection
 
     @staticmethod
@@ -217,40 +217,46 @@ class Botbase(Screen, Controller, Memory):
         """摇杆坐标转成 botbase 要的十六进制文本，负数写成 -0x...。"""
         return f"-{abs(value):#x}" if value < 0 else f"{value:#x}"
 
-    def click(self, button: str, delay: float = 0.15):
+    def click(self, button: str, delay: float = 0.15) -> None:
         """按一下按键（按下再松开），然后等 delay 秒。
 
         button: 按键名，例如 A、B、X、Y、HOME、DUP。
         delay: 按完之后等待的秒数，给游戏留出响应时间。
         """
+        self.check_button(button)
         self._connection.send(f"click {button}")
         time.sleep(delay)
 
-    def stick(self, side: str, x: int, y: int, hold: float):
+    def stick(self, side: str, x: int, y: int, hold: float) -> None:
         """把摇杆推到 (x, y)，保持 hold 秒，再回中。
 
         side: LEFT 或 RIGHT。
         x, y: 范围 -STICK_MAX 到 STICK_MAX，x 正数向右，y 正数向上。
         hold: 保持的秒数。
         """
+        self.check_side(side)
         self._connection.send(f"setStick {side} {self._hex(x)} {self._hex(y)}")
         time.sleep(hold)
         self._connection.send(f"setStick {side} 0x0 0x0")
 
-    def press(self, button: str):
+    def press(self, button: str) -> None:
         """按住按键，直到 release。"""
+        self.check_button(button)
         self._connection.send(f"press {button}")
 
-    def release(self, button: str):
+    def release(self, button: str) -> None:
         """松开按键。"""
+        self.check_button(button)
         self._connection.send(f"release {button}")
 
-    def press_stick(self, side: str, x: int, y: int):
+    def press_stick(self, side: str, x: int, y: int) -> None:
         """把摇杆推到 (x, y) 并一直保持，直到 release_stick。参数同 stick。"""
+        self.check_side(side)
         self._connection.send(f"setStick {side} {self._hex(x)} {self._hex(y)}")
 
-    def release_stick(self, side: str):
+    def release_stick(self, side: str) -> None:
         """摇杆回中。"""
+        self.check_side(side)
         self._connection.send(f"setStick {side} 0x0 0x0")
 
     def title_id(self) -> str:
@@ -303,7 +309,7 @@ class Botbase(Screen, Controller, Memory):
         """把 data 写到绝对地址 address。"""
         self._connection.send(f"pokeAbsolute {address:#x} 0x{data.hex()}")
 
-    def close(self):
+    def close(self) -> None:
         """断开连接。没连接时调用也没问题。"""
         self._connection.close()
 

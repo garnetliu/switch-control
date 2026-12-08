@@ -26,7 +26,7 @@ class SerialPad(Controller):
     """单片机按键，实现 Controller。"""
 
     # 按键名对应报文里按键字段的位
-    BUTTONS: ClassVar[dict[str, int]] = {
+    BUTTON_BITS: ClassVar[dict[str, int]] = {
         "Y": 0x01,
         "B": 0x02,
         "A": 0x04,
@@ -42,6 +42,8 @@ class SerialPad(Controller):
         "HOME": 0x1000,
         "CAPTURE": 0x2000,
     }
+    # 十字键在报文里的值：上 0、右上 1、右 2、右下 3、下 4、左下 5、左 6、左上 7，居中 8
+    HATS: ClassVar[dict[str, int]] = {"DUP": 0, "DRIGHT": 2, "DDOWN": 4, "DLEFT": 6}
     # 报文里十字键居中、摇杆居中的值
     HAT_CENTER = 8
     AXIS_CENTER = 128
@@ -50,8 +52,10 @@ class SerialPad(Controller):
         self._port = port
         self._last_sent: float | None = None
         self._closed = False
-        # press、press_stick 按住的按键和摇杆，之后每个报文都带上
+        # press、press_stick 按住的按键、十字键和摇杆，之后每个报文都带上
         self._held_buttons = 0
+        # 十字键在报文里只有一个值，同时只能按住一个方向，再按别的方向就换成新的
+        self._held_hat: int | None = None
         self._held_sticks: dict[str, tuple[int, int]] = {}
 
     @staticmethod
@@ -69,12 +73,6 @@ class SerialPad(Controller):
                 n &= (1 << bits) - 1
         out[-1] |= 0x80
         return bytes(out)
-
-    @staticmethod
-    def _check_side(side: str) -> None:
-        """摇杆只有 LEFT、RIGHT 两个，别的抛 ValueError。"""
-        if side not in ("LEFT", "RIGHT"):
-            raise ValueError(f"side 只能是 LEFT 或 RIGHT，现在是 {side}")
 
     @staticmethod
     def _describe(reply: bytes) -> str:
@@ -111,16 +109,18 @@ class SerialPad(Controller):
         hat: int | None = None,
         extra_stick: tuple[str, tuple[int, int]] | None = None,
     ) -> bytes:
-        """按住的状态加上这一次的按键、十字键、摇杆，做成一个报文。hat 不传时十字键居中。"""
+        """按住的状态加上这一次的按键、十字键、摇杆，做成一个报文。hat 不传时用按住的十字键，没按住就居中。"""
         sticks = dict(self._held_sticks)
         if extra_stick is not None:
             sticks[extra_stick[0]] = extra_stick[1]
         center = (self.AXIS_CENTER, self.AXIS_CENTER)
+        if hat is None:
+            hat = self.HAT_CENTER if self._held_hat is None else self._held_hat
         buttons = self._held_buttons | extra_buttons
         raw = [
             buttons >> 8,
             buttons & 0xFF,
-            self.HAT_CENTER if hat is None else hat,
+            hat,
             *sticks.get("LEFT", center),
             *sticks.get("RIGHT", center),
         ]
@@ -134,21 +134,18 @@ class SerialPad(Controller):
 
     def _stick_position(self, side: str, x: int, y: int) -> tuple[int, int]:
         """摇杆坐标换成报文里的 (x, y)，side 不对抛 ValueError。"""
-        self._check_side(side)
+        self.check_side(side)
         return self._axis(x), self._axis(y, up_is_positive=True)
 
     def click(self, button: str, delay: float = 0.15) -> None:
         """发按下的报文，等 0.1 秒，发松开的报文（回到按住的状态），再等 delay 秒。"""
-        # 十字键：上 0、右上 1、右 2、右下 3、下 4、左下 5、左 6、左上 7，居中 8
-        hats = {"DUP": 0, "DRIGHT": 2, "DDOWN": 4, "DLEFT": 6}
         # 按下和松开两个报文之间隔多久
         press_time = 0.1
-        if button in self.BUTTONS:
-            packet = self._packet(extra_buttons=self.BUTTONS[button])
-        elif button in hats:
-            packet = self._packet(hat=hats[button])
+        self.check_button(button)
+        if button in self.HATS:
+            packet = self._packet(hat=self.HATS[button])
         else:
-            raise ValueError(f"不认识的按键名：{button}")
+            packet = self._packet(extra_buttons=self.BUTTON_BITS[button])
         self._send(packet)
         time.sleep(press_time)
         self._send(self._packet())
@@ -162,17 +159,23 @@ class SerialPad(Controller):
         self._send(self._packet())
 
     def press(self, button: str) -> None:
-        """按住按键，直到 release。"""
-        if button not in self.BUTTONS:
-            raise ValueError(f"不认识的按键名：{button}")
-        self._held_buttons |= self.BUTTONS[button]
+        """按住按键，直到 release。十字键同时只能按住一个方向。"""
+        self.check_button(button)
+        if button in self.HATS:
+            self._held_hat = self.HATS[button]
+        else:
+            self._held_buttons |= self.BUTTON_BITS[button]
         self._send(self._packet())
 
     def release(self, button: str) -> None:
         """松开按键。"""
-        if button not in self.BUTTONS:
-            raise ValueError(f"不认识的按键名：{button}")
-        self._held_buttons &= ~self.BUTTONS[button]
+        self.check_button(button)
+        if button in self.HATS:
+            # 按住的是别的方向时不动它
+            if self._held_hat == self.HATS[button]:
+                self._held_hat = None
+        else:
+            self._held_buttons &= ~self.BUTTON_BITS[button]
         self._send(self._packet())
 
     def press_stick(self, side: str, x: int, y: int) -> None:
@@ -182,7 +185,7 @@ class SerialPad(Controller):
 
     def release_stick(self, side: str) -> None:
         """摇杆回中。"""
-        self._check_side(side)
+        self.check_side(side)
         self._held_sticks.pop(side, None)
         self._send(self._packet())
 
@@ -192,6 +195,7 @@ class SerialPad(Controller):
             return
         self._closed = True
         self._held_buttons = 0
+        self._held_hat = None
         self._held_sticks.clear()
         try:
             self._send(self._packet())

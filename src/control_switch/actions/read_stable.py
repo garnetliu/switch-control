@@ -16,17 +16,18 @@ def read_stable(
     sw: Session,
     read: Callable[[ImageChecker], T | None],
     what: str,
-    timeout: float = 60.0,
+    timeout: float | None = None,
 ) -> T:
     """一直截图读，直到同一个不是 None 的结果连着读到至少 3 次、并且保持了 0.4 秒，返回它。
 
     画面刚变的时候（比如盒子光标刚移到一格，右边的面板还没换）只看一帧会读到上一个画面的内容。
     只数次数不够：采集卡一秒能读几十次，同一帧还会读到两次，3 次连 0.1 秒都不到
     （真机上开盒子淡入的那几帧就读出了盒子编号）；botbase 一秒 7 帧左右，3 次大约 0.4 秒。
-    等了 timeout 秒还没稳定抛 TimeoutError。
+    timeout: 最多等几秒，还没稳定抛 TimeoutError；不给就用 sw.config.wait_timeout。
     """
     times = 3
     hold = 0.4
+    timeout = sw.config.wait_timeout if timeout is None else timeout
     deadline = time.monotonic() + timeout
     value: T | None = None
     count = 0

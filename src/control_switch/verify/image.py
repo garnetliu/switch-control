@@ -7,6 +7,7 @@
 """
 
 from functools import cache
+from typing import Literal
 
 import cv2
 import numpy as np
@@ -93,7 +94,9 @@ class ImageChecker:
         self.mark(rect, label)
         return self._crop(image, rect)
 
-    def crop(self, rect: Rect, channel: str = "bgr", *, label: str) -> np.ndarray:
+    def crop(
+        self, rect: Rect, channel: Literal["bgr", "gray", "hsv"] = "bgr", *, label: str
+    ) -> np.ndarray:
         """按比例裁剪截图。channel: bgr（彩色）、gray（灰度）或 hsv。"""
         image = {"bgr": self._bgr, "gray": self._gray, "hsv": self._hsv}[channel]
         return self._area(image, rect, label)

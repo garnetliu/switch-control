@@ -10,10 +10,8 @@ import sys
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from control_switch.actions import restart, save_frames
-from control_switch.actions.check_buttons import check_buttons
-from control_switch.actions.check_devices import check_devices
-from control_switch.clients.log import Log
+from control_switch.actions import check_buttons, check_devices, restart, save_frames
+from control_switch.clients import Log
 from control_switch.device import (
     DeviceCheckError,
     Devices,

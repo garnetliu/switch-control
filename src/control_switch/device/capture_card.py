@@ -6,6 +6,7 @@ from typing import Protocol
 import cv2
 from cv2.typing import MatLike
 
+from .base import Screen
 from .errors import DeviceCheckError
 from .switches import Machine
 
@@ -18,7 +19,7 @@ class VideoSource(Protocol):
     def release(self) -> None: ...
 
 
-class CaptureCard:
+class CaptureCard(Screen):
     """用采集卡取图，实现 Screen。"""
 
     def __init__(self, video: VideoSource) -> None:

@@ -20,19 +20,21 @@ def press_until_changed(
     region: Rect,
     what: str,
     interval: float | None = None,
+    timeout: float | None = None,
 ) -> ImageChecker:
     """按一下 action，盯住 region 那一小块，一变化就立刻返回那张图；一直没变就隔 interval 再按。
 
     只确认这一下按生效了没有：生效（region 变了）就把这张图交回去，没生效（多半吞键）就补按。
     到没到目标、对不对，是调用点的事，不归这里管，也不为此抛错。
+    region 一直没变（多半是手柄断了或者采集卡挂了）才抛 TimeoutError，防止无限空按。
 
     region: 盯哪一小块（会因这次操作而变的那块，别用整屏，背景的草、闪光、光标闪烁会误判成变了）。
     interval: region 一直没变时，隔几秒补按一次，不给就用 sw.config.press_interval；生效时立刻返回，不受它影响。
+    timeout: region 最多几秒没变化，超时抛 TimeoutError；不给就用 sw.config.wait_timeout。
     """
     # region 灰度平均绝对差超过这个才算变了，采集卡有噪点，8 能滤掉
     threshold = 8.0
-    # 一个操作不可能这么久那块画面都没任何变化，到点还没变多半是手柄断了或采集卡挂了，抛错防无限空按
-    timeout = 30.0
+    timeout = sw.config.wait_timeout if timeout is None else timeout
     interval = sw.config.press_interval if interval is None else interval
     deadline = time.monotonic() + timeout
     base = capture(sw, what).crop(region, "gray", label=what)  # 操作前那块的基准，一直拿它比
