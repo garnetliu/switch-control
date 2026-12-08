@@ -83,6 +83,8 @@ class Pkhex:
     DEFAULT_API_URL = "http://127.0.0.1:8787"
     # 连不上时每次重试前等几秒，全用完还连不上就报错
     RETRY_DELAYS = (1, 2, 4, 8)
+    # 一次请求最多等几秒，超过就当连不上，走重试
+    REQUEST_TIMEOUT = 15
 
     def __init__(self, api_url: str | None = None):
         self._api_url = (api_url or self.DEFAULT_API_URL).rstrip("/")
@@ -172,17 +174,17 @@ class Pkhex:
             raise RuntimeError(f"PKHeX API {path} 的响应里少了字段 {key}") from exc
 
     def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        """POST 到 /api/v1/<path>，返回响应 JSON。连不上会重试，服务回 HTTP 错误不重试。"""
+        """POST 到 /api/v1/<path>，返回响应 JSON。连不上、响应不是 JSON 会重试，服务回 HTTP 错误不重试。"""
         request = urllib.request.Request(
             f"{self._api_url}/api/v1/{path}",
             data=json.dumps(body).encode(),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        unreachable: Exception | None = None
+        last_error: Exception | None = None
         for delay in (*self.RETRY_DELAYS, None):
             try:
-                with urllib.request.urlopen(request, timeout=15) as response:
+                with urllib.request.urlopen(request, timeout=self.REQUEST_TIMEOUT) as response:
                     payload: dict[str, Any] = json.load(response)
                 return payload
             except urllib.error.HTTPError as error:
@@ -196,12 +198,16 @@ class Pkhex:
                 ConnectionError,
                 json.JSONDecodeError,
             ) as error:
-                unreachable = error
+                last_error = error
             if delay is not None:
                 time.sleep(delay)
-        raise RuntimeError(
-            f"无法调用 PKHeX API（{self._api_url}），请确认 switch-pkhex-api 容器正在运行"
-        ) from unreachable
+        # 服务回了内容但不是 JSON，和连不上分开报，免得让人去查容器
+        reason = (
+            f"PKHeX API {path} 的响应不是 JSON：{last_error}"
+            if isinstance(last_error, json.JSONDecodeError)
+            else f"无法调用 PKHeX API（{self._api_url}），请确认 switch-pkhex-api 容器正在运行"
+        )
+        raise RuntimeError(reason) from last_error
 
     @staticmethod
     def _error_detail(error: urllib.error.HTTPError) -> str:

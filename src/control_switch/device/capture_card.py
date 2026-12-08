@@ -47,7 +47,10 @@ class CaptureCard(Screen):
 
 
 def open_capture_card(machine: Machine) -> CaptureCard:
-    """打开 machine.capture_device 号采集卡，要求 1920×1080；打不开或读不到画面抛 DeviceCheckError。"""
+    """打开 machine.capture_device 号采集卡，让它出 1920×1080 的画面。
+
+    打不开或读不到画面抛 DeviceCheckError；读到的画面不是 1920×1080 只记警告，不抛错。
+    """
     index = machine.capture_device
     # 要的画面大小
     width, height = 1920, 1080

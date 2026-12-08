@@ -49,6 +49,7 @@ class Machine:
             table,
             {
                 "connection",
+                # mac 这里不读，只给 scripts/find_switch.py 找 ip 时照着填
                 "mac",
                 "ip",
                 "port",

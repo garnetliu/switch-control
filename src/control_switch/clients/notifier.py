@@ -1,7 +1,7 @@
 """通知：把消息发到 Discord 频道。只用标准库。
 
 Webhook 地址写在 .env 的 DISCORD_WEBHOOK_URL。没有配置或者发送失败都只记日志，
-不影响刷闪流程。
+不影响正在跑的脚本。
 """
 
 import json

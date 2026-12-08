@@ -24,7 +24,7 @@ class BaseConfig:
     wait_timeout = 60.0
     # 两次截图之间等几秒：采集卡一秒能截几十帧，不等会一帧接一帧地识别，白占 CPU
     capture_interval = 0.2
-    # press_until 按一下之后最多看几秒画面，没变就再按
+    # press_until、press_until_changed 按一下之后最多看几秒画面，没变就再按
     press_interval = 0.3
 
     # ---- 摇杆 ----

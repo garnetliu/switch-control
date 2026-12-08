@@ -1,3 +1,5 @@
+"""整个包共用的类型：画面上的区域、颜色、一张画面、截图上检查过的区域。"""
+
 from typing import NamedTuple
 
 import numpy as np
