@@ -1,4 +1,4 @@
-"""control_switch.device.check：启动时检查设备。
+"""control_switch.actions.check_devices：启动时检查设备。
 
 假设备来自 tests/conftest.py 的 fixture。图片用 cv2 现画：16:9 是 320x180，4:3 是 320x240。
 """
@@ -11,13 +11,8 @@ import cv2
 import numpy as np
 import pytest
 
-from control_switch.device import (
-    DeviceCheckError,
-    Devices,
-    check_devices,
-    check_requires,
-)
-from control_switch.settings import build_settings
+from control_switch.actions import check_devices
+from control_switch.device import DeviceCheckError, Devices
 
 MemoryFactory = Callable[..., Any]
 ScreenFactory = Callable[[Sequence[bytes]], Any]
@@ -137,28 +132,6 @@ def test_check_devices_raises_when_image_bytes_are_not_an_image(
     assert str(error.value).startswith("取图")
 
 
-def test_check_devices_raises_screen_error_when_decoding_raises(
-    make_screen: ScreenFactory,
-    controller: Any,
-    make_memory: MemoryFactory,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """cv2.imdecode 抛 cv2.error（不是返回 None）：抛 DeviceCheckError（不是 cv2.error），报错以「取图」开头。
-
-    防的是解码抛异常这一支（device/check.py 里 imdecode 外面的 try）没人测：真实的非空坏字节
-    imdecode 只返回 None，走不到这一支，只能把 imdecode 换掉。
-    """
-
-    def broken(*args: Any) -> Any:
-        raise cv2.error("解码崩了")
-
-    monkeypatch.setattr(cv2, "imdecode", broken)
-    devices = make_devices(make_screen, controller, make_memory, image=lively_image())
-    with pytest.raises(DeviceCheckError) as error:
-        check_devices(devices, ALL, TITLE_IDS)
-    assert str(error.value).startswith("取图")
-
-
 def test_check_devices_rejects_empty_bytes_before_decoding(
     make_screen: ScreenFactory,
     controller: Any,
@@ -167,8 +140,7 @@ def test_check_devices_rejects_empty_bytes_before_decoding(
 ) -> None:
     """取图返回空字节：在解码之前就报错，cv2.imdecode 一次都没被调。
 
-    约定要求空字节先判断；只看报错开头分不出来，因为去掉这个判断，imdecode 抛的 cv2.error
-    也会被接住报成「取图」。
+    约定要求空字节先判断，不交给 imdecode。
     """
     decoded: list[int] = []
     real = cv2.imdecode
@@ -297,19 +269,3 @@ def test_check_devices_does_not_read_title_id_when_title_ids_is_none(
     monkeypatch.setattr(devices.memory, "title_id", spy)
     check_devices(devices, ALL, None)
     assert reads == []
-
-
-def test_check_requires_raises_with_memory_hint_when_memory_is_none() -> None:
-    """requires 有 memory，settings.memory 是 "none"：抛 DeviceCheckError，报错里有 MEMORY。"""
-    with pytest.raises(DeviceCheckError, match="memory"):
-        check_requires(build_settings({"memory": "none"}), ALL)
-
-
-def test_check_requires_passes_when_memory_is_botbase() -> None:
-    """requires 有 memory，settings.memory 是 "botbase"：不抛。"""
-    check_requires(build_settings({"memory": "botbase"}), ALL)
-
-
-def test_check_requires_passes_when_memory_not_required() -> None:
-    """requires 没有 memory，settings.memory 是 "none"：不抛。"""
-    check_requires(build_settings({"memory": "none"}), frozenset({"screen", "controller"}))

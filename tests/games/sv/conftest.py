@@ -22,10 +22,10 @@ from typing import Any
 
 import pytest
 
+from control_switch.clients import Log
 from control_switch.device import Devices
 from control_switch.games.sv.config import SvConfig
 from control_switch.games.sv.session import SvSession
-from control_switch.settings import build_settings
 
 # 一个测试里最多允许按多少次键、截多少次图，超过说明实现停不下来，直接报错
 MAX_EVENTS = 3000
@@ -50,11 +50,11 @@ class Clock:
 
 
 class Shot:
-    """假截图：代替 ImageChecker。识别函数都被换掉了，只有 rects 和 save 会被用到。"""
+    """假截图：代替 ImageChecker。识别函数都被换掉了，只有 marks（capture 记截图时带上）和 save 会被用到。"""
 
     def __init__(self, data: bytes) -> None:
         self.data = data
-        self.rects: list[Any] = []
+        self.marks: list[Any] = []
 
     def save(self, path: str) -> None:
         """写一个假的图片文件。"""
@@ -142,7 +142,7 @@ def stage(
 ) -> Stage:
     """用假设备建好的 SvSession，time 和 actions.capture 里的 ImageChecker 都换成假的。
 
-    没有内存设备。config 的 log_dir、shiny_dir 指到临时目录，wait.interval 改成 0.5 秒（少截几次图）。
+    没有内存设备。log 的目录指到临时目录，config.capture_interval 改成 0.5 秒（少截几次图）。
     """
     clock = Clock()
     monkeypatch.setattr(time, "sleep", clock.sleep)
@@ -151,10 +151,10 @@ def stage(
     monkeypatch.setattr(screen_module, "ImageChecker", Shot)
 
     devices = Devices(StageScreen(clock), controller, None)
-    sw = SvSession(SvConfig(), build_settings({}), devices)
-    sw.config.log_dir = tmp_path / "logs"
-    sw.config.shiny_dir = tmp_path / "shinys"
-    sw.config.wait.interval = 0.5
+    sw = SvSession(SvConfig(), "test", devices, Log(tmp_path / "logs"))
+    sw.config.capture_interval = 0.5
+    # 有的操作每一轮开始时调 sw.log.new_round()，要先 start
+    sw.log.start()
     result = Stage(sw, clock, monkeypatch, controller.STICK_MAX)
 
     def record(entry: tuple[Any, ...]) -> None:

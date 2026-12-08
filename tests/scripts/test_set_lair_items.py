@@ -77,9 +77,7 @@ def test_does_not_write_when_count_already_at_target(
     assert memory.writes == []
 
 
-def test_raises_when_pouch_is_full(
-    script: ModuleType, make_memory: Callable[..., Any]
-) -> None:
+def test_raises_when_pouch_is_full(script: ModuleType, make_memory: Callable[..., Any]) -> None:
     """口袋满了、又没有这个道具：抛 RuntimeError。"""
     memory = make_memory(data={0x1000: _pouch(_slot(4, 1), _slot(5, 1))})
     with pytest.raises(RuntimeError, match="口袋满了"):

@@ -9,7 +9,6 @@
 
 import importlib
 import logging
-import os
 import re
 import time
 from collections.abc import Callable
@@ -19,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from control_switch.config import WaitConfig
+from control_switch.config import BaseConfig
 from control_switch.device import Controller
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.game_state import GameState
@@ -116,6 +115,23 @@ class Screens:
         """黑屏。"""
         return self._images.add(black=True)
 
+    def back_to_scientist(self, first: int = 0) -> list[bytes]:
+        """「不带走」（_back_to_scientist）要看的各张图：press_until_changed 每次先截一张当基准，按键之后再截一张，
+        两张不一样才算按生效了；所以同一个画面要连着给几次。
+
+        第一张是按 B 之前的基准（没有确认框），然后确认框出来（光标在第 first 项上，0 是「是」），
+        等确认框的判断再看一张；first 不是 0 时按 DUP 把光标移到「是」，再看一张（基准、按完、等光标）；
+        最后按 A 的基准、按完之后的画面（确认框没了）。按过的键是 B、（DUP）、A。
+        """
+        box = self.confirm(first)
+        images = [self.plain(), box, box]
+        if first != 0:
+            yes = self.confirm(0)
+            images += [box, yes, yes, yes]
+        else:
+            images += [box]
+        return [*images, self.plain()]
+
 
 @pytest.fixture
 def screens(fake_images: ImageFactory) -> Screens:
@@ -201,7 +217,7 @@ def test_select_pokemon_single_non_shiny_goes_back_to_scientist(
     restarts: list[object],
 ) -> None:
     """抓到 1 只、不是闪光、不锁定：按过的键是 A（出菜单）、DDOWN（移到查看能力）、A（进资料页）、
-    B（回到列表）、B（不带走）、A（到黑屏），
+    B（回到列表）、B（弹出不带走的确认）、A（确认），再一直按 A 到黑屏（又按一次 A），
     返回 "join"，战报里「不带走」，战果截图存进 result_dir（一张列表），shiny_dir 里没有。
     """
     sw = make_lair_session(
@@ -211,16 +227,16 @@ def test_select_pokemon_single_non_shiny_goes_back_to_scientist(
             screens.summary("名A"),
             screens.title(),
             screens.plain(),
-            screens.confirm(),
+            *screens.back_to_scientist(),
             screens.black(),
         ],
     )
     finished_run(sw, prepare_run, ["fraxure"])
     assert select_pokemon(sw) == "join"
-    assert controller.pressed == ["A", "DDOWN", "A", "B", "B", "A"]
+    assert controller.pressed == ["A", "DDOWN", "A", "B", "B", "A", "A"]
     assert restarts == []
     assert "处理：不带走\n" in notifier_of(sw).sent[0][0]
-    assert files_in(sw.log_folder("results")) == ["list.jpg"]
+    assert files_in(sw.log.directory / "results") == ["list.jpg"]
     assert not sw.config.shiny_dir.exists()
     assert notifier_of(sw).sent_everyone == []
 
@@ -233,7 +249,7 @@ def test_select_pokemon_moves_cursor_to_yes_before_confirming_not_taking(
     restarts: list[object],
 ) -> None:
     """不带走的确认出来时光标在「否」上：先按 DUP 移到「是」再按 A，
-    按过的键是 A、DDOWN、A、B、B、DUP、A，返回 "join"。光标在「否」上按 A 会回到列表、把光标所在的那只带走。
+    按过的键是 A、DDOWN、A、B、B、DUP、A、A（最后一个 A 是确认之后一直按到黑屏的那一下），返回 "join"。光标在「否」上按 A 会回到列表、把光标所在的那只带走。
     """
     sw = make_lair_session(
         [
@@ -242,14 +258,13 @@ def test_select_pokemon_moves_cursor_to_yes_before_confirming_not_taking(
             screens.summary("名A"),
             screens.title(),
             screens.plain(),
-            screens.confirm(selected=1),
-            screens.confirm(selected=0),
+            *screens.back_to_scientist(first=1),
             screens.black(),
         ],
     )
     finished_run(sw, prepare_run, ["fraxure"])
     assert select_pokemon(sw) == "join"
-    assert controller.pressed == ["A", "DDOWN", "A", "B", "B", "DUP", "A"]
+    assert controller.pressed == ["A", "DDOWN", "A", "B", "B", "DUP", "A", "A"]
     assert restarts == []
 
 
@@ -309,7 +324,7 @@ def test_select_pokemon_single_shiny_is_taken_away(
     assert controller.pressed == ["A", "DDOWN", "A", "CAPTURE", "B", "CAPTURE", "A"]
     assert controller.sticks == []
     assert files_in(sw.config.shiny_dir) == ["shiny-list.jpg", "shiny-summary.jpg"]
-    assert not sw.log_folder("results").exists()
+    assert not (sw.log.directory / "results").exists()
     assert [text for text, _ in notifier_of(sw).sent_everyone] == ["闪光！第 1 只 斧牙龙"]
     summary_files = notifier_of(sw).sent_everyone[0][1]
     assert [kind(path) for path in summary_files] == ["shiny-summary.jpg"]
@@ -368,9 +383,9 @@ def test_select_pokemon_several_shinies_notifies_everyone_and_exits(
         "CAPTURE",
     ]
     assert controller.sticks == [
-        ("LEFT", 0, -Controller.STICK_MAX, WaitConfig.stick_tick),
-        ("LEFT", 0, -Controller.STICK_MAX, WaitConfig.stick_tick),
-        ("LEFT", 0, -Controller.STICK_MAX, WaitConfig.stick_tick),
+        ("LEFT", 0, -Controller.STICK_MAX, BaseConfig.stick_tick),
+        ("LEFT", 0, -Controller.STICK_MAX, BaseConfig.stick_tick),
+        ("LEFT", 0, -Controller.STICK_MAX, BaseConfig.stick_tick),
     ]
 
 
@@ -404,7 +419,7 @@ def test_select_pokemon_single_non_shiny_returns_done_when_run_is_unspecified(
     controller: Any,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """选的是不指定、抓到 1 只不是闪光：照常不带走回到科学家面前（按过的键 A、DDOWN、A、B、B、A），战报里「不带走」，
+    """选的是不指定、抓到 1 只不是闪光：照常不带走回到科学家面前（按过的键 A、DDOWN、A、B、B、A、A），战报里「不带走」，
     日志里有「选的是不指定，只打这一局，停止」，返回 "done"。
     """
     caplog.set_level(logging.INFO)
@@ -415,14 +430,14 @@ def test_select_pokemon_single_non_shiny_returns_done_when_run_is_unspecified(
             screens.summary("名A"),
             screens.title(),
             screens.plain(),
-            screens.confirm(),
+            *screens.back_to_scientist(),
             screens.black(),
         ],
     )
     finished_run(sw, prepare_run, ["fraxure"])
     sw.game.unspecified = True
     assert select_pokemon(sw) == "done"
-    assert controller.pressed == ["A", "DDOWN", "A", "B", "B", "A"]
+    assert controller.pressed == ["A", "DDOWN", "A", "B", "B", "A", "A"]
     assert "处理：不带走\n" in notifier_of(sw).sent[0][0]
     assert STOP_MESSAGE in caplog.messages
 
@@ -458,15 +473,18 @@ def test_select_pokemon_single_shiny_returns_done_when_run_is_unspecified(
     assert STOP_MESSAGE in caplog.messages
 
 
-def test_select_pokemon_returns_done_after_restart_when_run_is_unspecified_and_path_stays_locked(
+def test_select_pokemon_returns_done_without_restart_when_run_is_unspecified_even_if_path_was_locked(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
     screens: Screens,
+    controller: Any,
     restarts: list[object],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """选的是不指定、抓到 1 只不是闪光、这张图已经锁定、keep_path 开着、极矿石够（继续锁定，走重启游戏的分支）：
-    restart 调了一次，返回 "done"，日志里有「选的是不指定，只打这一局，停止」，状态文件里的 unspecified 仍是 True。
+    """选的是不指定、抓到 1 只不是闪光、这张图已经锁定、keep_path 开着、极矿石够：选不指定时打完不锁定也不重启
+    （提交 f232442），所以不调 restart，照常不带走回到科学家面前（按过的键 A、DDOWN、A、B、B、A、A），
+    返回 "done"，战报里「锁定：选的是不指定，只打这一局，不锁定」，日志里有「选的是不指定，只打这一局，停止」，
+    状态文件里的 unspecified 仍是 True。
     """
     caplog.set_level(logging.INFO)
     sw = make_lair_session(
@@ -475,6 +493,9 @@ def test_select_pokemon_returns_done_after_restart_when_run_is_unspecified_and_p
             screens.summary("名A"),
             screens.summary("名A"),
             screens.title(),
+            screens.plain(),
+            *screens.back_to_scientist(),
+            screens.black(),
         ],
         keep_path=True,
     )
@@ -484,19 +505,22 @@ def test_select_pokemon_returns_done_after_restart_when_run_is_unspecified_and_p
     sw.game.dynite_ore = 50
     sw.game.unspecified = True
     assert select_pokemon(sw) == "done"
-    assert restarts == [sw]
+    assert restarts == []
+    assert controller.pressed == ["A", "DDOWN", "A", "B", "B", "A", "A"]
+    assert "锁定：选的是不指定，只打这一局，不锁定\n" in notifier_of(sw).sent[0][0]
     assert STOP_MESSAGE in caplog.messages
     assert GameState(sw.config, sw.game.state_file).unspecified is True
 
 
-def test_select_pokemon_without_catch_returns_done_after_restart_when_run_is_unspecified_and_path_stays_locked(
+def test_select_pokemon_without_catch_returns_done_without_restart_when_run_is_unspecified_even_if_path_was_locked(
     make_lair_session: SessionFactory,
     prepare_run: PrepareRun,
     restarts: list[object],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """选的是不指定、一只都没抓到、这张图已经锁定、keep_path 开着、极矿石够（继续锁定，_no_catch 里走重启游戏的分支）：
-    restart 调了一次，返回 "done"，日志里有「选的是不指定，只打这一局，停止」，状态文件里的 unspecified 仍是 True。
+    """选的是不指定、一只都没抓到、这张图已经锁定、keep_path 开着、极矿石够：选不指定时打完不锁定也不重启
+    （提交 f232442），所以 _no_catch 里不调 restart，返回 "done"，日志里有「选的是不指定，只打这一局，停止」，
+    状态文件里的 unspecified 仍是 True。
     """
     caplog.set_level(logging.INFO)
     sw = make_lair_session(keep_path=True)
@@ -506,7 +530,7 @@ def test_select_pokemon_without_catch_returns_done_after_restart_when_run_is_uns
     sw.game.dynite_ore = 50
     sw.game.unspecified = True
     assert select_pokemon(sw) == "done"
-    assert restarts == [sw]
+    assert restarts == []
     assert STOP_MESSAGE in caplog.messages
     assert GameState(sw.config, sw.game.state_file).unspecified is True
 
@@ -694,7 +718,7 @@ def test_select_pokemon_raises_timeout_error_when_transition_black_never_comes(
     controller: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """确认之后一直按 A 画面也不变黑：等 2 倍的 config.wait.timeout（这里设成 5 秒，等 10 秒）抛 TimeoutError，
+    """确认之后一直按 A 画面也不变黑：等 2 倍的 config.wait_timeout（这里设成 5 秒，等 10 秒）抛 TimeoutError，
     报错里有「转场黑屏」。
     """
     sw = make_lair_session(
@@ -704,11 +728,11 @@ def test_select_pokemon_raises_timeout_error_when_transition_black_never_comes(
             screens.summary("名A"),
             screens.title(),
             screens.plain(),
-            screens.confirm(),
+            *screens.back_to_scientist(),
         ],
     )
     finished_run(sw, prepare_run, ["fraxure"])
-    monkeypatch.setattr(sw.config.wait, "timeout", 5.0)
+    monkeypatch.setattr(sw.config, "wait_timeout", 5.0)
     with pytest.raises(TimeoutError, match="等了 10.0 秒，画面一直没有出现：转场黑屏"):
         select_pokemon(sw)
     assert set(controller.pressed[-3:]) == {"A"}
@@ -730,7 +754,7 @@ def test_decide_next_run_restarts_game_when_no_shiny_and_path_is_locked(
     finished_run(sw, prepare_run, ["fraxure", "barbaracle", "sneasel", "tapu-lele"])
     sw.game.faints = [0, 0, 0, 0]
     sw.game.dynite_ore = 50
-    module._decide_next_run(sw, [], [0.0, 0.0, 0.0, 0.0])
+    module._decide_next_run(sw, [], [0.0, 0.0, 0.0, 0.0], [])
     assert restarts == [sw]
     assert controller.pressed == []
     assert sw.game.lock_path is True
@@ -762,7 +786,7 @@ def test_move_list_cursor_pushes_stick_up_when_target_is_above_cursor(
     sw = make_lair_session([screens.cursor(1), screens.cursor(0)])
     finished_run(sw, prepare_run, ["fraxure", "barbaracle"])
     module._move_list_cursor(sw, 0)
-    assert controller.sticks == [("LEFT", 0, Controller.STICK_MAX, WaitConfig.stick_tick)]
+    assert controller.sticks == [("LEFT", 0, Controller.STICK_MAX, BaseConfig.stick_tick)]
 
 
 def test_move_list_cursor_pushes_stick_down_when_target_is_below_cursor(
@@ -772,7 +796,7 @@ def test_move_list_cursor_pushes_stick_down_when_target_is_below_cursor(
     sw = make_lair_session([screens.cursor(0), screens.cursor(1)])
     finished_run(sw, prepare_run, ["fraxure", "barbaracle"])
     module._move_list_cursor(sw, 1)
-    assert controller.sticks == [("LEFT", 0, -Controller.STICK_MAX, WaitConfig.stick_tick)]
+    assert controller.sticks == [("LEFT", 0, -Controller.STICK_MAX, BaseConfig.stick_tick)]
 
 
 # ---------------------------------------------------------------- _report
@@ -786,7 +810,7 @@ def test_report_for_win_with_one_shiny_taken_away(
     finished_run(sw, prepare_run, ["fraxure", "barbaracle", "sneasel", "tapu-lele"])
     sw.game.faints = [0, 1, 0, 0]
     keep, lock = sw.game.finish_run([2])
-    module._report(sw, [2], [3.0, 5.0, 40.55, 10.2], keep, lock)
+    module._report(sw, [2], [3.0, 5.0, 40.55, 10.2], keep, lock, [])
     assert notifier_of(sw).sent[0][0] == (
         "```\n"
         "第 1 轮战报：\n"
@@ -823,7 +847,7 @@ def test_report_for_overtime_loss_shows_stage_score_in_brackets(
     sw.game.boss_score = 0.25
     sw.game.route_score = 0.75
     keep, lock = sw.game.finish_run([])
-    module._report(sw, [], [3.0, 5.0], keep, lock)
+    module._report(sw, [], [3.0, 5.0], keep, lock, [])
     assert notifier_of(sw).sent[0][0] == (
         "```\n"
         "第 1 轮战报：\n"
@@ -853,7 +877,7 @@ def test_report_for_wipe_out_with_several_shinies_and_faints(
     finished_run(sw, prepare_run, ["fraxure", "barbaracle", "sneasel"])
     sw.game.faints = [0, 2, 2]
     sw.game.lock_results = [True, False]
-    module._report(sw, [0, 2], [30.0, 1.0, 20.0], False, "x")
+    module._report(sw, [0, 2], [30.0, 1.0, 20.0], False, "x", [])
     assert notifier_of(sw).sent[0][0] == (
         "```\n"
         "第 2 轮战报：\n"
@@ -884,7 +908,7 @@ def test_report_without_route_shows_question_marks(
     sw = make_lair_session()
     sw.game.started = time.time()
     sw.game.faints = [0, 2, 2]
-    module._report(sw, [], [], False, "不锁定")
+    module._report(sw, [], [], False, "不锁定", [])
     assert notifier_of(sw).sent[0][0] == (
         "```\n"
         "第 0 轮战报：\n"
@@ -917,7 +941,7 @@ def test_report_says_ore_not_read_when_read_ore_returns_none(
     set_counts(ore=None, balls={"究极球": 25})
     sw = make_lair_session()
     sw.game.started = time.time()
-    module._report(sw, [], [], False, "不锁定")
+    module._report(sw, [], [], False, "不锁定", [])
     line = left_line(sw)
     assert "极矿石" in line
     assert "没读到" in line
@@ -933,7 +957,7 @@ def test_report_says_balls_not_read_when_read_balls_is_empty(
     set_counts(ore=37, balls={})
     sw = make_lair_session()
     sw.game.started = time.time()
-    module._report(sw, [], [], False, "不锁定")
+    module._report(sw, [], [], False, "不锁定", [])
     line = left_line(sw)
     assert "极矿石 37 个" in line
     assert "球：没读到" in line
@@ -946,7 +970,7 @@ def test_report_says_both_not_read_when_neither_ore_nor_balls_were_read(
     set_counts(ore=None, balls={})
     sw = make_lair_session()
     sw.game.started = time.time()
-    module._report(sw, [], [], False, "不锁定")
+    module._report(sw, [], [], False, "不锁定", [])
     assert len(notifier_of(sw).sent) == 1
     assert "球：没读到" in left_line(sw)
 
@@ -966,7 +990,7 @@ def test_report_without_memory_shows_ore_count_read_this_run_without_taking_scre
     sw.game.dynite_ore = ore
     sw.game.started = time.time()
     frames_before = len(sw.frames)
-    module._report(sw, [], [], False, "不锁定")
+    module._report(sw, [], [], False, "不锁定", [])
     assert "极矿石 996 个" in left_line(sw)
     assert len(sw.frames) == frames_before
 
@@ -984,7 +1008,7 @@ def test_report_without_memory_says_ore_not_read_when_this_run_did_not_show_it_e
     assert readers_module.read_ore(sw) is None
     sw.game.started = time.time()
     frames_before = len(sw.frames)
-    module._report(sw, [], [], False, "不锁定")
+    module._report(sw, [], [], False, "不锁定", [])
     line = left_line(sw)
     assert "极矿石：没读到" in line
     assert "50" not in line
@@ -1010,26 +1034,26 @@ def test_report_with_memory_does_not_log_missing_ore_sample_after_join_read_ore(
     readers_module.note_ore(sw, ImageChecker(ORE_SAMPLE))
     assert readers_module.read_ore(sw) == 996
     sw.game.started = time.time()
-    module._report(sw, [], [], False, "不锁定")
+    module._report(sw, [], [], False, "不锁定", [])
     assert "不存 ore 样本" not in caplog.text
     assert len(list((tmp_path / "runs" / "samples" / "swsh-lair" / "ore").glob("*.png"))) == 1
 
 
-def test_report_attaches_screenshots_saved_since_the_run_started(
+def test_report_attaches_exactly_the_screenshots_it_is_given(
     make_lair_session: SessionFactory, prepare_run: PrepareRun
 ) -> None:
-    """战报附上这一局开始之后存下的战果截图（闪光目录和战果目录里的 .jpg）：开始之前的旧图不附。"""
+    """战报附上传进来的这一局存下的战果截图（_check_shiny 返回的），不再按修改时间去战果目录、闪光目录里找：
+    目录里别的 .jpg（旧图、别的局的图）不附。
+    """
     sw = make_lair_session()
     finished_run(sw, prepare_run, ["fraxure"])
-    old = sw.log_folder("results") / "old.jpg"
+    old = sw.log.directory / "results" / "old.jpg"
     old.parent.mkdir(parents=True)
     old.write_bytes(b"old")
-    past = time.time() - 1000
-    os.utime(old, (past, past))
-    new_result = sw.log_folder("results") / "new-result.jpg"
+    new_result = sw.log.directory / "results" / "new-result.jpg"
     new_result.write_bytes(b"new")
     sw.config.shiny_dir.mkdir(parents=True)
     new_shiny = sw.config.shiny_dir / "new-shiny.jpg"
     new_shiny.write_bytes(b"new")
-    module._report(sw, [], [0.0], False, "x")
-    assert notifier_of(sw).sent[0][1] == sorted([new_result, new_shiny])
+    module._report(sw, [], [0.0], False, "x", [new_result, new_shiny])
+    assert notifier_of(sw).sent[0][1] == [new_result, new_shiny]

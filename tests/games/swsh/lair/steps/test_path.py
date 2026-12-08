@@ -18,7 +18,7 @@ from typing import Any, cast
 
 import pytest
 
-from control_switch.config import WaitConfig
+from control_switch.config import BaseConfig
 from control_switch.device import Controller
 from control_switch.games.swsh.lair import upstream
 from control_switch.games.swsh.lair.game_config import GameConfig
@@ -170,7 +170,7 @@ def test_path_forks_then_records_events_before_and_after_fork_separately(
     assert maps["current_index"] == 1
     assert events(sw)["0-0"] == ["backpacker"]
     assert events(sw)["0-0>1-0"] == ["berry"]
-    assert (sw.config.log_dir / "maps" / f"{MAP_TYPE}-{LAYOUT}-0.jpg").exists()
+    assert (sw.log.directory / "maps" / f"{MAP_TYPE}-{LAYOUT}-0.jpg").exists()
 
 
 def test_path_fills_in_layout_from_seed_when_old_state_has_none(
@@ -626,7 +626,7 @@ def test_handle_fork_moves_cursor_right_by_pushing_stick_then_confirms(
     sw = make_lair_session([fork_screen(fake_images, 0), fork_screen(fake_images, 1)])
     maps = prepared(sw, prepare_run)
     module._handle_fork(sw)
-    assert controller.sticks == [("LEFT", Controller.STICK_MAX, 0, WaitConfig.stick_tick)]
+    assert controller.sticks == [("LEFT", Controller.STICK_MAX, 0, BaseConfig.stick_tick)]
     assert controller.pressed == ["A"]
     assert maps["current_index"] == 1
 
@@ -641,7 +641,7 @@ def test_handle_fork_moves_cursor_left_by_pushing_stick_the_other_way(
     sw = make_lair_session([fork_screen(fake_images, 1), fork_screen(fake_images, 0)])
     prepared(sw, prepare_run, [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]])
     module._handle_fork(sw)
-    assert controller.sticks == [("LEFT", -Controller.STICK_MAX, 0, WaitConfig.stick_tick)]
+    assert controller.sticks == [("LEFT", -Controller.STICK_MAX, 0, BaseConfig.stick_tick)]
 
 
 def test_handle_fork_raises_runtime_error_when_route_has_no_next_node(
@@ -691,7 +691,7 @@ def test_handle_fork_raises_timeout_error_when_cursor_never_moves(
     with pytest.raises(TimeoutError, match="岔路口光标移动"):
         module._handle_fork(sw)
     assert controller.sticks
-    assert set(controller.sticks) == {("LEFT", Controller.STICK_MAX, 0, WaitConfig.stick_tick)}
+    assert set(controller.sticks) == {("LEFT", Controller.STICK_MAX, 0, BaseConfig.stick_tick)}
     assert controller.pressed == []
 
 
@@ -722,10 +722,10 @@ def test_handle_fork_raises_runtime_error_when_cursor_keeps_missing_the_target(
 def test_save_map_saves_picture_once_per_node(
     make_lair_session: SessionFactory, prepare_run: PrepareRun
 ) -> None:
-    """_save_map：存到 log_dir/maps/类型-布局-节点序号.jpg；同一个文件已经有了就不再写（内容不变）。"""
+    """_save_map：存到日志目录（sw.log.directory）下的 maps/类型-布局-节点序号.jpg；同一个文件已经有了就不再写（内容不变）。"""
     sw = make_lair_session()
     prepared(sw, prepare_run)
-    target = sw.config.log_dir / "maps" / f"{MAP_TYPE}-{LAYOUT}-0.jpg"
+    target = sw.log.directory / "maps" / f"{MAP_TYPE}-{LAYOUT}-0.jpg"
     module._save_map(sw, ImageChecker(FORK))
     assert target.exists()
     first = target.read_bytes()
@@ -741,7 +741,7 @@ def test_save_map_does_nothing_when_layout_is_unknown(
     maps = prepared(sw, prepare_run)
     cast(dict[str, Any], maps).pop("layout")
     module._save_map(sw, ImageChecker(FORK))
-    assert not (sw.config.log_dir / "maps").exists()
+    assert not (sw.log.directory / "maps").exists()
 
 
 def table_on_disk(sw: LairSession) -> dict[str, Any]:

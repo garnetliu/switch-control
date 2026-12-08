@@ -5,7 +5,6 @@ GameConfig.game_state_file 等路径指到临时目录。读内存的做法在 t
 """
 
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -13,7 +12,6 @@ import pytest
 from control_switch.device import Devices
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.games.swsh.pk8 import Pk8Reader
-from control_switch.settings import build_settings
 
 SessionFactory = Callable[..., LairSession]
 
@@ -21,10 +19,10 @@ SessionFactory = Callable[..., LairSession]
 # ---------------------------------------------------------------- Pkhex、pk8
 
 
-def test_pkhex_is_created_with_api_url_from_settings(
+def test_pkhex_is_created_with_api_url_from_environment(
     make_lair_session: SessionFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Pkhex 换成记下参数的假类：用 PKHEX_API_URL=http://x 的 Settings 建 LairSession，假类收到的 api_url 是 http://x。"""
+    """Pkhex 换成记下参数的假类：环境变量 PKHEX_API_URL=http://x 时建 LairSession，假类收到的 api_url 是 http://x。"""
     received: list[str | None] = []
 
     class RecordingPkhex:
@@ -32,7 +30,8 @@ def test_pkhex_is_created_with_api_url_from_settings(
             received.append(api_url)
 
     monkeypatch.setattr("control_switch.games.swsh.lair.session.Pkhex", RecordingPkhex)
-    make_lair_session(settings=build_settings({}, pkhex_api_url="http://x"))
+    monkeypatch.setenv("PKHEX_API_URL", "http://x")
+    make_lair_session()
     assert received == ["http://x"]
 
 
@@ -55,11 +54,11 @@ def test_creating_session_does_not_read_memory(make_lair_session: SessionFactory
 
 
 def test_session_can_be_created_without_memory_and_reading_pk8_then_raises(
-    lair_root: Path, make_screen: Callable[..., Any], controller: Any
+    make_log: Callable[..., Any], make_screen: Callable[..., Any], controller: Any
 ) -> None:
-    """机器的 memory 是 none：LairSession 能创建；真的去读 PK8 时才抛 RuntimeError，报错里有「memory 不能是 none」。"""
+    """机器没有读内存的设备（memory 是 None）：LairSession 能创建；真的去读 PK8 时才抛 RuntimeError，报错里有「没有读内存的设备」。"""
     devices = Devices(make_screen([b"img"]), controller, None)
-    sw = LairSession(build_settings({"memory": "none"}), devices)
+    sw = LairSession("test", devices, make_log())
     assert sw.has_memory is False
-    with pytest.raises(RuntimeError, match="memory 不能是 none"):
+    with pytest.raises(RuntimeError, match="没有读内存的设备"):
         sw.pk8.read([0x1000])

@@ -12,12 +12,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import tomlkit
 from dotenv import load_dotenv
 
+from control_switch.clients import Log
 from control_switch.config import BaseConfig
 from control_switch.device import Controller, Devices
+from control_switch.device.switches import Machine
 from control_switch.session import Session
-from control_switch.settings import build_settings
 
 # 先读测试用的环境变量，之后 BaseConfig 读根目录的 .env 时不会覆盖它们
 load_dotenv(".env.test")
@@ -26,17 +28,15 @@ DEFAULT_TITLE_ID = "0100ABF008968000"
 
 
 class FakeConfig(BaseConfig):
-    """计时全设成最短，log_dir 指到临时目录（failed_dir 由 log_dir 算出来）。"""
+    """计时全设成最短，logs_root 指到临时目录。"""
 
-    def __init__(self, log_dir: Path) -> None:
+    def __init__(self, logs_root: Path) -> None:
         super().__init__()
-        self.wait.interval = 0.0
-        self.wait.press_interval = 0.0
+        self.capture_interval = 0.0
+        self.press_interval = 0.0
         # 不要比 1 秒短：第一次建 ImageChecker 要初始化 OCR，约 0.1 秒
-        self.wait.timeout = 1.0
-        self.restart.load_timeout = 1.0
-        self.restart.boot_timeout = 1.0
-        self.log_dir = log_dir
+        self.wait_timeout = 1.0
+        self.logs_root = logs_root
 
 
 class FakeScreen:
@@ -170,12 +170,40 @@ class FakeMemory:
 
 @pytest.fixture(autouse=True)
 def clean_settings_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """load_dotenv 换成什么都不读，Settings 读的两个环境变量清掉：
+    """BaseConfig 里的 load_dotenv 换成什么都不读，BaseConfig 读的两个环境变量清掉：
     所有测试都不读仓库里真实的 .env，也不受终端里设过的环境变量影响。
     """
-    monkeypatch.setattr("control_switch.settings.load_dotenv", lambda *args, **kwargs: False)
+    monkeypatch.setattr("control_switch.config.load_dotenv", lambda *args, **kwargs: False)
     for name in ("PKHEX_API_URL", "DISCORD_WEBHOOK_URL"):
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def use_machine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[Mapping[str, object] | None], str]:
+    """返回一个函数：传入一台机器的配置，写成 tmp_path 下的 switches.toml（里面只有机器 test），
+    Machine.FILE 指向它，返回机器名 "test"。
+
+    ip、port、serial_port 不写时补上 192.168.1.2、6000、/dev/cu.usbserial-1（用 WiFi 连 botbase、
+    用单片机按键时必须写，不用的时候写了也不影响），别的项照传进来的写；
+    传 None 的项不写进文件（要测「没写 ip」「没写 serial_port」时用）。
+    """
+
+    def write(table: Mapping[str, object] | None = None) -> str:
+        values = {
+            "ip": "192.168.1.2",
+            "port": 6000,
+            "serial_port": "/dev/cu.usbserial-1",
+            **(table or {}),
+        }
+        path = tmp_path / "switches.toml"
+        written = {key: value for key, value in values.items() if value is not None}
+        path.write_text(tomlkit.dumps({"switch": {"test": written}}), encoding="utf-8")
+        monkeypatch.setattr(Machine, "FILE", path)
+        return "test"
+
+    return write
 
 
 @pytest.fixture
@@ -219,7 +247,7 @@ def make_session(
 
     def factory(images: Sequence[bytes], title_id: str = DEFAULT_TITLE_ID) -> Session:
         devices = Devices(make_screen(images), controller, make_memory(title_id))
-        return Session(FakeConfig(tmp_path), build_settings({}), devices)
+        return Session(FakeConfig(tmp_path), "test", devices, Log(tmp_path / "log"))
 
     return factory
 

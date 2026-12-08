@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from control_switch.actions.capture import capture
-from control_switch.actions.save_frames import save_frames
+from control_switch.actions.save_frames import FAILED_DIR, save_frames
 
 IMAGES = Path(__file__).resolve().parents[1] / "images"
 ROUTE = (IMAGES / "路线上的界面-要走哪条路.jpg").read_bytes()
@@ -24,8 +24,8 @@ def test_save_frames_writes_one_file_per_frame(make_session: SessionFactory) -> 
     paths = save_frames(sw)
     assert len(paths) == len(sw.frames) == 2
     assert [path.read_bytes() for path in paths] == [frame.data for frame in sw.frames]
-    assert all(path.parent.parent == sw.config.failed_dir for path in paths)
-    assert len(list(sw.config.failed_dir.rglob("*.jpg"))) == 2
+    assert all(path.parent.parent == sw.log.directory / FAILED_DIR for path in paths)
+    assert len(list((sw.log.directory / FAILED_DIR).rglob("*.jpg"))) == 2
 
 
 def test_save_frames_names_files_by_index_time_step_and_what(make_session: SessionFactory) -> None:
@@ -48,4 +48,4 @@ def test_save_frames_with_no_frames_writes_nothing(make_session: SessionFactory)
     """frames 是空的时返回空列表，不写文件。"""
     sw = make_session([ROUTE])
     assert save_frames(sw) == []
-    assert list(sw.config.failed_dir.rglob("*.jpg")) == []
+    assert list((sw.log.directory / FAILED_DIR).rglob("*.jpg")) == []

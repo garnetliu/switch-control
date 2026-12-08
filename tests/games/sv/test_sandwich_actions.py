@@ -395,7 +395,7 @@ class EatingScene:
         stage.set_verify(is_picnic=lambda: self.picnic())
         shot = importlib.import_module("control_switch.actions.capture").ImageChecker
         stage.monkeypatch.setattr(
-            shot, "text_lines", lambda _image, _rect: self.lines, raising=False
+            shot, "text_lines", lambda _image, _rect, *, label: self.lines, raising=False
         )
 
     def press(self, button: str) -> None:

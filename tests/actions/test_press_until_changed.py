@@ -9,7 +9,6 @@ import numpy as np
 from control_switch.actions.press_until_changed import press_until_changed
 from control_switch.device import Devices
 from control_switch.session import Session
-from control_switch.settings import build_settings
 from control_switch.verify import ImageChecker
 
 IMAGES = Path(__file__).resolve().parents[1] / "images"
@@ -43,9 +42,9 @@ def make_reacting_session(
     make_session: SessionFactory, controller: Any, calls: list[int], n: int
 ) -> Any:
     """取图换成「按够 n 次才从 ROUTE 变成 RESEARCHER」的 Session，别的和 make_session 一样。"""
-    config = make_session([ROUTE]).config
+    old = make_session([ROUTE])
     screen = ReactsAfter(ROUTE, RESEARCHER, calls, n)
-    return Session(config, build_settings({}), Devices(screen, controller, None))
+    return Session(old.config, old.switch, Devices(screen, controller, None), old.log)
 
 
 def test_returns_at_once_when_region_changes_after_one_press(

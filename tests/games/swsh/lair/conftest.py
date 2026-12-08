@@ -5,7 +5,9 @@ GameConfig 里的已抓名单（lair_caught）、第一次抽数的上限和各�
 """
 
 import importlib
+import logging
 import shutil
+import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -14,15 +16,14 @@ import cv2
 import numpy as np
 import pytest
 
-from control_switch.clients import PokemonRecord
-from control_switch.config import WaitConfig
+from control_switch.clients import Log, PokemonRecord
+from control_switch.config import BaseConfig
 from control_switch.device import Devices
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.game_data import GameData
 from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.games.swsh.lair.team_status import TeamStatus
-from control_switch.settings import Settings, build_settings
 from control_switch.types import Hsv, Rect
 from control_switch.verify import ImageChecker
 from control_switch.verify.text import contains
@@ -104,8 +105,8 @@ class RecordingNotifier:
 class FakeImage:
     """假截图：用字典说明各个区域上读到的文字、颜色占比、菜单这些，代替真的 ImageChecker。
 
-    没有写到的区域，读到的文字是空字符串，颜色占比是 0，selected 是 -1，找不到菜单。
-    read_white_text 的文字用 white_texts 单独登记，没写到的区域也是空字符串。
+    没有写到的区域，读到的文字是空字符串，颜色占比是 0，selected 是 -1，找不到菜单；
+    和别的假截图比（difference）时，同一张算没变，不同的两张算变了。
     颜色占比也可以给一个函数 ratio_fn(区域, 颜色下限)，每次问的时候现算（画面要随着按键变化时用）。
     """
 
@@ -120,12 +121,8 @@ class FakeImage:
         menu: tuple[Rect, list[tuple[str, Rect]]] | None = None,
         lines: Mapping[Rect, list[tuple[str, Rect]]] | None = None,
         edge: float = 0.0,
-        white_texts: Mapping[Rect, str] | None = None,
     ) -> None:
         self._texts = dict(texts or {})
-        # read_white_text（只留白色笔画再识别）读到的文字，单独登记；读过的区域记在 white_reads
-        self._white_texts = dict(white_texts or {})
-        self.white_reads: list[Rect] = []
         self._black = black
         self._ratios = dict(ratios or {})
         self._ratio_fn = ratio_fn
@@ -133,29 +130,29 @@ class FakeImage:
         self._menu = menu
         self._lines = dict(lines or {})
         self._edge = edge
-        # 检查过的区域，capture 会记进 Frame；假截图不记
-        self.rects: list[Rect] = []
+        # 检查过的区域和检查的说明，capture 会记进 Frame；假截图不记
+        self.marks: list[Any] = []
         self.saved: list[str] = []
 
-    def read_text(self, rect: Rect) -> str:
+    def read_text(self, rect: Rect, *, label: str = "") -> str:
         return self._texts.get(rect, "")
 
-    def read_white_text(self, rect: Rect) -> str:
-        self.white_reads.append(rect)
-        return self._white_texts.get(rect, "")
-
-    def has_text(self, rect: Rect, text: str, min_similarity: float = 0.8) -> bool:
+    def has_text(
+        self, rect: Rect, text: str, min_similarity: float = 0.8, *, label: str = ""
+    ) -> bool:
         return contains(self.read_text(rect), text, min_similarity)
 
     def is_black(self) -> bool:
         return self._black
 
-    def color_ratio(self, rect: Rect, lower: Hsv, upper: Hsv) -> float:
+    def color_ratio(self, rect: Rect, lower: Hsv, upper: Hsv, *, label: str = "") -> float:
         if self._ratio_fn is not None:
             return self._ratio_fn(rect, lower)
         return self._ratios.get((rect, lower), 0.0)
 
-    def has_color(self, rect: Rect, lower: Hsv, upper: Hsv, min_ratio: float) -> bool:
+    def has_color(
+        self, rect: Rect, lower: Hsv, upper: Hsv, min_ratio: float, *, label: str = ""
+    ) -> bool:
         return self.color_ratio(rect, lower, upper) > min_ratio
 
     def selected(self, rects: Sequence[Rect]) -> int:
@@ -166,11 +163,15 @@ class FakeImage:
     def find_menu(self, area: Rect) -> tuple[Rect, list[tuple[str, Rect]]] | None:
         return self._menu
 
-    def text_lines(self, rect: Rect) -> list[tuple[str, Rect]]:
+    def text_lines(self, rect: Rect, *, label: str = "") -> list[tuple[str, Rect]]:
         return self._lines.get(rect, [])
 
-    def edge_ratio(self, rect: Rect) -> float:
+    def edge_ratio(self, rect: Rect, *, label: str = "") -> float:
         return self._edge
+
+    def difference(self, other: Any, rect: Rect, *, label: str = "") -> float:
+        """和另一张截图比某个区域：登记的是同一张假截图算没变（0），不同的假截图算变了（100）。"""
+        return 0.0 if other is self else 100.0
 
     def save(self, path: str) -> None:
         self.saved.append(path)
@@ -201,18 +202,49 @@ class FakeImages:
         return self._images[token]
 
 
+def _patch_menu_functions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """games/swsh/verify.py 的 find_menu、selected 是看真截图的函数（不是 ImageChecker 的方法）。
+    所有引用了它们的模块里，这两个名字换成：传进来的是假截图就问假截图（FakeImage.find_menu、FakeImage.selected），
+    不是就照常用真的函数。
+    """
+    verify = importlib.import_module("control_switch.games.swsh.verify")
+
+    def dispatch(original: Callable[..., Any], method: str) -> Callable[..., Any]:
+        def wrapper(image: Any, *args: Any, **kwargs: Any) -> Any:
+            if isinstance(image, FakeImage):
+                return getattr(image, method)(*args)
+            return original(image, *args, **kwargs)
+
+        return wrapper
+
+    for name in ("find_menu", "selected"):
+        original = getattr(verify, name)
+        replacement = dispatch(original, name)
+        for module_name, module in list(sys.modules.items()):
+            if module is None or not module_name.startswith("control_switch"):
+                continue
+            if vars(module).get(name) is original:
+                monkeypatch.setattr(module, name, replacement)
+
+
 @pytest.fixture
 def fake_images(monkeypatch: pytest.MonkeyPatch) -> FakeImages:
-    """假截图的登记处，actions.capture 里的 ImageChecker 已经换成按它找回假截图。"""
+    """假截图的登记处，actions.capture 里的 ImageChecker 已经换成按它找回假截图；
+    找菜单、认选中项的函数（games/swsh/verify.py）遇到假截图时问假截图。
+    """
     images = FakeImages()
     screen_module = importlib.import_module("control_switch.actions.capture")
     monkeypatch.setattr(screen_module, "ImageChecker", images.checker)
+    _patch_menu_functions(monkeypatch)
     return images
 
 
 @pytest.fixture
-def lair_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
-    """GameConfig 的数据目录、运行状态、日志、战果和闪光截图目录都指到临时目录，计时设成最短。
+def lair_root(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, clean_root_logger: logging.Logger
+) -> Iterator[Path]:
+    """GameConfig 的数据目录、运行状态、闪光截图目录都指到临时目录，等画面的超时设成 1 秒，截图和补按的间隔设成 0。
+    日志的目录由 lair_log 给（在 lair_root 下面）；根 logger 在测试开始前清空、结束后清掉测试里加上的 handler。
 
     data_dir 里只有 lair_event_LUT.json 是从仓库的 src/control_switch/games/swsh/data 复制的（path 步骤会写它，不能写仓库里的），
     其余文件都是软链接，指回仓库，只读。
@@ -234,14 +266,33 @@ def lair_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]
     monkeypatch.setattr(GameConfig, "boss", "tapu-lele")
     monkeypatch.setattr(GameConfig, "data_dir", data_dir)
     monkeypatch.setattr(GameConfig, "game_state_dir", root / "runs" / "state")
-    log_dir = root / "runs" / "logs" / "swsh-lair"
-    monkeypatch.setattr(GameConfig, "log_dir", log_dir)
     monkeypatch.setattr(GameConfig, "shiny_dir", root / "runs" / "shinys")
-    # 不要比 1 秒短：第一次建 ImageChecker 要初始化 OCR
-    monkeypatch.setattr(WaitConfig, "timeout", 1.0)
-    monkeypatch.setattr(WaitConfig, "interval", 0.0)
-    monkeypatch.setattr(WaitConfig, "press_interval", 0.0)
+    # 不要比 1 秒短：第一次建 ImageChecker 要初始化 OCR。steps 的测试用假时钟，在 steps/conftest.py 里改回 60 秒
+    monkeypatch.setattr(BaseConfig, "wait_timeout", 1.0)
+    monkeypatch.setattr(BaseConfig, "capture_interval", 0.0)
+    monkeypatch.setattr(BaseConfig, "press_interval", 0.0)
     yield root
+
+
+def lair_log(lair_root: Path, switch: str = "test") -> Log:
+    """这台机器跑 swsh/lair 的日志：目录在 lair_root/runs/logs/swsh/lair/机器名，已经 start
+    （步骤里每一轮开始时调 sw.log.new_round()，要先 start）。
+    """
+    log = Log(lair_root / "runs" / "logs" / "swsh" / "lair" / switch)
+    log.start()
+    return log
+
+
+@pytest.fixture
+def make_log(lair_root: Path) -> Callable[..., Log]:
+    """返回一个函数：make_log(机器名="test")，返回这台机器跑 swsh/lair 的、已经 start 的日志（目录见 lair_log）。
+    测试里直接创建 LairSession 时用。
+    """
+
+    def factory(switch: str = "test") -> Log:
+        return lair_log(lair_root, switch)
+
+    return factory
 
 
 @pytest.fixture
@@ -255,7 +306,8 @@ def make_lair_session(
     """返回一个函数：用假设备建 LairSession，notifier 换成 RecordingNotifier。
 
     参数：images 是假 Screen 依次给的图片字节（不给就是一张空白）；title_id、data（地址对应的字节）、
-    pointers 给假 Memory；settings 不给就是 build_settings({})；keep_path 设到 GameConfig.keep_path，不给是 False。假 Controller 就是 controller 这个 fixture；假 Screen 和假 Memory
+    pointers 给假 Memory；switch 是机器名，不给是 test（状态文件 game.机器名.yaml 的名字用它）；
+    keep_path 设到 GameConfig.keep_path，不给是 False。假 Controller 就是 controller 这个 fixture；假 Screen 和假 Memory
     可以通过 session.screen、session.memory 取到。
     """
 
@@ -265,7 +317,7 @@ def make_lair_session(
         title_id: str | None = None,
         data: Mapping[int, bytes] | None = None,
         pointers: Mapping[tuple[int, ...], int] | None = None,
-        settings: Settings | None = None,
+        switch: str = "test",
         keep_path: bool = False,
     ) -> LairSession:
         monkeypatch.setattr(GameConfig, "keep_path", keep_path)
@@ -275,7 +327,7 @@ def make_lair_session(
             else make_memory(title_id, data, pointers)
         )
         devices = Devices(make_screen(images), controller, memory)
-        session = LairSession(settings or build_settings({}), devices)
+        session = LairSession(switch, devices, lair_log(lair_root, switch))
         monkeypatch.setattr(session, "notifier", RecordingNotifier())
         return session
 
@@ -349,7 +401,7 @@ def make_screen_session(
 
     def factory(picture: bytes) -> LairSession:
         devices = Devices(make_screen([picture]), controller, None)  # type: ignore[arg-type]
-        sw = LairSession(build_settings({"memory": "none"}), devices)
+        sw = LairSession("test", devices, lair_log(lair_root))
         assert sw.has_memory is False
         return sw
 
@@ -382,7 +434,7 @@ def make_key_session(
 ) -> Callable[..., LairSession]:
     """返回一个函数：make(battle, by_key, memory=False)，屏幕是 KeyScreen(battle, by_key)，返回 LairSession。
 
-    memory 是 False 时是没破解的机器（settings 里 memory 是 none，has_memory 是 False），否则带假 Memory。
+    memory 是 False 时是没破解的机器（Devices 里 memory 是 None，has_memory 是 False），否则带假 Memory。
     建好的 session 不是第 4 场、没有路线图。
     """
 
@@ -390,9 +442,8 @@ def make_key_session(
         battle: bytes, by_key: Mapping[str, bytes] | None = None, memory: bool = False
     ) -> LairSession:
         screen = KeyScreen(battle, by_key or {}, controller.pressed)
-        settings = build_settings({}) if memory else build_settings({"memory": "none"})
         devices = Devices(screen, controller, make_memory() if memory else None)  # type: ignore[arg-type]
-        sw = LairSession(settings, devices)
+        sw = LairSession("test", devices, lair_log(lair_root))
         assert sw.has_memory is memory
         sw.game.num_caught = 0
         sw.game.maps = None

@@ -11,10 +11,12 @@ import importlib
 import json
 import time
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from types import ModuleType
 
 import pytest
 
+from control_switch.config import BaseConfig
 from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.session import LairSession
 
@@ -56,12 +58,14 @@ EVENTS = {
 
 
 @pytest.fixture(autouse=True)
-def no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
-    """time.sleep 换成什么都不等的函数，time.monotonic 换成每问一次走 1 秒的假时钟。
+def no_sleep(monkeypatch: pytest.MonkeyPatch, lair_root: Path) -> None:
+    """time.sleep 换成什么都不等的函数，time.monotonic 换成每问一次走 1 秒的假时钟，等画面的超时 60 秒。
 
-    wait_until、press_until 的超时默认是 60 秒，用真的时间每个超时的用例都要等满 60 秒。
-    1 秒不比任何一处补按的间隔短，所以 press_until 每做一次动作只看一张图，按了几次键是确定的。
+    wait_until、press_until 的超时是 60 秒，用真的时间每个超时的用例都要等满 60 秒，所以用假时钟：
+    每问一次走 1 秒，超时一般要等好几张图，按了几次键是确定的。
+    lair_root（上一级 conftest）把超时设成了 1 秒，这里要在它之后改回 60 秒，所以依赖它。
     """
+    monkeypatch.setattr(BaseConfig, "wait_timeout", 60.0)
     now = [1000.0]
 
     def monotonic() -> float:

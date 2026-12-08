@@ -47,7 +47,7 @@ def test_select_path_without_memory_reads_route_map_and_selects_route_by_screen(
     fork = fake_images.add(texts={RECTS.black_center_line1: "要走哪条路？"})
     sw = make_lair_session_without_memory([black, *sample_frames(), fork])
     # 假时钟每问一次走 1 秒，要给路线图足够长的等待时间
-    monkeypatch.setattr(sw.config.wait, "timeout", 10000.0)
+    monkeypatch.setattr(sw.config, "wait_timeout", 10000.0)
     sw.game.boss = "yveltal"
     module._select_path(sw, False)
 

@@ -33,7 +33,6 @@ from control_switch.games.swsh.lair.readers import Legends
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.games.swsh.lair.snapshot import Choice
 from control_switch.session import Frame
-from control_switch.settings import build_settings
 from control_switch.types import Rect
 
 module: ModuleType = importlib.import_module("control_switch.games.swsh.lair.steps.join")
@@ -183,7 +182,7 @@ def no_rentals(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def long_map_timeout(sw: LairSession, monkeypatch: pytest.MonkeyPatch) -> None:
     """等路线图的时间（config.wait.timeout）调到 10 秒：假时钟每问一次走 1 秒，1 秒只够看一张图。"""
-    monkeypatch.setattr(sw.config.wait, "timeout", 10.0)
+    monkeypatch.setattr(sw.config, "wait_timeout", 10.0)
 
 
 SCIENTIST_OPTIONS = menu_options("现在就出发", "我想听讲解", "还是先算了")
@@ -253,10 +252,15 @@ def stop_at_start_run(
 
 
 def run_log(sw: LairSession) -> str:
-    """这一局日志文件里的全部内容。"""
-    files = list((sw.config.log_dir / "start").glob("*.log"))
+    """这一局日志文件（每一轮换的那个文件，不是 main.log）里的全部内容。"""
+    files = round_logs(sw)
     assert len(files) == 1
     return files[0].read_text(encoding="utf-8")
+
+
+def round_logs(sw: LairSession) -> list[Path]:
+    """日志目录下 start/启动时间/ 里每一轮换出来的日志文件（不含 main.log）。"""
+    return [path for path in (sw.log.directory / "start").rglob("*.log") if path.name != "main.log"]
 
 
 def prepare_run(sw: LairSession, monkeypatch: pytest.MonkeyPatch, controller: Any) -> AtStartRun:
@@ -466,7 +470,7 @@ def test_join_without_memory_then_report_says_ore_not_read_when_dialog_never_sho
     prepare_run(sw, monkeypatch, controller)
     sw.game.started = time.time()
     frames_before = len(sw.frames)
-    select_pokemon._report(sw, [], [], False, "不锁定")
+    select_pokemon._report(sw, [], [], False, "不锁定", [])
     (line,) = [
         line for line in cast(Any, sw.notifier).sent[0][0].splitlines() if line.startswith("剩余：")
     ]
@@ -569,14 +573,16 @@ def test_join_creates_new_log_file_in_start_directory_before_start_run(
     screens: dict[str, bytes],
     root_logger: logging.Logger,
 ) -> None:
-    """准备开始时换一个新的日志文件：log_dir/start/ 下有一个 .log 文件，start_run 调用时已经有了。"""
+    """准备开始时换一个新的日志文件（sw.log.new_round()）：日志目录的 start/启动时间/ 下除 main.log 外有一个 .log 文件，
+    start_run 调用时已经有了。
+    """
     sw = make_lair_session([screens["menu"], screens["gone"]])
     at_start_run = prepare_run(sw, monkeypatch, controller)
     assert at_start_run.log
-    assert len(list((sw.config.log_dir / "start").glob("*.log"))) == 1
+    assert len(round_logs(sw)) == 1
 
 
-def test_join_does_not_clean_log_dir(
+def test_join_does_not_clean_log_directory(
     make_lair_session: SessionFactory,
     monkeypatch: pytest.MonkeyPatch,
     controller: Any,
@@ -585,7 +591,7 @@ def test_join_does_not_clean_log_dir(
 ) -> None:
     """日志目录只在脚本开始时（initialize）清一次：每一局的准备不删 results、maps 里的截图。"""
     sw = make_lair_session([screens["menu"], screens["gone"]])
-    kept = sw.config.log_dir / "results" / "a.jpg"
+    kept = sw.log.directory / "results" / "a.jpg"
     kept.parent.mkdir(parents=True)
     kept.write_bytes(b"a")
     prepare_run(sw, monkeypatch, controller)
@@ -636,7 +642,7 @@ def test_join_selects_boss_starter_and_route_and_returns_path(
     assert sw.game.maps is not None
     assert sw.game.maps["type"] == "2x2"
     assert sw.game.maps["route"] == ROUTE
-    assert (sw.config.log_dir / "maps" / "2x2-4.jpg").exists()
+    assert (sw.log.directory / "maps" / "2x2-4.jpg").exists()
     assert fake_notes.calls.count("read_lair_notes") == 1
     assert fake_notes.calls.count("read_seed") == 1
 
@@ -1189,6 +1195,7 @@ def test_select_starter_replans_with_extra_random_numbers_when_rentals_on_screen
 
 
 def no_memory_starter_session(
+    make_log: Callable[..., Any],
     make_screen: Callable[..., Any],
     controller: Any,
     fake_images: ImageFactory,
@@ -1206,13 +1213,13 @@ def no_memory_starter_session(
     monkeypatch.setattr(run_plan_module(), "matching_lair", forbid)
     monkeypatch.setattr(readers, "read_rentals", lambda sw: list(shown))
     screen = make_screen([starter_screen(fake_images), *(cursor(fake_images, i) for i in cursors)])
-    sw = LairSession(build_settings({"memory": "none"}), Devices(screen, controller, None))
+    sw = LairSession("test", Devices(screen, controller, None), make_log())
     assert sw.has_memory is False
     return sw
 
 
 def test_select_starter_without_memory_selects_highest_starter_score_and_logs_three_scores(
-    lair_root: Path,
+    make_log: Callable[..., Any],
     make_screen: Callable[..., Any],
     controller: Any,
     fake_images: ImageFactory,
@@ -1226,6 +1233,7 @@ def test_select_starter_without_memory_selects_highest_starter_score_and_logs_th
     """
     caplog.set_level(logging.DEBUG)
     sw = no_memory_starter_session(
+        make_log,
         make_screen,
         controller,
         fake_images,
@@ -1243,7 +1251,7 @@ def test_select_starter_without_memory_selects_highest_starter_score_and_logs_th
 
 
 def test_select_starter_without_memory_records_chosen_pokemon_as_own_in_game_team(
-    lair_root: Path,
+    make_log: Callable[..., Any],
     make_screen: Callable[..., Any],
     controller: Any,
     fake_images: ImageFactory,
@@ -1253,6 +1261,7 @@ def test_select_starter_without_memory_records_chosen_pokemon_as_own_in_game_tea
     而 screen_battle.read_team 要 game.team[0] 才知道自己带的是哪只。
     """
     sw = no_memory_starter_session(
+        make_log,
         make_screen,
         controller,
         fake_images,
@@ -1266,7 +1275,7 @@ def test_select_starter_without_memory_records_chosen_pokemon_as_own_in_game_tea
 
 
 def test_select_starter_without_memory_skips_unreadable_card(
-    lair_root: Path,
+    make_log: Callable[..., Any],
     make_screen: Callable[..., Any],
     controller: Any,
     fake_images: ImageFactory,
@@ -1276,6 +1285,7 @@ def test_select_starter_without_memory_skips_unreadable_card(
     lock_pokemon_index 是 2，光标从第 1 只往下按两次 DDOWN 再按 A。
     """
     sw = no_memory_starter_session(
+        make_log,
         make_screen,
         controller,
         fake_images,
@@ -1290,7 +1300,7 @@ def test_select_starter_without_memory_skips_unreadable_card(
 
 
 def test_select_starter_without_memory_selects_first_when_no_card_is_readable(
-    lair_root: Path,
+    make_log: Callable[..., Any],
     make_screen: Callable[..., Any],
     controller: Any,
     fake_images: ImageFactory,
@@ -1298,7 +1308,7 @@ def test_select_starter_without_memory_selects_first_when_no_card_is_readable(
 ) -> None:
     """没破解：三张卡片都认不出：选第一只（lock_pokemon_index 是 0），光标已经在第 1 只，只按 A。"""
     sw = no_memory_starter_session(
-        make_screen, controller, fake_images, monkeypatch, ["", "", ""], [0]
+        make_log, make_screen, controller, fake_images, monkeypatch, ["", "", ""], [0]
     )
     assert module._select_starter(sw) is False
     assert sw.game.lock_pokemon_index == 0
@@ -1417,7 +1427,7 @@ def test_select_path_reads_map_type_keeps_route_and_saves_picture_when_type_matc
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """画面上的地图类型（2x2）和 seed 算的一样：路线不变，不记警告；这种类型、这个布局的路线图存了一张
-    （log_dir/maps/2x2-4.jpg）。
+    （日志目录/maps/2x2-4.jpg）。
     """
     caplog.set_level(logging.DEBUG)
     sw = make_lair_session([MAP_2X2, MAP_2X2, FORK])
@@ -1427,7 +1437,7 @@ def test_select_path_reads_map_type_keeps_route_and_saves_picture_when_type_matc
     module._select_path(sw, False)
     assert maps["type"] == "2x2"
     assert maps["route"] == ROUTE
-    assert (sw.config.log_dir / "maps" / "2x2-4.jpg").exists()
+    assert (sw.log.directory / "maps" / "2x2-4.jpg").exists()
     assert not any("按画面上的重新选路线" in message for message in logged(caplog))
 
 
@@ -1480,7 +1490,7 @@ def test_select_path_reads_map_type_does_not_overwrite_saved_picture(
     prepare_run(sw)
     long_map_timeout(sw, monkeypatch)
     second_row_maps(sw)
-    picture = sw.config.log_dir / "maps" / "2x2-4.jpg"
+    picture = sw.log.directory / "maps" / "2x2-4.jpg"
     picture.parent.mkdir(parents=True)
     picture.write_bytes(b"old")
     module._select_path(sw, False)

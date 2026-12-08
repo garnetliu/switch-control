@@ -15,7 +15,6 @@ import pytest
 from control_switch.device import Devices
 from control_switch.games.registry import SCRIPTS, load_script
 from control_switch.games.swsh.lair.session import LairSession
-from control_switch.settings import build_settings
 
 
 def collector_module() -> ModuleType:
@@ -32,10 +31,12 @@ def samples_module() -> ModuleType:
     return importlib.import_module("control_switch.games.swsh.lair.samples")
 
 
-def build_session(script: ModuleType, make_screen: Any, controller: Any, make_memory: Any) -> Any:
+def build_session(
+    script: ModuleType, make_screen: Any, controller: Any, make_memory: Any, make_log: Any
+) -> Any:
     """用脚本的 SESSION 建一个 session（假设备）。"""
     devices = Devices(make_screen([b"blank"]), controller, make_memory())
-    return script.SESSION(build_settings({}), devices)
+    return script.SESSION("test", devices, make_log())
 
 
 def test_sampling_script_name_is_registered() -> None:
@@ -45,35 +46,34 @@ def test_sampling_script_name_is_registered() -> None:
 
 
 def test_sampling_script_shares_steps_start_requires_and_title_ids_with_lair() -> None:
-    """swsh/lair-samples 的 STEPS、START、REQUIRES、TITLE_IDS 和 swsh/lair 一样。"""
+    """swsh/lair-samples 的 STEPS、REQUIRES、TITLE_IDS 和 swsh/lair 一样。"""
     lair = load_script("swsh/lair")
     sampling = load_script(SAMPLING)
     assert sampling.STEPS == lair.STEPS
-    assert sampling.START == lair.START
     assert sampling.REQUIRES == lair.REQUIRES
     assert sampling.TITLE_IDS == lair.TITLE_IDS
 
 
 def test_sampling_script_session_holds_sample_collector(
-    lair_root: Path,
+    make_log: Callable[..., Any],
     make_screen: Callable[..., Any],
     controller: Any,
     make_memory: Callable[..., Any],
 ) -> None:
     """带采样启动：SESSION 建出来是 LairSession，里面的采样本接口是 SampleCollector。"""
-    sw = build_session(load_script(SAMPLING), make_screen, controller, make_memory)
+    sw = build_session(load_script(SAMPLING), make_screen, controller, make_memory, make_log)
     assert isinstance(sw, LairSession)
     assert isinstance(sw.samples, collector_module().SampleCollector)
 
 
 def test_lair_script_session_holds_no_samples(
-    lair_root: Path,
+    make_log: Callable[..., Any],
     make_screen: Callable[..., Any],
     controller: Any,
     make_memory: Callable[..., Any],
 ) -> None:
     """不带采样启动（swsh/lair）：session 里的采样本接口是空实现 NoSamples。"""
-    sw = build_session(load_script("swsh/lair"), make_screen, controller, make_memory)
+    sw = build_session(load_script("swsh/lair"), make_screen, controller, make_memory, make_log)
     assert isinstance(sw.samples, samples_module().NoSamples)
 
 

@@ -19,7 +19,6 @@ import pytest
 from control_switch.device import Devices
 from control_switch.games.swsh.lair.readers import Legends, TeamStatus
 from control_switch.games.swsh.lair.session import LairSession
-from control_switch.settings import build_settings
 from control_switch.verify import ImageChecker
 
 readers: ModuleType = importlib.import_module("control_switch.games.swsh.lair.readers")
@@ -42,11 +41,11 @@ NO_MEMORY = "没破解的机器还不能"
 
 @pytest.fixture
 def sw_without_memory(
-    lair_root: Path, make_screen: Callable[..., Any], controller: Any
+    make_log: Callable[..., Any], make_screen: Callable[..., Any], controller: Any
 ) -> LairSession:
-    """没有 memory 的机器（settings 里 memory 是 none）上的 LairSession，has_memory 是 False。"""
+    """没有 memory 的机器（Devices 里 memory 是 None）上的 LairSession，has_memory 是 False。"""
     devices = Devices(make_screen([b"img"]), controller, None)
-    sw = LairSession(build_settings({"memory": "none"}), devices)
+    sw = LairSession("test", devices, make_log())
     assert sw.has_memory is False
     return sw
 

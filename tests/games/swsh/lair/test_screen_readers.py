@@ -84,7 +84,7 @@ def test_read_rentals_returns_empty_string_and_warns_when_a_card_matches_nothing
     expected = answer_of(sample)
     assert result == [expected[0], "", expected[2]]
     assert [record for record in caplog.records if record.levelno >= logging.WARNING]
-    assert len(list((sw.config.log_dir / "rentals-unrecognized").iterdir())) == 1
+    assert len(list((sw.log.directory / "rentals-unrecognized").iterdir())) == 1
 
 
 def test_read_rentals_returns_empty_string_warns_and_saves_screenshot_when_two_pokemon_match(
@@ -95,7 +95,7 @@ def test_read_rentals_returns_empty_string_warns_and_saves_screenshot_when_two_p
 ) -> None:
     """第一张卡片的名字涂白，全表里又有两只属性、特性、招式完全一样的（数据里给第一张卡片的那只加一个
     除了 name_id 全一样的副本，真实数据里 sudowoodo 和 boldore 就是这样）：挑出来不止一只，
-    这一格是 ""，另外两格不受影响，记了警告，log_dir/rentals-unrecognized/ 下存了一张截图。
+    这一格是 ""，另外两格不受影响，记了警告，日志目录/rentals-unrecognized/ 下存了一张截图。
     """
     sample = SAMPLES[0]
     expected = answer_of(sample)
@@ -107,4 +107,4 @@ def test_read_rentals_returns_empty_string_warns_and_saves_screenshot_when_two_p
         result = screen_readers.read_rentals(sw)
     assert result == ["", *expected[1:]]
     assert [record for record in caplog.records if record.levelno >= logging.WARNING]
-    assert len(list((sw.config.log_dir / "rentals-unrecognized").iterdir())) == 1
+    assert len(list((sw.log.directory / "rentals-unrecognized").iterdir())) == 1

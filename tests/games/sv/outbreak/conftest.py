@@ -29,7 +29,6 @@ import pytest
 from control_switch.clients import Pkhex, PokemonRecord, SvSpecies
 from control_switch.clients.pkhex import PokemonFormat
 from control_switch.device import Devices
-from control_switch.settings import build_settings
 
 # 存档里一只宝可梦（队伍、盒子里）的长度、一个盒子几格；身边宝可梦的块：20 格、每格 0x1D4 字节
 POKEMON_SIZE = 0x158
@@ -479,7 +478,7 @@ def find_function(name: str) -> Callable[..., Any]:
 
 @pytest.fixture
 def ob(stage: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ObStage:
-    """建好的 OutbreakSession：带假内存和假 PKHeX；日志、截图指到临时目录；推送只记录不发。"""
+    """建好的 OutbreakSession：带假内存和假 PKHeX；日志指到临时目录；推送只记录不发。"""
     importlib.import_module("control_switch.games.sv.outbreak")
     from control_switch.games.sv.outbreak.session import OutbreakSession
 
@@ -503,10 +502,8 @@ def ob(stage: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ObStage:
     )
     memory = BlockMemory(stage.log.append, lambda: clock.sleep(0.05))
     old = stage.sw
-    sw = OutbreakSession(build_settings({}), Devices(old.screen, old.controller, memory))
-    sw.config.log_dir = tmp_path / "logs"
-    sw.config.shiny_dir = tmp_path / "shinys"
-    sw.config.wait.interval = 0.5
+    sw = OutbreakSession("test", Devices(old.screen, old.controller, memory), old.log)
+    sw.config.capture_interval = 0.5
     stage.sw = sw
 
     store = BlockStore(memory, tuple(sw.config.block_key_pointer))

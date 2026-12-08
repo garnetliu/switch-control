@@ -167,12 +167,17 @@ def test_is_main_menu_false_elsewhere(name: str) -> None:
 
 def test_gradient_arrow_true_on_choice_box_area() -> None:
     """gradient_arrow：选择框的区域里有选中的渐变箭头：篮子-要领走蛋吗.jpg 是 True。"""
-    assert verify.gradient_arrow(load("篮子-要领走蛋吗.jpg"), PROMPT_AREA, CONFIG) is True
+    assert (
+        verify.gradient_arrow(load("篮子-要领走蛋吗.jpg"), PROMPT_AREA, CONFIG, label="选择框")
+        is True
+    )
 
 
 def test_gradient_arrow_false_on_dialog_without_choice_box() -> None:
     """gradient_arrow：只有普通对话、没有选择框的画面，选择框的区域里没有箭头，是 False。"""
-    assert verify.gradient_arrow(load("篮子-还有蛋.jpg"), PROMPT_AREA, CONFIG) is False
+    assert (
+        verify.gradient_arrow(load("篮子-还有蛋.jpg"), PROMPT_AREA, CONFIG, label="选择框") is False
+    )
 
 
 # 主菜单里光标在每个位置时的真机截图（living 上把光标一格一格移过去截的）

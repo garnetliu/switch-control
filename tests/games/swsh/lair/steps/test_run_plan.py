@@ -10,7 +10,6 @@
 import importlib
 import logging
 from collections.abc import Callable
-from pathlib import Path
 from types import ModuleType
 from typing import Any
 
@@ -21,7 +20,6 @@ from control_switch.games.swsh.lair.game_state import GameState
 from control_switch.games.swsh.lair.lair import Lair
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.games.swsh.lair.snapshot import Choice
-from control_switch.settings import build_settings
 
 
 def run_plan_module() -> ModuleType:
@@ -69,11 +67,11 @@ def logged(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 @pytest.fixture
 def sw_without_memory(
-    lair_root: Path, make_screen: Callable[..., Any], controller: Any
+    make_log: Callable[..., Any], make_screen: Callable[..., Any], controller: Any
 ) -> LairSession:
-    """没有 memory 的机器（settings 里 memory 是 none）上的 LairSession，has_memory 是 False。"""
+    """没有 memory 的机器（Devices 里 memory 是 None）上的 LairSession，has_memory 是 False。"""
     devices = Devices(make_screen([b"img"]), controller, None)
-    sw = LairSession(build_settings({"memory": "none"}), devices)
+    sw = LairSession("test", devices, make_log())
     assert sw.has_memory is False
     return sw
 

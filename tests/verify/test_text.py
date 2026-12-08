@@ -1,6 +1,6 @@
-"""control_switch.verify.text：编辑距离、相似度、文字包含判断。期望值取自搬迁前 tools.text 的运行结果。"""
+"""control_switch.verify.text：编辑距离、文字包含判断。期望值取自搬迁前 tools.text 的运行结果。"""
 
-from control_switch.verify.text import contains, levenshtein, similarity
+from control_switch.verify.text import contains, levenshtein
 
 
 def test_levenshtein_identical_strings_is_zero() -> None:
@@ -58,13 +58,3 @@ def test_contains_five_chars_one_wrong_is_exactly_threshold_and_true() -> None:
 def test_contains_same_pair_with_min_similarity_09_is_false() -> None:
     """同一对字符串，门槛提高到 0.9 时不算包含。"""
     assert contains("abcde", "abcdx", min_similarity=0.9) is False
-
-
-def test_similarity_identical_is_one() -> None:
-    """相同的文字相似度是 1。"""
-    assert similarity("abc", "abc") == 1.0
-
-
-def test_similarity_completely_different_is_zero() -> None:
-    """完全不同的文字相似度是 0。"""
-    assert similarity("abc", "xyz") == 0.0

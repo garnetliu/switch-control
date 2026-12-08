@@ -17,7 +17,7 @@ from typing import Any, cast
 
 import pytest
 
-from control_switch.config import WaitConfig
+from control_switch.config import BaseConfig
 from control_switch.device import Controller
 from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.readers import TeamStatus
@@ -31,7 +31,7 @@ readers: ModuleType = importlib.import_module("control_switch.games.swsh.lair.re
 battle = module.battle
 
 RECTS = GameConfig.rects
-STICK_TICK = WaitConfig.stick_tick
+STICK_TICK = BaseConfig.stick_tick
 SessionFactory = Callable[..., LairSession]
 PrepareRun = Callable[..., Any]
 ImageFactory = Any

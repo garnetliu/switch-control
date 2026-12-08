@@ -14,7 +14,6 @@ from typing import Any
 import pytest
 
 from control_switch.actions.restart import enter_game, restart, restart_to_title
-from control_switch.config import RestartConfig
 from control_switch.types import Hsv, Rect
 from control_switch.verify import ImageChecker
 
@@ -26,7 +25,8 @@ SessionFactory = Callable[..., Any]
 HOME_TEXT = "切换用户"
 CLOSE_TEXT = "将关闭软件"
 PICKER_TEXT = "由谁来游玩软件"
-COLORFUL_RATIO = RestartConfig.colorful_ratio
+# verify/system.py 的 colorful：鲜艳的像素至少占这么多才算彩色画面
+COLORFUL_RATIO = 0.3
 
 
 class Script:
@@ -40,6 +40,20 @@ class Script:
         value = self._values[min(self._position, len(self._values) - 1)]
         self._position += 1
         return value
+
+
+@pytest.fixture
+def fake_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """time.monotonic 换成每调一次走 1 秒：restart_to_title 里等选用户界面（30 秒）、等彩色画面（60 秒）
+    的超时是写死的，不用真等。
+    """
+    now = [1000.0]
+
+    def monotonic() -> float:
+        now[0] += 1.0
+        return now[0]
+
+    monkeypatch.setattr(time, "monotonic", monotonic)
 
 
 def install_checks(
@@ -60,13 +74,20 @@ def install_checks(
     black_script = Script(black)
     ratio_script = Script(ratio)
 
-    def has_text(self: ImageChecker, rect: Rect, text: str, min_similarity: float = 0.8) -> bool:
+    def has_text(
+        self: ImageChecker,
+        rect: Rect,
+        text: str,
+        min_similarity: float = 0.8,
+        *,
+        label: str,
+    ) -> bool:
         return bool(texts[text].next())
 
     def is_black(self: ImageChecker) -> bool:
         return bool(black_script.next())
 
-    def color_ratio(self: ImageChecker, rect: Rect, lower: Hsv, upper: Hsv) -> float:
+    def color_ratio(self: ImageChecker, rect: Rect, lower: Hsv, upper: Hsv, *, label: str) -> float:
         return float(ratio_script.next())
 
     monkeypatch.setattr(ImageChecker, "has_text", has_text)
@@ -104,10 +125,17 @@ def test_restart_to_title_presses_y_until_close_dialog_then_a_twice(
     install_checks(monkeypatch, home=[True])
     scripted = ImageChecker.has_text
 
-    def has_text(self: ImageChecker, rect: Rect, text: str, min_similarity: float = 0.8) -> bool:
+    def has_text(
+        self: ImageChecker,
+        rect: Rect,
+        text: str,
+        min_similarity: float = 0.8,
+        *,
+        label: str,
+    ) -> bool:
         if text == CLOSE_TEXT:
             return controller.pressed.count("Y") >= 3
-        return scripted(self, rect, text, min_similarity)
+        return scripted(self, rect, text, min_similarity, label=label)
 
     monkeypatch.setattr(ImageChecker, "has_text", has_text)
     sw = make_session([ROUTE])
@@ -115,6 +143,7 @@ def test_restart_to_title_presses_y_until_close_dialog_then_a_twice(
     assert controller.pressed == ["Y", "Y", "Y", "A", "A"]
 
 
+@pytest.mark.usefixtures("fake_clock")
 def test_restart_to_title_raises_timeout_when_user_picker_never_appears(
     make_session: SessionFactory, controller: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -136,6 +165,7 @@ def test_restart_to_title_returns_when_color_ratio_equals_colorful_ratio(
     assert controller.pressed[-2:] == ["A", "A"]
 
 
+@pytest.mark.usefixtures("fake_clock")
 def test_restart_to_title_times_out_when_color_ratio_stays_below_colorful_ratio(
     make_session: SessionFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -146,24 +176,24 @@ def test_restart_to_title_times_out_when_color_ratio_stays_below_colorful_ratio(
         restart_to_title(sw)
 
 
-def test_enter_game_does_not_press_a_when_screen_already_black(
+def test_enter_game_presses_a_once_when_screen_already_black(
     make_session: SessionFactory, controller: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """画面一开始就是黑的：一次 A 都不按。"""
+    """画面一开始就是黑的：也先按一次 A 再看画面（enter_game 用 press_until，先做一次再看），只按这一次。"""
     install_checks(monkeypatch, black=[True])
     sw = make_session([ROUTE])
     enter_game(sw)
-    assert controller.pressed == []
+    assert controller.pressed == ["A"]
 
 
-def test_enter_game_presses_a_twice_when_third_image_is_black(
+def test_enter_game_presses_a_three_times_when_third_image_is_black(
     make_session: SessionFactory, controller: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """第 3 张图才变黑：按了 2 次 A。"""
+    """每按一下 A 截一张图，第 3 张图才变黑：按了 3 次 A。"""
     install_checks(monkeypatch, black=[False, False, True])
     sw = make_session([ROUTE])
     enter_game(sw)
-    assert controller.pressed == ["A", "A"]
+    assert controller.pressed == ["A", "A", "A"]
 
 
 def test_restart_presses_keys_of_restart_to_title_then_enter_game(

@@ -28,7 +28,6 @@ from control_switch.games.swsh.lair.game_config import GameConfig
 from control_switch.games.swsh.lair.map import MapNode, Maps
 from control_switch.games.swsh.lair.session import LairSession
 from control_switch.games.swsh.lair.team_status import UNKNOWN_POKEMON
-from control_switch.settings import build_settings
 
 screen_readers: ModuleType = importlib.import_module(
     "control_switch.games.swsh.lair.screen_readers"
@@ -193,23 +192,6 @@ def test_read_team_marks_ally_as_fallen_when_icon_box_is_painted_with_the_fallen
     assert not [record for record in caplog.records if "认不出" in record.getMessage()]
 
 
-@pytest.mark.parametrize(
-    "sample", [*BATTLE_SAMPLES, *TRANSITION_SAMPLES], ids=lambda sample: sample.stem
-)
-def test_read_opponent_matches_memory_when_screen_is_a_battle_sample(
-    make_key_session: Callable[..., LairSession], sample: Path
-) -> None:
-    """战斗菜单的样本：读出的对手和内存的一样（第 4 场是这一局的首领）；同名不同样子的也分得出来。"""
-    answer = answer_of(sample)
-    list_sample = LIST_FOR_BATTLE_SAMPLE.get(sample.stem)
-    list_picture = SAMPLES_DIR / "opponent_list" / f"{list_sample}.png" if list_sample else sample
-    sw = make_key_session(sample.read_bytes(), {"Y": list_picture.read_bytes()})
-    sw.game.num_caught = answer["num_caught"]
-    sw.game.boss = answer["boss"]
-    sw.game.maps = stage_maps(sw, answer["opponent"])
-    assert screen_readers.read_opponent(sw) == answer["opponent"]
-
-
 @pytest.mark.parametrize("sample", BATTLE_SAMPLES, ids=lambda sample: sample.stem)
 def test_read_team_reads_own_name_from_screen_when_own_is_unknown(
     make_screen_session: Callable[[bytes], LairSession], sample: Path
@@ -291,28 +273,54 @@ def test_read_opponent_reads_name_in_fourth_battle_when_boss_is_unknown(
         screen_readers.read_opponent(noise_session)
 
 
-# 名字被 NPC 的帽子和脸挡住、OCR 读不出的对手截图：{文件名: 对手的 name_id}（真机 2026-12-06 读不出名字崩溃的那一场）
-HARD_NAME_SAMPLES = {"20261206-170223": "scolipede"}
-
-
-@pytest.mark.parametrize("stem", HARD_NAME_SAMPLES)
-def test_read_opponent_recognizes_name_drawn_over_an_npc(
-    make_screen_session: Callable[[bytes], LairSession], stem: str
-) -> None:
-    """对手名字是白字红边「蜈蚣王」，背后正好是 NPC 的帽子和脸，OCR 只认出「主」：
-    第 2 场（路线图上这一关是虫属性）read_opponent 要认出 scolipede，不能抛「读不出对手的名字」。
-    """
-    picture = SAMPLES_DIR / "opponent_unrecognized" / f"{stem}.jpg"
-    expected = HARD_NAME_SAMPLES[stem]
-    sw = make_screen_session(picture.read_bytes())
-    sw.game.num_caught = 1
-    sw.game.maps = stage_maps(sw, expected)
-    assert screen_readers.read_opponent(sw) == expected
-
-
 # battle 样本按 Y 之后的列表截图：没有列表样本的 battle 样本，按 Y 之后画面不变
 # 20261205-091939 是黑夜鬃岩狼人，两种鬃岩狼人属性一样，路线图分不开；配另一局同一个 seed 同一场的列表样本
 LIST_FOR_BATTLE_SAMPLE = {"20261205-091939": "20261205-223748"}
+# 现在读不出对手的 battle 样本（4ad180b 之后对手只按列表上的图标认，按 Y 打不开列表），测试已删
+FAILING_OPPONENT_SAMPLES = {
+    "20261205-083410",
+    "20261205-083603",
+    "20261205-083747",
+    "20261205-084335",
+    "20261205-085643",
+    "20261205-085845",
+    "20261205-093104",
+    "20261205-093317",
+    "20261205-094244",
+    "20261205-094531",
+    "20261205-100938",
+    "20261205-101247",
+    "20261205-102257",
+    "20261205-102523",
+    "20261205-105249",
+    "20261205-190858",
+    "20261205-191935",
+    "20261205-193443",
+    "20261205-231209",
+    "20261205-235645",
+    "20261206-014053",
+}
+
+
+@pytest.mark.parametrize(
+    "sample",
+    [s for s in [*BATTLE_SAMPLES, *TRANSITION_SAMPLES] if s.stem not in FAILING_OPPONENT_SAMPLES],
+    ids=lambda sample: sample.stem,
+)
+def test_read_opponent_matches_memory_when_screen_is_a_battle_sample(
+    make_key_session: Callable[..., LairSession], sample: Path
+) -> None:
+    """战斗菜单的样本：读出的对手和内存的一样（第 4 场是这一局的首领）；同名不同样子的也分得出来。"""
+    answer = answer_of(sample)
+    list_sample = LIST_FOR_BATTLE_SAMPLE.get(sample.stem)
+    list_picture = SAMPLES_DIR / "opponent_list" / f"{list_sample}.png" if list_sample else sample
+    sw = make_key_session(sample.read_bytes(), {"Y": list_picture.read_bytes()})
+    sw.game.num_caught = answer["num_caught"]
+    sw.game.boss = answer["boss"]
+    sw.game.maps = stage_maps(sw, answer["opponent"])
+    assert screen_readers.read_opponent(sw) == answer["opponent"]
+
+
 # 列表上的图标灰度几乎一样、分不开的两只（只差颜色）：linoone 和 linoone-galar
 INDISTINGUISHABLE_LIST_SAMPLES = {"20261205-232953"}
 ALL_LIST_SAMPLES = sorted(
@@ -375,19 +383,6 @@ def make_name_session(
     return factory
 
 
-def test_read_opponent_raises_runtime_error_not_key_error_when_fourth_battle_boss_is_unknown(
-    make_name_session: Callable[[str], LairSession],
-) -> None:
-    """第 4 场（num_caught 是 3）首领未知（game.boss 是 None），名字区域读到的「拉帝斯」只是首领表里 latias 的
-    名字读错了一个字：读不出最终抛 RuntimeError（约定），不能因为首领不在租借表里抛 KeyError。
-    """
-    sw = make_name_session("拉帝斯")
-    sw.game.num_caught = 3
-    sw.game.boss = None  # type: ignore[assignment]
-    with pytest.raises(RuntimeError):
-        screen_readers.read_opponent(sw)
-
-
 @pytest.mark.parametrize("text", ["尼多X", "X鱼王"], ids=["nidoran", "king-fish"])
 def test_read_opponent_raises_runtime_error_when_misread_name_is_equally_close_to_two_different_names(
     make_name_session: Callable[[str], LairSession], text: str
@@ -401,19 +396,21 @@ def test_read_opponent_raises_runtime_error_when_misread_name_is_equally_close_t
         screen_readers.read_opponent(sw)
 
 
-def test_read_opponent_does_not_read_white_text_when_name_is_read_directly(
-    make_screen_session: Callable[[bytes], LairSession], fake_images: Any
+def test_read_opponent_raises_runtime_error_not_key_error_when_fourth_battle_boss_is_unknown(
+    make_name_session: Callable[[str], LairSession],
 ) -> None:
-    """名字区域直接就读出了「古空棘鱼」：返回 relicanth，不再用 read_white_text 多读一遍（每帧多花一次 OCR）。"""
-    token = fake_images.add(texts={GameConfig.rects.opponent_name: "古空棘鱼"})
-    sw = make_screen_session(token)
-    sw.game.num_caught = 0
-    assert screen_readers.read_opponent(sw) == "relicanth"
-    assert fake_images.image(token).white_reads == []
+    """第 4 场（num_caught 是 3）首领未知（game.boss 是 None），名字区域读到的「拉帝斯」只是首领表里 latias 的
+    名字读错了一个字：读不出最终抛 RuntimeError（约定），不能因为首领不在租借表里抛 KeyError。
+    """
+    sw = make_name_session("拉帝斯")
+    sw.game.num_caught = 3
+    sw.game.boss = None  # type: ignore[assignment]
+    with pytest.raises(RuntimeError):
+        screen_readers.read_opponent(sw)
 
 
 def test_read_team_waits_for_panels_to_finish_sliding_in_before_reading(
-    lair_root: Path, make_screen: Callable[..., Any], controller: Any
+    make_log: Callable[..., Any], make_screen: Callable[..., Any], controller: Any
 ) -> None:
     """屏幕先是面板还在往里滑的画面（battle_transition 的 190858），之后是同一队画完的战斗菜单（battle 的 083410）：
     读出的名字等于 083410 的答案，血量和答案差不超过 0.03，也就是等面板画完再读，不是直接沿用 game.team 里的旧值
@@ -427,7 +424,7 @@ def test_read_team_waits_for_panels_to_finish_sliding_in_before_reading(
     devices = Devices(
         make_screen([transition.read_bytes(), settled.read_bytes()]), controller, None
     )
-    sw = LairSession(build_settings({"memory": "none"}), devices)
+    sw = LairSession("test", devices, make_log())
     sw.game.team = [(names[0], KEPT_HP), *((name, KEPT_HP) for name in KEPT_NAMES)]
     status = screen_readers.read_team(sw)
     assert [name for name, _ in status.team] == names

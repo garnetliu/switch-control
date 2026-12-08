@@ -1,21 +1,21 @@
-"""control_switch.actions.menu：认出菜单选项、把光标移到目标。
+"""control_switch.games.swsh.actions.menu：认出菜单选项、把光标移到目标。
 
 期望值取自搬迁前 menu_last_item、move_menu_option 在真机截图上的运行结果。
 研究员那张图 OCR 读出两项 ['>是', '定否']（和画面上的字不一样），光标在第 0 项。
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from control_switch.actions.menu import menu_last_item, move_menu_option
 from control_switch.actions.wait_until import wait_until
+from control_switch.games.swsh.actions.menu import menu_last_item, move_menu_option
 from control_switch.types import Rect
 from control_switch.verify import ImageChecker
 
-IMAGES = Path(__file__).resolve().parents[1] / "images"
+IMAGES = Path(__file__).resolve().parents[3] / "images"
 RESEARCHER = (IMAGES / "研究员问换不换.jpg").read_bytes()
 BACKPACKER = (IMAGES / "路线上的界面-遇到了背包客.jpg").read_bytes()
 
@@ -57,7 +57,7 @@ def test_menu_last_item_returns_empty_string_without_menu() -> None:
 def test_menu_last_item_returns_empty_string_when_dialog_has_no_text() -> None:
     """传了对话区域而那里没有文字：即使有菜单也返回空字符串。"""
     screen = ImageChecker(RESEARCHER)
-    assert screen.read_text(EMPTY_DIALOG) == ""
+    assert screen.read_text(EMPTY_DIALOG, label="对话") == ""
     assert menu_last_item(screen, MENU_AREA, dialog=EMPTY_DIALOG) == ""
 
 
@@ -146,14 +146,16 @@ def test_move_menu_option_arrow_only_row_is_not_an_option_for_text_target(
 ) -> None:
     """光标的箭头被单独认成一行时不算选项：目标「否」是第 1 项，不是第 2 项。"""
     menu = (ARROW_MENU[0], [(arrow, ARROW_ROW_RECT), *ARROW_MENU[1][1:]])
-    monkeypatch.setattr(ImageChecker, "find_menu", lambda self, area: menu)
+    monkeypatch.setattr(
+        "control_switch.games.swsh.actions.menu.find_menu", lambda image, area, *, label: menu
+    )
     seen: list[list[Rect]] = []
 
-    def fake_selected(self: ImageChecker, rects: list[Rect]) -> int:
-        seen.append(rects)
+    def fake_selected(image: ImageChecker, rects: Sequence[Rect], *, label: str) -> int:
+        seen.append(list(rects))
         return 1
 
-    monkeypatch.setattr(ImageChecker, "selected", fake_selected)
+    monkeypatch.setattr("control_switch.games.swsh.actions.menu.selected", fake_selected)
     sw = make_session([RESEARCHER])
     result = move_menu_option(
         sw, ImageChecker(RESEARCHER), "否", nothing, "带箭头行的菜单", MENU_AREA
@@ -166,9 +168,14 @@ def test_move_menu_option_arrow_only_row_is_not_counted_in_option_count(
     make_session: SessionFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """箭头单独一行时，选项个数是 2（不是 3）：移满 2 次没到目标就报错。"""
-    monkeypatch.setattr(ImageChecker, "find_menu", lambda self, area: ARROW_MENU)
+    monkeypatch.setattr(
+        "control_switch.games.swsh.actions.menu.find_menu", lambda image, area, *, label: ARROW_MENU
+    )
     results = iter([0, 1] * 4)
-    monkeypatch.setattr(ImageChecker, "selected", lambda self, rects: next(results))
+    monkeypatch.setattr(
+        "control_switch.games.swsh.actions.menu.selected",
+        lambda image, rects, *, label: next(results),
+    )
     sw = make_session([RESEARCHER])
     with pytest.raises(RuntimeError, match="移了 2 次"):
         move_menu_option(sw, ImageChecker(RESEARCHER), 9, nothing, "带箭头行的菜单", MENU_AREA)
@@ -179,7 +186,10 @@ def test_move_menu_option_keeps_regular_option_starting_with_arrow_symbol(
 ) -> None:
     """'>是' 去掉符号后不是空的，照常算选项：研究员那张图有 2 个选项，移满 2 次报错。"""
     results = iter([0, 1] * 4)
-    monkeypatch.setattr(ImageChecker, "selected", lambda self, rects: next(results))
+    monkeypatch.setattr(
+        "control_switch.games.swsh.actions.menu.selected",
+        lambda image, rects, *, label: next(results),
+    )
     sw = make_session([RESEARCHER])
     with pytest.raises(RuntimeError, match="移了 2 次"):
         move_menu_option(sw, ImageChecker(RESEARCHER), 9, nothing, "研究员的菜单", MENU_AREA)
@@ -190,7 +200,10 @@ def test_move_menu_option_raises_when_cursor_moves_every_time_but_never_reaches_
 ) -> None:
     """光标每次都换了位置（轮流 0、1），移满选项个数那么多次还没到目标：抛 RuntimeError，有「还是没到」。"""
     results = iter([0, 1] * 4)
-    monkeypatch.setattr(ImageChecker, "selected", lambda self, rects: next(results))
+    monkeypatch.setattr(
+        "control_switch.games.swsh.actions.menu.selected",
+        lambda image, rects, *, label: next(results),
+    )
     sw = make_session([RESEARCHER])
     with pytest.raises(RuntimeError, match="还是没到第 6 项"):
         move_menu_option(sw, ImageChecker(RESEARCHER), 5, nothing, "研究员的菜单", MENU_AREA)
@@ -209,7 +222,9 @@ def test_menu_last_item_with_index_beyond_options_does_not_break_wait_until(
         ((0.66, 0.49), (0.83, 0.80)),
         [("发起挑战", ((0.67, 0.50), (0.80, 0.55)))],
     )
-    monkeypatch.setattr(ImageChecker, "find_menu", lambda self, area: one_option)
+    monkeypatch.setattr(
+        "control_switch.games.swsh.actions.menu.find_menu", lambda image, area, *, label: one_option
+    )
     sw = make_session([RESEARCHER])
     with pytest.raises(TimeoutError, match="大厅的菜单"):
         wait_until(

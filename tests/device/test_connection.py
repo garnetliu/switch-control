@@ -1,7 +1,7 @@
 """control_switch.device.botbase 里的两个连接类：_WifiConnection（sys-botbase）和 _UsbConnection（usb-botbase）。
 
 不连真机。WiFi：socket.create_connection 换成返回假 socket 的函数。
-USB：大部分测试不调 __init__，直接给连接放上假的 out、into 端点和 timeout_ms；
+USB：大部分测试不调 __init__，直接给连接放上假的 _out、_into 端点和 _timeout_ms；
 time.sleep 换成不等待的函数，_reconnect 换成记下调用次数的函数（真的 _reconnect 会调
 usb.core.find 找真设备，找不到时会一直找满 30 秒）。
 要调 __init__ 的几条（创建、关闭）把 usb.core.find 换成返回假 USB 设备的函数，
@@ -18,15 +18,15 @@ import pytest
 import usb.core
 import usb.util
 
-from control_switch.device.botbase import _hex, _UsbConnection, _WifiConnection
+from control_switch.device.botbase import Botbase, _UsbConnection, _WifiConnection
 
-# ---------------------------------------------------------------- _hex
+# ---------------------------------------------------------------- Botbase._hex
 
 
 @pytest.mark.parametrize(("value", "expected"), [(5, "0x5"), (0, "0x0"), (-5, "-0x5")])
 def test_hex_formats_value_as_hex_text(value: int, expected: str) -> None:
-    """_hex：正数写成 0x...，0 写成 0x0，负数写成 -0x...。"""
-    assert _hex(value) == expected
+    """Botbase._hex：正数写成 0x...，0 写成 0x0，负数写成 -0x...。"""
+    assert Botbase._hex(value) == expected
 
 
 # ---------------------------------------------------------------- WiFi
@@ -204,13 +204,13 @@ def make_usb(
     errors: Sequence[Exception | None] = (),
     results: Sequence[bytes | Exception] = (),
 ) -> UsbHarness:
-    """不调 __init__，直接放上假端点和 timeout_ms；time.sleep 不等待，_reconnect 只记次数。"""
+    """不调 __init__，直接放上假端点和 _timeout_ms；time.sleep 不等待，_reconnect 只记次数。"""
     connection = object.__new__(_UsbConnection)
     out = FakeOut(errors)
     into = FakeInto(results)
-    connection.out = out
-    connection.into = into
-    connection.timeout_ms = TIMEOUT_MS
+    connection._out = out
+    connection._into = into
+    connection._timeout_ms = TIMEOUT_MS
     harness = UsbHarness(connection, out, into)
 
     def reconnect() -> None:
@@ -356,8 +356,8 @@ def test_usb_init_resets_device_once_then_opens_it(usb_device: FakeUsbDevice) ->
     """创建 USB 连接后：reset() 被调了 1 次（创建时先复位一次再打开），发和收的端点都有。"""
     connection = _UsbConnection()
     assert usb_device.reset_calls == 1
-    assert connection.out is usb_device.out
-    assert connection.into is usb_device.into
+    assert connection._out is usb_device.out
+    assert connection._into is usb_device.into
 
 
 def test_usb_close_resets_once_and_clears_device_and_second_close_is_harmless(
@@ -368,7 +368,7 @@ def test_usb_close_resets_once_and_clears_device_and_second_close_is_harmless(
     before = usb_device.reset_calls
     connection.close()
     assert usb_device.reset_calls == before + 1
-    assert connection.device is None
+    assert connection._device is None
     connection.close()
     assert usb_device.reset_calls == before + 1
 
@@ -408,8 +408,8 @@ def test_usb_reconnect_resets_and_opens_device_again(usb_device: FakeUsbDevice) 
     before = usb_device.reset_calls
     connection._reconnect()
     assert usb_device.reset_calls == before + 1
-    assert connection.out is usb_device.out
-    assert connection.into is usb_device.into
+    assert connection._out is usb_device.out
+    assert connection._into is usb_device.into
 
 
 def test_usb_reconnect_waits_until_device_shows_up_again(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -422,7 +422,7 @@ def test_usb_reconnect_waits_until_device_shows_up_again(monkeypatch: pytest.Mon
     monkeypatch.setattr(time, "sleep", sleeps.append)
     connection = _UsbConnection()
     connection._reconnect()
-    assert connection.out is device.out
+    assert connection._out is device.out
     assert len(sleeps) == 1
 
 
@@ -458,6 +458,6 @@ def test_usb_close_ignores_usb_errors_from_reset_and_dispose(
     monkeypatch.setattr(usb_device, "reset", broken)
     monkeypatch.setattr(usb.util, "dispose_resources", broken)
     connection.close()
-    assert connection.device is None
-    assert connection.out is None
-    assert connection.into is None
+    assert connection._device is None
+    assert connection._out is None
+    assert connection._into is None

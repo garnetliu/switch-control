@@ -14,7 +14,7 @@ import serial
 
 from control_switch.device import Controller, DeviceCheckError
 from control_switch.device.serial_pad import SerialPad, open_serial_pad
-from control_switch.settings import build_settings
+from control_switch.device.switches import Machine
 
 OK = b"\xff"
 BUSY = b"\xfe"
@@ -169,7 +169,7 @@ def test_click_unknown_button_raises_value_error_and_writes_nothing(clock: Clock
     """不认识的按键名：抛 ValueError，报错里有按键名，没有写任何字节。"""
     pad, port = make_pad(clock)
     with pytest.raises(ValueError) as error:
-        pad.click("TURBO", 0)
+        pad.click("TURBO", 0)  # pyright: ignore[reportArgumentType]
     assert "TURBO" in str(error.value)
     assert port.writes == []
 
@@ -219,7 +219,7 @@ def test_stick_unknown_side_raises_value_error_and_writes_nothing(clock: Clock) 
     """side 不是 LEFT、RIGHT：抛 ValueError，没有写任何字节。"""
     pad, port = make_pad(clock)
     with pytest.raises(ValueError) as error:
-        pad.stick("MIDDLE", 0, 0, 0.5)
+        pad.stick("MIDDLE", 0, 0, 0.5)  # pyright: ignore[reportArgumentType]
     assert "MIDDLE" in str(error.value)
     assert port.writes == []
 
@@ -426,10 +426,9 @@ def test_close_still_closes_port_when_neutral_gets_no_reply(clock: Clock) -> Non
     assert port.close_calls == 1
 
 
-def test_serial_pad_is_a_controller(clock: Clock) -> None:
-    """SerialPad 的实例是 Controller。"""
-    pad, _ = make_pad(clock)
-    assert isinstance(pad, Controller)
+def test_serial_pad_is_a_controller() -> None:
+    """SerialPad 显式继承 Controller（接口不能用 isinstance 判断，符不符合由 pyright 检查）。"""
+    assert Controller in SerialPad.__mro__
 
 
 # ---------- open_serial_pad ----------
@@ -469,8 +468,10 @@ def test_open_serial_pad_uses_port_and_baud_then_handshakes_and_stops_script(
     返回的是 SerialPad，串口没有被关。
     """
     opener = install_opener(monkeypatch, clock, [b"\x80", b"\x83"])
-    settings = build_settings({"serial_port": "/dev/cu.usbserial-1", "serial_baud": 115200})
-    pad = open_serial_pad(settings)
+    machine = Machine.from_table(
+        {"connection": "usb", "serial_port": "/dev/cu.usbserial-1", "serial_baud": 115200}
+    )
+    pad = open_serial_pad(machine)
     assert isinstance(pad, SerialPad)
     assert opener.calls == [(("/dev/cu.usbserial-1", 115200), {"timeout": 0.5})]
     assert opener.port.writes == [b"\xa5\xa5\x81", b"\xa5\x84"]
@@ -482,19 +483,8 @@ def test_open_serial_pad_uses_default_baud_9600(
 ) -> None:
     """SERIAL_BAUD 没写：用 9600 打开。"""
     opener = install_opener(monkeypatch, clock, [b"\x80", b"\x83"])
-    open_serial_pad(build_settings({"serial_port": "/dev/cu.usbserial-1"}))
+    open_serial_pad(Machine.from_table({"connection": "usb", "serial_port": "/dev/cu.usbserial-1"}))
     assert opener.calls[0][0] == ("/dev/cu.usbserial-1", 9600)
-
-
-def test_open_serial_pad_without_serial_port_raises_value_error_and_does_not_open(
-    monkeypatch: pytest.MonkeyPatch, clock: Clock
-) -> None:
-    """没有 serial_port：抛 ValueError，报错里有 serial_port，没有打开串口。"""
-    opener = install_opener(monkeypatch, clock, [])
-    with pytest.raises(ValueError) as error:
-        open_serial_pad(build_settings({}))
-    assert "serial_port" in str(error.value)
-    assert opener.calls == []
 
 
 def test_open_serial_pad_serial_exception_raises_device_check_error_with_port(
@@ -503,7 +493,9 @@ def test_open_serial_pad_serial_exception_raises_device_check_error_with_port(
     """Serial 抛 serial.SerialException：抛 DeviceCheckError，报错以「按键」开头，里面有串口路径。"""
     install_opener(monkeypatch, clock, [], serial.SerialException("没有这个设备"))
     with pytest.raises(DeviceCheckError) as error:
-        open_serial_pad(build_settings({"serial_port": "/dev/cu.usbserial-1"}))
+        open_serial_pad(
+            Machine.from_table({"connection": "usb", "serial_port": "/dev/cu.usbserial-1"})
+        )
     message = str(error.value)
     assert message.startswith("按键")
     assert "/dev/cu.usbserial-1" in message
@@ -525,7 +517,9 @@ def test_open_serial_pad_bad_reply_raises_device_check_error_and_closes_port(
     """
     opener = install_opener(monkeypatch, clock, replies)
     with pytest.raises(DeviceCheckError) as error:
-        open_serial_pad(build_settings({"serial_port": "/dev/cu.usbserial-1"}))
+        open_serial_pad(
+            Machine.from_table({"connection": "usb", "serial_port": "/dev/cu.usbserial-1"})
+        )
     message = str(error.value)
     assert message.startswith("按键")
     assert "没有回应" in message
@@ -560,7 +554,9 @@ def test_open_serial_pad_os_error_during_handshake_raises_device_check_error_and
         "control_switch.device.serial_pad.serial.Serial", lambda *args, **kwargs: port
     )
     with pytest.raises(DeviceCheckError) as error:
-        open_serial_pad(build_settings({"serial_port": "/dev/cu.usbserial-1"}))
+        open_serial_pad(
+            Machine.from_table({"connection": "usb", "serial_port": "/dev/cu.usbserial-1"})
+        )
     message = str(error.value)
     assert message.startswith("按键")
     assert "没有回应" in message
@@ -584,7 +580,9 @@ def test_open_serial_pad_os_error_when_stopping_script_names_the_step(
         "control_switch.device.serial_pad.serial.Serial", lambda *args, **kwargs: port
     )
     with pytest.raises(DeviceCheckError) as error:
-        open_serial_pad(build_settings({"serial_port": "/dev/cu.usbserial-1"}))
+        open_serial_pad(
+            Machine.from_table({"connection": "usb", "serial_port": "/dev/cu.usbserial-1"})
+        )
     assert "停脚本" in str(error.value)
     assert port.close_calls == 1
 
@@ -617,7 +615,7 @@ def test_every_button_name_maps_to_documented_bit_or_hat(
 ) -> None:
     """约定里的 18 个按键名：按下的报文是任务文件里的按钮位或 HAT，摇杆都居中。"""
     pad, port = make_pad(clock)
-    pad.click(button, 0)
+    pad.click(button, 0)  # pyright: ignore[reportArgumentType]
     assert unpack(port.writes[0]) == [buttons >> 8, buttons & 0xFF, hat, 128, 128, 128, 128]
 
 
@@ -627,59 +625,6 @@ def test_stick_x_out_of_range_is_clamped(clock: Clock, value: int, axis: int) ->
     pad, port = make_pad(clock)
     pad.stick("LEFT", value, 0, 0)
     assert unpack(port.writes[0])[3] == axis
-
-
-def test_open_serial_pad_registers_pad_close_with_atexit(
-    monkeypatch: pytest.MonkeyPatch, clock: Clock
-) -> None:
-    """防止：程序退出时（例如 Ctrl+C）单片机还保持着最后一个按下的报文。
-    握手成功后要用 atexit 注册 pad.close：调用它会发中立报文、关串口。
-    """
-    registered: list[Any] = []
-    monkeypatch.setattr(
-        "control_switch.device.serial_pad.atexit.register", lambda func: registered.append(func)
-    )
-    opener = install_opener(monkeypatch, clock, [b"\x80", b"\x83", OK])
-    pad = open_serial_pad(build_settings({"serial_port": "/dev/cu.usbserial-1"}))
-    assert registered == [pad.close]
-    registered[0]()
-    assert opener.port.writes[-1] == NEUTRAL
-    assert opener.port.close_calls == 1
-
-
-@pytest.mark.parametrize(
-    "replies",
-    [
-        pytest.param([], id="握手读到空"),
-        pytest.param([b"\x80", b"\x00"], id="停脚本读到别的字节"),
-    ],
-)
-def test_open_serial_pad_does_not_register_atexit_when_handshake_fails(
-    monkeypatch: pytest.MonkeyPatch, clock: Clock, replies: list[bytes]
-) -> None:
-    """握手或停脚本失败：抛 DeviceCheckError，不注册 atexit。"""
-    registered: list[Any] = []
-    monkeypatch.setattr(
-        "control_switch.device.serial_pad.atexit.register", lambda func: registered.append(func)
-    )
-    install_opener(monkeypatch, clock, replies)
-    with pytest.raises(DeviceCheckError):
-        open_serial_pad(build_settings({"serial_port": "/dev/cu.usbserial-1"}))
-    assert registered == []
-
-
-def test_open_serial_pad_does_not_register_atexit_when_port_cannot_open(
-    monkeypatch: pytest.MonkeyPatch, clock: Clock
-) -> None:
-    """串口打不开：不注册 atexit。"""
-    registered: list[Any] = []
-    monkeypatch.setattr(
-        "control_switch.device.serial_pad.atexit.register", lambda func: registered.append(func)
-    )
-    install_opener(monkeypatch, clock, [], serial.SerialException("没有这个设备"))
-    with pytest.raises(DeviceCheckError):
-        open_serial_pad(build_settings({"serial_port": "/dev/cu.usbserial-1"}))
-    assert registered == []
 
 
 @pytest.mark.parametrize("call", ["press", "release"])
@@ -698,4 +643,4 @@ def test_release_stick_wrong_side_raises_value_error(clock: Clock) -> None:
     """release_stick 传了 LEFT、RIGHT 以外的：抛 ValueError。"""
     pad, _ = make_pad(clock)
     with pytest.raises(ValueError, match="LEFT 或 RIGHT"):
-        pad.release_stick("UP")
+        pad.release_stick("UP")  # pyright: ignore[reportArgumentType]

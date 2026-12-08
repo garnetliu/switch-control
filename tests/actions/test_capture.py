@@ -12,7 +12,6 @@ import pytest
 from control_switch.actions.capture import capture
 from control_switch.device import Devices
 from control_switch.session import Session
-from control_switch.settings import build_settings
 from control_switch.verify import ImageChecker
 
 IMAGES = Path(__file__).resolve().parents[1] / "images"
@@ -47,8 +46,8 @@ def make_array_session(
     """取图换成返回 width x height 的 BGR 数组的 Session，别的和 make_session 建的一样。"""
     rng = np.random.default_rng(0)
     image = rng.integers(0, 256, size=(height, width, 3), dtype=np.uint8)
-    config = make_session([ROUTE]).config
-    return Session(config, build_settings({}), Devices(ArrayScreen(image), controller, None))
+    old = make_session([ROUTE])
+    return Session(old.config, old.switch, Devices(ArrayScreen(image), controller, None), old.log)
 
 
 def test_capture_returns_usable_checker_for_the_peeked_image(make_session: SessionFactory) -> None:

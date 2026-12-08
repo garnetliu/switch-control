@@ -89,17 +89,12 @@ def test_api_url_defaults_when_not_passed_even_if_env_is_set(
 
 @pytest.mark.parametrize(
     "api_url",
-    [
-        "http://x:1",
-        "http://x:1/",
-        "http://x:1/api/v1/execute",
-        "http://x:1/api/v1/execute/",
-    ],
+    ["http://x:1", "http://x:1/"],
 )
 def test_api_url_is_normalized_to_service_root(
     monkeypatch: pytest.MonkeyPatch, api_url: str
 ) -> None:
-    """传 http://x:1、带末尾 /、带旧写法 /api/v1/execute 的地址：请求都发往 http://x:1 下的路径。"""
+    """传 http://x:1、带末尾 / 的地址：请求都发往 http://x:1 下的路径（旧写法 /api/v1/execute 的兼容在 359711d 删掉了）。"""
     network = install(monkeypatch, [{"data": "01"}])
 
     Pkhex(api_url).crypt_block(1, b"\x00")
@@ -127,7 +122,7 @@ def test_each_method_posts_to_its_own_path(
     network = install(monkeypatch, [outcome])
 
     try:
-        call(Pkhex("http://x:1/api/v1/execute"))
+        call(Pkhex("http://x:1"))
     except RuntimeError:
         pass  # 这里只看请求发到哪，响应内容不全不影响
 

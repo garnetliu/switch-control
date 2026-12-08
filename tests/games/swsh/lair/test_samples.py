@@ -240,10 +240,10 @@ def test_collector_presses_a_y_and_b_itself_and_ends_on_battle_screen(
     samples = collector_module().SampleCollector()
     samples.battle_team(sw, STATUS)
     assert controller.pressed == ["A", "B"]
-    assert sw.pixel_peek() == battle
+    assert sw.screen.pixel_peek() == battle
     samples.battle_opponent(sw, "fraxure")
     assert controller.pressed == ["A", "B", "Y", "B"]
-    assert sw.pixel_peek() == battle
+    assert sw.screen.pixel_peek() == battle
 
 
 def test_collector_rentals_and_ore_press_no_key(

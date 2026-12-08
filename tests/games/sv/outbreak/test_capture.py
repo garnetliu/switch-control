@@ -72,7 +72,9 @@ class CatchWorld:
         ob.stage.monkeypatch.setattr(
             shot,
             "read_text",
-            lambda _image, _rect: self.balls[self.ball_index] if self.now() == "balls" else "",
+            lambda _image, _rect, *, label: (
+                self.balls[self.ball_index] if self.now() == "balls" else ""
+            ),
             raising=False,
         )
         controller = ob.sw.controller

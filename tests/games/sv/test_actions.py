@@ -291,7 +291,7 @@ class PicnicWorld:
         stage.monkeypatch.setattr(
             shot,
             "read_text",
-            lambda _image, _rect: (
+            lambda _image, _rect, *, label: (
                 "骑着坐骑宝可梦时无法野餐！" if self.now() == "riding_dialog" else ""
             ),
             raising=False,
@@ -492,6 +492,9 @@ def test_main_menu_open_presses_again_when_menu_was_closed_by_a_late_first_press
     """第一下 X 过了 1.3 秒才生效，补按的第二下先把菜单打开，第一下又把它关掉：认到菜单 0.6 秒后再看，
     菜单已经关了，就重新按 X，最后菜单是开着的。
     """
+    # 两次看画面之间的间隔用 0.1 秒：stage 默认的 0.5 秒太粗，press_until 看到画面的时刻会越过第一下 X
+    # 生效的 1.3 秒，补按的第二下按不出来，场景就测不到了
+    stage.sw.config.capture_interval = 0.1
     world = LateMenu(stage, {0: 1.3})
     actions.main_menu_open(stage.sw)
     assert world.is_open()

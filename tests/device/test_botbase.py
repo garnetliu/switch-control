@@ -1,13 +1,12 @@
-"""control_switch.device.botbase：Botbase 发出的命令文本，和 connect_botbase 建连接、注册退出处理。
+"""control_switch.device.botbase：Botbase 发出的命令文本，和 connect_botbase 按配置建连接。
 
 Botbase 用一个假连接（tests/device/conftest.py 的 make_connection）：记下发出的命令，
 按命令返回给定的字节。所有等待的时间（click 的 delay、stick 的 hold）都传 0。
-connect_botbase 不连真机：两个连接类换成假的，atexit.register、signal.signal 换成记下参数的函数。
+connect_botbase 不连真机：两个连接类换成假的。关设备由 close_devices 在入口的 finally 里做，
+收到终止信号退出的处理在 __main__（tests/test_main.py），connect_botbase 不注册它们。
 """
 
-import atexit
 import importlib
-import signal
 from collections.abc import Callable
 from types import ModuleType
 from typing import Any, ClassVar
@@ -15,7 +14,7 @@ from typing import Any, ClassVar
 import pytest
 
 from control_switch.device.botbase import Botbase, connect_botbase
-from control_switch.settings import build_settings
+from control_switch.device.switches import Machine
 
 botbase_module: ModuleType = importlib.import_module("control_switch.device.botbase")
 
@@ -106,13 +105,6 @@ def test_peek_requests_offset_and_size_in_hex(make_connection: ConnectionFactory
     assert connection.requested == ["peek 0x10 0x4"]
 
 
-def test_peek_main_requests_peek_main_command(make_connection: ConnectionFactory) -> None:
-    """peek_main(0x20, 0x8)：请求的命令是 "peekMain 0x20 0x8"。"""
-    connection = make_connection({"peekMain 0x20 0x8": [b"\xaa"]})
-    assert Botbase(connection).peek_main(0x20, 0x8) == b"\xaa"
-    assert connection.requested == ["peekMain 0x20 0x8"]
-
-
 def test_peek_absolute_requests_address_and_size_in_hex(
     make_connection: ConnectionFactory,
 ) -> None:
@@ -120,13 +112,6 @@ def test_peek_absolute_requests_address_and_size_in_hex(
     connection = make_connection({"peekAbsolute 0x45067a98 0x20": [b"\x07"]})
     assert Botbase(connection).peek_absolute(0x45067A98, 0x20) == b"\x07"
     assert connection.requested == ["peekAbsolute 0x45067a98 0x20"]
-
-
-def test_pointer_peek_requests_size_then_jumps_in_hex(make_connection: ConnectionFactory) -> None:
-    """pointer_peek([0x10, 0x20, 0x30], 0x4)：请求的命令是 "pointerPeek 0x4 0x10 0x20 0x30"。"""
-    connection = make_connection({"pointerPeek 0x4 0x10 0x20 0x30": [b"\x09\x08\x07\x06"]})
-    assert Botbase(connection).pointer_peek([0x10, 0x20, 0x30], 0x4) == b"\x09\x08\x07\x06"
-    assert connection.requested == ["pointerPeek 0x4 0x10 0x20 0x30"]
 
 
 def test_pointer_all_reads_big_endian_when_connection_is_not_little_endian(
@@ -202,38 +187,18 @@ class FakeUsb:
         self.close_calls += 1
 
 
-class Registrations:
-    """atexit.register 和 signal.signal 收到的参数。"""
-
-    def __init__(self) -> None:
-        self.atexit: list[tuple[Callable[..., Any], tuple[Any, ...], dict[str, Any]]] = []
-        self.signals: dict[int, Callable[..., Any]] = {}
-
-
 @pytest.fixture
-def registrations(monkeypatch: pytest.MonkeyPatch) -> Registrations:
-    """两个连接类换成假的，atexit.register、signal.signal 换成记下参数的函数。"""
-    recorded = Registrations()
+def fake_connections(monkeypatch: pytest.MonkeyPatch) -> None:
+    """两个连接类换成假的，清掉上一个用例记下的实例。"""
     FakeWifi.created = []
     FakeUsb.created = []
-
-    def fake_register(func: Callable[..., Any], *args: Any, **kwargs: Any) -> Callable[..., Any]:
-        recorded.atexit.append((func, args, kwargs))
-        return func
-
-    def fake_signal(signum: int, handler: Callable[..., Any]) -> None:
-        recorded.signals[signum] = handler
-
     monkeypatch.setattr(botbase_module, "_WifiConnection", FakeWifi)
     monkeypatch.setattr(botbase_module, "_UsbConnection", FakeUsb)
-    monkeypatch.setattr(atexit, "register", fake_register)
-    monkeypatch.setattr(signal, "signal", fake_signal)
-    return recorded
 
 
-def test_connect_botbase_with_usb_creates_usb_connection(registrations: Registrations) -> None:
-    """switch_connection 是 usb：建了一个 USB 连接，没有建 WiFi 连接，返回 Botbase。"""
-    botbase = connect_botbase(build_settings({"connection": "usb"}))
+def test_connect_botbase_with_usb_creates_usb_connection(fake_connections: None) -> None:
+    """connection 是 usb：建了一个 USB 连接，没有建 WiFi 连接，返回 Botbase。"""
+    botbase = connect_botbase(Machine.from_table({"connection": "usb"}))
     assert isinstance(botbase, Botbase)
     assert len(FakeUsb.created) == 1
     assert FakeWifi.created == []
@@ -241,61 +206,14 @@ def test_connect_botbase_with_usb_creates_usb_connection(registrations: Registra
 
 @pytest.mark.parametrize("connection", [None, "wifi"])
 def test_connect_botbase_with_wifi_creates_wifi_connection_from_ip_and_port(
-    registrations: Registrations, connection: str | None
+    fake_connections: None, connection: str | None
 ) -> None:
-    """switch_connection 没写或是 wifi：建 WiFi 连接，用的是 switch_ip、switch_port（整数）。"""
+    """connection 没写或是 wifi：建 WiFi 连接，用的是 ip、port（整数）。"""
     machine: dict[str, Any] = {"ip": "192.168.1.50", "port": 6001}
     if connection is not None:
         machine["connection"] = connection
-    botbase = connect_botbase(build_settings(machine))
+    botbase = connect_botbase(Machine.from_table(machine))
     assert isinstance(botbase, Botbase)
     assert len(FakeWifi.created) == 1
     assert (FakeWifi.created[0].host, FakeWifi.created[0].port) == ("192.168.1.50", 6001)
-    assert FakeUsb.created == []
-
-
-def test_connect_botbase_registers_exit_function_that_closes_the_botbase(
-    registrations: Registrations,
-) -> None:
-    """connect_botbase：用 atexit 注册了一个退出时调用的函数，调用它会关掉返回的 Botbase（连接的 close 被调了）。"""
-    botbase = connect_botbase(build_settings({"connection": "usb"}))
-    assert isinstance(botbase, Botbase)
-    assert len(registrations.atexit) == 1
-    func, args, kwargs = registrations.atexit[0]
-    assert FakeUsb.created[0].close_calls == 0
-    func(*args, **kwargs)
-    assert FakeUsb.created[0].close_calls == 1
-
-
-@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGHUP])
-def test_connect_botbase_registers_signal_handler_that_exits_with_128_plus_signal(
-    registrations: Registrations, sig: signal.Signals
-) -> None:
-    """SIGTERM、SIGHUP 都注册了处理函数；调用处理函数抛 SystemExit，退出码是 128 加信号值。"""
-    connect_botbase(build_settings({"connection": "usb"}))
-    assert sig in registrations.signals
-    with pytest.raises(SystemExit) as error:
-        registrations.signals[sig](sig, None)
-    assert error.value.code == 128 + sig
-
-
-def test_connect_botbase_wifi_without_ip_raises_value_error_naming_switch_ip(
-    registrations: Registrations,
-) -> None:
-    """WiFi 连接、有端口没有 ip（port = 6000）：抛 ValueError，报错里有 ip，两个连接类都没有被调用。"""
-    with pytest.raises(ValueError) as error:
-        connect_botbase(build_settings({"port": 6000}))
-    assert "要写 ip" in str(error.value)
-    assert FakeWifi.created == []
-    assert FakeUsb.created == []
-
-
-def test_connect_botbase_wifi_without_port_raises_value_error_naming_switch_port(
-    registrations: Registrations,
-) -> None:
-    """WiFi 连接、有 ip 没有端口（ip = 192.168.1.2）：抛 ValueError，报错里有 port，两个连接类都没有被调用。"""
-    with pytest.raises(ValueError) as error:
-        connect_botbase(build_settings({"ip": "192.168.1.2"}))
-    assert "要写 port" in str(error.value)
-    assert FakeWifi.created == []
     assert FakeUsb.created == []
