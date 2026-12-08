@@ -43,7 +43,7 @@ class Machine:
 
     @classmethod
     def from_table(cls, table: Mapping[str, Any], *, switch: str = "") -> "Machine":
-        """用一台机器的配置拼出 Machine，写错的项抛 SwitchesError。switch 是机器的名字，用在报错里。"""
+        """用一台机器的配置拼出 Machine，写错的项、缺了要写的项抛 SwitchesError。switch 是机器的名字，用在报错里。"""
         where = f"[switch.{switch}]"
         cls._check_keys(
             table,
@@ -63,7 +63,7 @@ class Machine:
         )
         serial_baud = cls._integer(table, "serial_baud", where)
         capture_device = cls._integer(table, "capture_device", where)
-        return cls(
+        machine = cls(
             switch=switch,
             screen=cls._choice(table, "screen", ("botbase", "capture"), where),
             controller=cls._choice(table, "controller", ("botbase", "serial"), where),
@@ -75,6 +75,26 @@ class Machine:
             serial_baud=9600 if serial_baud is None else serial_baud,
             capture_device=0 if capture_device is None else capture_device,
         )
+        machine._check_required(where)
+        return machine
+
+    @property
+    def uses_botbase(self) -> bool:
+        """取图、按键、内存里有没有用 botbase 的。一样都不用时不连 botbase。"""
+        return "botbase" in (self.screen, self.controller, self.memory)
+
+    def _check_required(self, where: str) -> None:
+        """选了某种设备就必须写的项：WiFi 连 botbase 要 ip 和 port，单片机按键要 serial_port。"""
+        if self.uses_botbase and self.connection == "wifi":
+            if self.ip is None:
+                raise SwitchesError(
+                    f"{where} 用 WiFi 连 botbase，要写 ip，"
+                    f"可以用 /usr/bin/python3 scripts/find_switch.py <mac> 找"
+                )
+            if self.port is None:
+                raise SwitchesError(f"{where} 用 WiFi 连 botbase，要写 port，一般是 6000")
+        if self.controller == "serial" and self.serial_port is None:
+            raise SwitchesError(f"{where} 的 controller 是 serial，要写 serial_port")
 
     @staticmethod
     def _read(path: Path) -> dict[str, Any]:

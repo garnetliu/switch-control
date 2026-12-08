@@ -17,6 +17,7 @@ from control_switch.config import BaseConfig
 from control_switch.device import (
     DeviceCheckError,
     Devices,
+    SwitchesError,
     check_devices,
     close_devices,
     create_devices,
@@ -26,13 +27,10 @@ from control_switch.session import Session
 
 
 def _create_devices(switch: str, requires: Collection[str]) -> Devices:
-    """创建设备，连不上、配置不对或者缺脚本要的设备时打印报错退出，不打印 traceback。
-
-    src/control_switch/switches.toml 写错抛的 SwitchesError 是 ValueError，也在这里接住。
-    """
+    """创建设备，连不上、机器配置写错（SwitchesError）或者缺脚本要的设备时打印报错退出，不打印 traceback。"""
     try:
         return create_devices(switch, requires)
-    except (DeviceCheckError, ValueError, NotImplementedError) as error:
+    except (DeviceCheckError, SwitchesError, NotImplementedError) as error:
         sys.exit(str(error))
 
 

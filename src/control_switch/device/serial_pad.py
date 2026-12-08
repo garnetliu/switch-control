@@ -221,10 +221,8 @@ class SerialPad(Controller):
 
 def open_serial_pad(machine: Machine) -> SerialPad:
     """打开串口，握手，停掉单片机里存的脚本。用完要调 close（入口在退出时关）。"""
-    if machine.serial_port is None:
-        raise ValueError(
-            f"src/control_switch/switches.toml 的 [switch.{machine.switch}] 的 controller 是 serial，要写 serial_port"
-        )
+    # 串口路径读配置时 Machine 已经查过有没有写
+    assert machine.serial_port is not None
     try:
         port = serial.Serial(machine.serial_port, machine.serial_baud, timeout=0.5)
     except (serial.SerialException, OSError) as error:

@@ -330,19 +330,12 @@ class Botbase(Screen, Controller, Memory):
 
 
 def connect_botbase(machine: Machine) -> Botbase:
-    """按配置连接：usb 走 USB，否则走 Wi-Fi（要 ip 和端口，缺了抛 ValueError）。用完要调 close（入口在退出时关）。"""
+    """按配置连接：usb 走 USB，否则走 Wi-Fi。用完要调 close（入口在退出时关）。"""
     connection: Connection
     if machine.connection == "usb":
         connection = _UsbConnection()
     else:
-        if machine.ip is None:
-            raise ValueError(
-                f"src/control_switch/switches.toml 的 [switch.{machine.switch}] 用 WiFi 连接，要写 ip，"
-                f"可以用 /usr/bin/python3 scripts/find_switch.py <mac> 找"
-            )
-        if machine.port is None:
-            raise ValueError(
-                f"src/control_switch/switches.toml 的 [switch.{machine.switch}] 用 WiFi 连接，要写 port，一般是 6000"
-            )
+        # WiFi 要的 ip 和端口，读配置时 Machine 已经查过有没有写
+        assert machine.ip is not None and machine.port is not None
         connection = _WifiConnection(machine.ip, machine.port)
     return Botbase(connection)

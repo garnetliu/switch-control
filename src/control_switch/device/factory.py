@@ -29,16 +29,7 @@ def create_devices(switch: str, requires: Collection[str]) -> Devices:
         controller = open_serial_pad(machine) if machine.controller == "serial" else None
         if controller is not None:
             opened.append(controller)
-        used = [
-            label
-            for label, value in (
-                ("取图", machine.screen),
-                ("按键", machine.controller),
-                ("内存", machine.memory),
-            )
-            if value == "botbase"
-        ]
-        botbase = _connect_if_used(machine, used)
+        botbase = _connect_if_used(machine)
     except BaseException:
         for device in opened:
             device.close()
@@ -55,12 +46,22 @@ def _required(botbase: Botbase | None) -> Botbase:
     return botbase
 
 
-def _connect_if_used(machine: Machine, used: list[str]) -> Botbase | None:
-    if not used:
+def _connect_if_used(machine: Machine) -> Botbase | None:
+    """取图、按键、内存里有用 botbase 的才连，连不上抛 DeviceCheckError，报错开头写明是哪几样在用它。"""
+    if not machine.uses_botbase:
         return None
     try:
         return connect_botbase(machine)
     except OSError as error:
+        used = [
+            label
+            for label, value in (
+                ("取图", machine.screen),
+                ("按键", machine.controller),
+                ("内存", machine.memory),
+            )
+            if value == "botbase"
+        ]
         way = "USB" if machine.connection == "usb" else "WiFi"
         raise DeviceCheckError(f"{'、'.join(used)}：botbase（{way}）连接失败：{error}") from error
 
