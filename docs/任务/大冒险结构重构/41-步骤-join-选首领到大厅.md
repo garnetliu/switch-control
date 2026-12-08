@@ -8,12 +8,13 @@
 
 ## 前提
 
-任务 40、20、21。
+任务 20、21、22、40。
 
 ## 新文件和接口
 
 - `max_lair/steps/join.py` 的第二段；`max_lair/actions/select_boss.py`：在传说菜单里把光标移到要刷的那只并确认，按到存档的黑屏；`max_lair/actions/start_solo.py`：大厅菜单选「发起单人挑战！」。
-- `services/planner/` 里加一个小函数：Lair note 里有哪些首领、目标在不在、不在时选哪只（现在在步骤里）。
+- `services/planner/boss_choice.py`：`choose_boss(notes, target)`：Lair note 里有哪些首领、目标在不在、不在时选哪只，返回菜单里选第几项或者「不指定」（现在这段判断在步骤里）。
+- `max_lair/session.py`：创建时建规划的服务挂在 Session 上：房主读得到 seed（`host_reader` 是 `"memory"` 或 `"both"`）用 `SeedPlanner`，读不到用 `ScreenPlanner`；加入的机器不建，只读共用数据里的结果。
 
 ## 照旧代码哪里搬
 

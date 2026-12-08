@@ -12,6 +12,7 @@
 
 ## 新文件和接口
 
+- `max_lair/session.py`：创建时照 `config.host_reader` 建读数据的服务挂在 Session 上。房主：`"memory"` 用 `MemoryReader`，`"screen"` 用 `ScreenReader`（`"both"` 在任务 54 加）；加入的机器一律 `ScreenReader`。选哪个只在这一处写，步骤里不判断。
 - `max_lair/steps/join.py` 的第一段；`max_lair/actions/skip_opening_dialog.py`：一直按 A 到开场白的菜单，再按 B 到对话框消失，过程中看到带极矿石的那张截图就留下返回。
 
 ## 照旧代码哪里搬
