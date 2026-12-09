@@ -1,6 +1,4 @@
-"""剑盾的菜单画面：菜单是画面右侧的白色框，选中项是深色底。只看一张截图。"""
-
-from collections.abc import Sequence
+"""剑盾的菜单画面：菜单是画面右侧的白色框。只看一张截图。"""
 
 import cv2
 import numpy as np
@@ -33,18 +31,3 @@ def find_menu(
         ((x0 + x + w) / width, (y0 + y + h) / height),
     )
     return menu, image.text_lines(menu, label=label)
-
-
-def selected(image: ImageChecker, rects: Sequence[Rect], *, label: str) -> int:
-    """多个选项里，当前选中的是第几个（从 0 开始）。
-
-    选中项是深色底，其他是白底，所以取平均亮度最低的那个区域。
-    没有哪一项明显更暗时返回 -1。
-    """
-    min_highlight_gap = 40
-    brightness = [image.brightness(rect, label=label) for rect in rects]
-    darkest = int(np.argmin(brightness))
-    others = [b for i, b in enumerate(brightness) if i != darkest]
-    if not others or min(others) - brightness[darkest] < min_highlight_gap:
-        return -1
-    return darkest

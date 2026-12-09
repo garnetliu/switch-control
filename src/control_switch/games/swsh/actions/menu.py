@@ -4,40 +4,11 @@ import logging
 from collections.abc import Callable
 
 from control_switch.actions.press_until import press_until
-from control_switch.games.swsh.verify import find_menu, selected
+from control_switch.games.swsh.verify import menu_options, menu_selected
 from control_switch.session import Session
 from control_switch.types import Rect
 from control_switch.verify import ImageChecker
 from control_switch.verify.text import levenshtein
-
-
-def menu_last_item(
-    screen: ImageChecker,
-    area: Rect,
-    index: int = -1,
-    dialog: Rect | None = None,
-) -> str:
-    """读 area 里的菜单第 index 项的文本，默认最后一项；没有菜单返回空字符串。
-
-    菜单只跟着对话出现时传 dialog（对话文字的范围）：那里没有文字就当作没有菜单。
-    """
-    if dialog is not None and not screen.read_text(dialog, label="菜单前的对话"):
-        return ""
-    found = find_menu(screen, area, label="菜单")
-    if found is None:
-        return ""
-    _, options = found
-    return options[index][0] if -len(options) <= index < len(options) else ""
-
-
-def menu_options(screen: ImageChecker, area: Rect) -> list[tuple[str, Rect]]:
-    """area 里的菜单的选项（文字，位置），从上到下；没有菜单返回空列表。"""
-    found = find_menu(screen, area, label="菜单")
-    if found is None:
-        return []
-    _, options = found
-    # 光标的箭头有时会被单独认成一行字「>」（真机上三项的传说菜单出现过），不是选项，去掉
-    return [(text, rect) for text, rect in options if text.strip(" >＞›》〉")]
 
 
 def move_menu_option(
@@ -73,7 +44,7 @@ def move_menu_option(
         index = target
 
     for _ in range(len(rects)):
-        current = selected(image, rects, label=f"{what}的选中项")
+        current = menu_selected(image, rects, label=f"{what}的选中项")
         if current == index:
             if label is not None:
                 logging.info(f"{what}选中了「{label}」")
@@ -82,7 +53,7 @@ def move_menu_option(
             sw,
             move,
             lambda screen, before=current: (
-                selected(screen, rects, label=f"{what}的选中项") not in (before, -1)
+                menu_selected(screen, rects, label=f"{what}的选中项") not in (before, -1)
             ),
             f"{what}的光标移一格",
             # 选中的底色是慢慢换过去的，换的过程中认不出选中了哪一项；隔 0.5 秒就补按会多移一格

@@ -9,11 +9,11 @@ from control_switch.actions import (
     press_until,
     wait_until,
 )
-from control_switch.games.swsh.actions import menu_last_item, menu_options, move_menu_option
+from control_switch.games.swsh.actions import move_menu_option
 from control_switch.games.swsh.lair import readers, run_plan
 from control_switch.games.swsh.lair.map import Maps
 from control_switch.games.swsh.lair.session import LairSession
-from control_switch.games.swsh.verify import selected
+from control_switch.games.swsh.verify import menu_last_item, menu_options, menu_selected
 from control_switch.verify import ImageChecker
 from control_switch.verify.text import levenshtein
 
@@ -200,7 +200,7 @@ def _legend_menu_drawn(sw: LairSession, screen: ImageChecker) -> bool:
     if menu_last_item(screen, rects.menu_search, dialog=rects.white_center_line1) != "不指定":
         return False
     options = menu_options(screen, rects.menu_search)
-    return selected(screen, [rect for _, rect in options], label="传说菜单的光标") == 0
+    return menu_selected(screen, [rect for _, rect in options], label="传说菜单的光标") == 0
 
 
 def _lobby_menu_drawn(sw: LairSession, screen: ImageChecker, solo: str) -> bool:
@@ -212,7 +212,7 @@ def _lobby_menu_drawn(sw: LairSession, screen: ImageChecker, solo: str) -> bool:
     options = menu_options(screen, sw.config.rects.lobby_menu)
     if len(options) != 3 or options[1][0] != solo:
         return False
-    return selected(screen, [rect for _, rect in options], label="大厅菜单的光标") == 0
+    return menu_selected(screen, [rect for _, rect in options], label="大厅菜单的光标") == 0
 
 
 def _select_starter(sw: LairSession) -> bool:
@@ -349,18 +349,18 @@ def _move_starter_cursor(sw: LairSession) -> None:
     rects = sw.config.rects.starter_candidates
     image = wait_until(
         sw,
-        lambda screen: selected(screen, rects, label="选宝可梦的光标") != -1,
+        lambda screen: menu_selected(screen, rects, label="选宝可梦的光标") != -1,
         "选宝可梦的光标",
     )
     for _ in range(len(rects)):
-        current = selected(image, rects, label="选宝可梦的光标")
+        current = menu_selected(image, rects, label="选宝可梦的光标")
         if current == sw.game.lock_pokemon_index:
             return
         image = press_until(
             sw,
             lambda: sw.controller.click("DDOWN", 0),
             lambda screen, before=current: (
-                selected(screen, rects, label="选宝可梦的光标") not in (before, -1)
+                menu_selected(screen, rects, label="选宝可梦的光标") not in (before, -1)
             ),
             "选宝可梦的光标移一格",
         )

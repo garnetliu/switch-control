@@ -203,7 +203,7 @@ class FakeImages:
 
 
 def _patch_menu_functions(monkeypatch: pytest.MonkeyPatch) -> None:
-    """games/swsh/verify.py 的 find_menu、selected 是看真截图的函数（不是 ImageChecker 的方法）。
+    """games/swsh/verify/ 下的 find_menu、menu_selected 是看真截图的函数（不是 ImageChecker 的方法）。
     所有引用了它们的模块里，这两个名字换成：传进来的是假截图就问假截图（FakeImage.find_menu、FakeImage.selected），
     不是就照常用真的函数。
     """
@@ -217,9 +217,9 @@ def _patch_menu_functions(monkeypatch: pytest.MonkeyPatch) -> None:
 
         return wrapper
 
-    for name in ("find_menu", "selected"):
+    for name, method in (("find_menu", "find_menu"), ("menu_selected", "selected")):
         original = getattr(verify, name)
-        replacement = dispatch(original, name)
+        replacement = dispatch(original, method)
         for module_name, module in list(sys.modules.items()):
             if module is None or not module_name.startswith("control_switch"):
                 continue
@@ -230,7 +230,7 @@ def _patch_menu_functions(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def fake_images(monkeypatch: pytest.MonkeyPatch) -> FakeImages:
     """假截图的登记处，actions.capture 里的 ImageChecker 已经换成按它找回假截图；
-    找菜单、认选中项的函数（games/swsh/verify.py）遇到假截图时问假截图。
+    找菜单、认选中项的函数（games/swsh/verify/）遇到假截图时问假截图。
     """
     images = FakeImages()
     screen_module = importlib.import_module("control_switch.actions.capture")
