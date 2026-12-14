@@ -1,4 +1,4 @@
-"""整个包共用的类型：画面上的区域、颜色、一张画面、手柄的按键名和摇杆名、截图上检查过的区域。"""
+"""整个包共用的类型：画面上的区域、点、圆、线段、颜色、一张画面、手柄的按键名和摇杆名、截图上检查过的区域。"""
 
 from typing import Literal, NamedTuple
 
@@ -6,6 +6,12 @@ import numpy as np
 
 # 区域，比例坐标 ((左, 上), (右, 下))
 Rect = tuple[tuple[float, float], tuple[float, float]]
+# 点，比例坐标 (x, y)
+Point = tuple[float, float]
+# 圆：(圆心, 半径)，半径是占画面高度的比例
+Circle = tuple[Point, float]
+# 线段：(起点, 终点)
+Segment = tuple[Point, Point]
 # 颜色，OpenCV 的 HSV：H 取 0 到 180，S、V 取 0 到 255
 Hsv = tuple[int, int, int]
 # 一张画面：botbase 给的是 JPEG 字节；采集卡给的是读到的那一帧（BGR 数组），不编码

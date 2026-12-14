@@ -1,93 +1,87 @@
-"""日志：配置输出到终端和文件。"""
+"""Log：一次运行的日志，终端加上每台机器各自的文件。"""
 
 import logging
+import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from types import TracebackType
+from typing import Self
+
+
+class _ThreadOnly(logging.Filter):
+    """只保留 thread 这条线程写的记录。线程结束后不再放过任何记录：线程 id 会被后来的线程复用，只比 id 会串。"""
+
+    def __init__(self, thread: threading.Thread) -> None:
+        super().__init__()
+        self._thread = thread
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return self._thread.is_alive() and record.thread == self._thread.ident
+
+
+class _RootOnly(logging.Filter):
+    """只保留直接调用 logging.debug/info/warning 的记录，挡掉第三方库的日志。"""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return record.name == "root"
 
 
 class Log:
-    """一台机器跑一个脚本这一次运行的日志，步骤里用 sw.log。
+    """一次运行的日志。Python 的日志只有一个根 logger，这里管往它上面挂、摘 handler。
 
-    directory 是这台机器跑这个脚本的目录（入口定：runs/logs/脚本名/机器名），日志和脚本存的别的东西都放在它下面。
-    跑脚本：启动时建一个以启动时间命名的文件夹 directory/start/启动时间/，日志都写进里面的 main.log。
-    换文件是脚本自己的事：步骤里每一轮调 new_round 换一个以这一轮开始时间命名的文件；
-    步骤停了（跑完或者出错）入口调 to_main，之后的日志接着写进 main.log。
-    重启这类没有步骤的命令：只写一个文件 directory/启动时间.log。
+    with Log() as log：挂上终端输出，只打印主线程写的日志；退出时摘掉。
+    每台机器的线程里 with log.machine(directory)：这条线程写的日志写进 directory/启动时间.log，退出时摘掉、关文件。
     只记直接调用 logging 的记录，挡掉第三方库的日志。
     """
 
     _FORMATTER = logging.Formatter("%(asctime)s | %(levelname)s: %(message)s", "%H:%M:%S")
 
-    class _RootOnly(logging.Filter):
-        """只保留直接调用 logging.debug/info/warning 的记录，挡掉第三方库的日志。"""
+    def __init__(self) -> None:
+        self._console: logging.Handler | None = None
 
-        def filter(self, record: logging.LogRecord) -> bool:
-            return record.name == "root"
+    def __enter__(self) -> Self:
+        """挂上终端输出，只打印主线程写的日志。"""
+        console = logging.StreamHandler()
+        console.setFormatter(self._FORMATTER)
+        console.addFilter(_RootOnly())
+        console.addFilter(_ThreadOnly(threading.main_thread()))
+        self._root().addHandler(console)
+        self._console = console
+        return self
 
-    def __init__(self, directory: Path) -> None:
-        """只记下目录，不建文件：start 或 start_single 时才建文件、开终端输出。"""
-        self._directory = directory
-        # 这次跑脚本的文件夹，start 之后才有
-        self._run_folder: Path | None = None
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        if self._console is not None:
+            logging.getLogger().removeHandler(self._console)
+            self._console = None
 
-    @classmethod
-    def _console(cls) -> logging.Logger:
-        """取根 logger，第一次调用时加上终端输出。"""
-        logger = logging.getLogger()
-        logger.setLevel(logging.DEBUG)
-        if not any(
-            isinstance(handler, logging.StreamHandler)
-            and not isinstance(handler, logging.FileHandler)
-            for handler in logger.handlers
-        ):
-            stream = logging.StreamHandler()
-            stream.setFormatter(cls._FORMATTER)
-            stream.addFilter(cls._RootOnly())
-            logger.addHandler(stream)
-        return logger
-
-    @property
-    def directory(self) -> Path:
-        """这台机器跑这个脚本的目录。脚本自己存的截图等放在它下面，自己再分一层文件夹。"""
-        return self._directory
-
-    def start(self) -> None:
-        """跑脚本时调用：建以启动时间命名的文件夹，之后的日志写进里面的 main.log。"""
-        self._run_folder = self._directory / "start" / self._now()
-        self.to_main()
-
-    def to_main(self) -> None:
-        """之后的日志写进这次运行的 main.log，接在原来的内容后面。还没 start 时抛 RuntimeError。"""
-        self._write_to(self._started_folder() / "main.log")
-
-    def new_round(self) -> None:
-        """新的一轮开始时调用：之后的日志写进这次运行的文件夹里、以现在的时间命名的文件。"""
-        self._write_to(self._started_folder() / f"{self._now()}.log")
-
-    def start_single(self) -> None:
-        """没有步骤的命令（比如重启）调用：只写一个文件 directory/启动时间.log。"""
-        self._write_to(self._directory / f"{self._now()}.log")
-
-    def _started_folder(self) -> Path:
-        """这次跑脚本的文件夹 directory/start/启动时间/，还没 start 时抛 RuntimeError。"""
-        if self._run_folder is None:
-            raise RuntimeError("日志还没有 start，没有这次运行的文件夹")
-        return self._run_folder
+    @contextmanager
+    def machine(self, directory: Path) -> Iterator[None]:
+        """一台机器的日志文件 directory/启动时间.log，只收调它的这条线程写的日志；要在这台机器自己的线程里调。"""
+        directory.mkdir(parents=True, exist_ok=True)
+        handler = logging.FileHandler(
+            directory / f"{time.strftime('%Y%m%d-%H%M%S')}.log", encoding="utf-8"
+        )
+        handler.setFormatter(self._FORMATTER)
+        handler.addFilter(_RootOnly())
+        handler.addFilter(_ThreadOnly(threading.current_thread()))
+        root = self._root()
+        root.addHandler(handler)
+        try:
+            yield
+        finally:
+            root.removeHandler(handler)
+            handler.close()
 
     @staticmethod
-    def _now() -> str:
-        return time.strftime("%Y%m%d-%H%M%S")
-
-    @classmethod
-    def _write_to(cls, path: Path) -> None:
-        """换掉现在的日志文件，之后的日志写进 path；终端输出不变。"""
-        logger = cls._console()
-        for handler in list(logger.handlers):
-            if isinstance(handler, logging.FileHandler):
-                logger.removeHandler(handler)
-                handler.close()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        handler = logging.FileHandler(path, encoding="utf-8")
-        handler.setFormatter(cls._FORMATTER)
-        handler.addFilter(cls._RootOnly())
-        logger.addHandler(handler)
+    def _root() -> logging.Logger:
+        """根 logger，所有级别都记，由各个 handler 自己挑。"""
+        logger = logging.getLogger()
+        logger.setLevel(logging.DEBUG)
+        return logger

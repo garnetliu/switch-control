@@ -1,19 +1,16 @@
-.PHONY: start restart view inject format lint test test-integration typecheck coverage
+.PHONY: start take view inject format lint test test-integration typecheck coverage
 
 # 机器的名字是 src/control_switch/switches.toml 里 [switch.名字] 的名字。
 
-# 跑脚本，写成「游戏/脚本」：swsh/lair 是剑盾的极巨大冒险，sv/outbreak 是朱紫的大量出现，sv/egg 是朱紫孵蛋。
-# switch 是在哪台机器上跑，必须写。例如 make start script=sv/egg switch=lite
+# 建一次运行：在 runs/<脚本>/<名字>/ 下建 main.toml，填好之后用 make start name=<名字> 启动。
+# 脚本有：restart_game 重启游戏，回到游戏里可以操作为止（极巨大冒险途中重启下次要付极矿石罚款）。
+# 例如 make take script=restart_game name=test
+take:
+	uv run control-switch take $(script) $(name)
+
+# 启动 make take 建好的一次运行，用哪些机器看它的 main.toml。例如 make start name=test
 start:
-	uv run control-switch run $(script) $(switch)
-
-# 重启这台机器上的游戏，回到游戏里可以操作为止。极巨大冒险途中重启下次要付极矿石罚款。例如 make restart switch=living
-restart:
-	uv run control-switch restart $(switch)
-
-# 开一个窗口实时显示这台机器的采集卡的画面，在窗口里按 q 关掉。例如 make view switch=lite
-view:
-	uv run python scripts/view_capture.py $(switch)
+	uv run control-switch run $(name)
 
 # 给进了 RCM 的 Switch 注入 hekate，Switch 关机后再开机要跑一次。先让 Switch 进 RCM、用 USB 线连到 Mac
 inject:

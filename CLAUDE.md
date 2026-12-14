@@ -18,7 +18,8 @@
 
 用途：
 
-- M1 接着 Switch（lite 用采集卡 + 串口单片机，living 用 botbase），脚本都在它上面跑（`make start script=... switch=lite|living`）。M1 上没有 tmux
+- Switch 接在哪台电脑上会变，用之前先问。每台 Switch 用什么设备写在那台电脑的 `src/control_switch/switches.toml` 里
+- M1 上没有 tmux
 - mini 上是一份旧代码，没有在跑脚本
 
 同步代码到 M1：M1 连不上 GitHub，从 intel `git push --no-verify` 到 M1 仓库的一个临时分支，再在 M1 上 `git merge --ff-only`。M1 上 `uv sync` 之后 cv2 坏了就跑 `uv sync --reinstall-package opencv-python`。
@@ -33,22 +34,25 @@
 
 ## 目录分层
 
-`src/control_switch` 下的目录只能从上往下引用，同一层的互相不引用：
+`src/control_switch` 下的目录只能从上往下引用，每一层可以引用排在它后面的所有层，不能引用排在它前面的：
 
 ```
-__main__ → games → actions → session → verify / device / clients / config → types
+__main__ → games → flows → session → screens → clients → config → types
 ```
 
 这条规则写在 `pyproject.toml` 的 `[tool.importlinter]` 里，`make lint` 会检查，引用错了层提交时直接报错。
 
-| 层 | 只管什么 | 可以引用 |
-|---|---|---|
-| `types` | 全包共用的类型：区域、颜色、画面、按键名、摇杆名。名字只在这里写一次 | 无 |
-| `config` | 配置的值。只放几处都用、或者每个脚本可能要改的；只有一处用的固定值写在用它的那个文件里 | 无 |
-| `clients` | 外部服务（Discord、PKHeX）和日志。不知道游戏的流程 | 无 |
-| `device` | 硬件和机器配置（`switches.toml`）。不知道脚本要什么；`base.py` 里的接口只有方法签名，不放实现 | `types` |
-| `verify` | 看图得结论，包括两张图的比较。不按键、不等待 | `types` |
-| `session` | 一次运行的状态（配置、设备、日志、通知、截图）。不含流程，不负责关设备 | 上面四层 |
-| `actions` | 拿 `sw` 做的操作流程：截图、等画面、按键、重启、启动检查。图像判断调 `verify`，不自己算 | `session`、`verify`、`device` 的接口 |
-| `games` | 每个游戏自己的配置、判断、流程和步骤，里面按同样的分法再分一遍 | 以上全部 |
-| `__main__` | 把各层组装起来：开日志、创建设备、启动检查、跑步骤、关设备；启动报错只在一处转成退出 | 以上全部 |
+每个包的 `__init__.py` 导出对外的类，外面从包引用。
+
+`screens` 里的「画面」指能用一组固定的判定条件认出来的一组截图。同一个画面里选中的项、光标位置不同，还是同一个画面：比如一个菜单不管选中哪一项都是这个菜单。要等这个画面的某种状态（某一项被选中、离开这个画面）时，这个画面放一个文件夹，每种状态一个类，继承这个画面的类，只多写自己那一项。
+
+| 层 | 只管什么 | 可以引用 | 不能做什么 |
+|---|---|---|---|
+| `__main__` | 读命令，找到脚本，建 Session 调 `run()`；启动报错只在这一处转成退出 | 后面全部 | 不检查设备，不知道脚本里有什么 |
+| `games` | 每个游戏、每个脚本自己的东西，里面再按同样的规则分层 | `flows` 到 `types` | |
+| `flows` | 跨画面的流程，一个文件一个类，构造时收 `(sw, device)` | `session` 到 `types` | 不出现坐标、颜色；判断画面调画面类 |
+| `session` | 一次运行的状态：配置、这次运行的目录、日志、通知、PKHeX、每台现在跑到哪一步；每台机器一条线程，线程里拿锁、开设备、跑脚本、关设备，出错或收到终止信号时叫停所有机器；等画面（`detect`、`wait_for`、`press_until`）：每截一张图交给流程传进来的画面对象，留下这次等待截到的图，超时时连同等的全部画面的说明一起报错 | `screens` 到 `types` | 不含流程；只认基类 `Screen`，不知道有哪些具体画面 |
+| `screens` | 一个文件一个画面类，只判断：区域、`_check`、说明（`description`）、要稳定多久、等它最多多久（`timeout`）、按键后多久补按（`interval`）；基类 `Screen` 给出 `matches`（按 `stable_for` 判断等到没有）；用轮廓、文字、颜色哪种检查认画面，由画面类自己在 `_check` 里决定 | `clients` 到 `types` | 不按键、不等画面，按键和等画面写在流程里；一张图上的结果从 `Screenshot` 取，不自己裁剪、转颜色 |
+| `clients` | 外部服务（Discord、PKHeX）、日志、设备、截图 `Screenshot`（一张截图和它上面的检查：文字、颜色、轮廓）、全部的错误类型 `errors.py`（`__main__` 全部接住，脚本只接自己要处理的） | `config`、`types` | 不知道游戏和流程；设备不做检查 |
+| `config` | 配置的值，和仓库根目录、`runs/`、日志目录、锁目录这几个路径 | `types` | 只放几处都用、或者每个脚本可能要改的值；只有一处用的固定值写在用它的文件里 |
+| `types` | 全包共用的类型：区域、颜色、画面、按键名、摇杆名、截图上的标记。名字只在这里写一次 | 无 | |

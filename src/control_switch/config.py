@@ -1,45 +1,29 @@
-"""所有游戏共用的配置：路径、等画面和摇杆的计时，以及 .env 里的服务地址。每个脚本的配置继承 BaseConfig。
+"""所有游戏共用的配置：路径、等画面的计时。每个脚本的配置继承 BaseConfig。
 
 只放几处都用、或者每个脚本可能要改的值；只有一处用的固定值写在用它的那个文件里。
 """
 
-import os
-from functools import cache
 from pathlib import Path
 
-from dotenv import load_dotenv
+# ---- 路径 ----
+# 仓库根目录
+ROOT = Path(__file__).resolve().parents[2]
+# 运行时生成的东西的根目录：日志、机器的锁、每次运行
+RUNS_ROOT = ROOT / "runs"
+# 所有日志的根目录。下面按「脚本名/机器名」分，每台机器的日志在自己的线程里建
+LOGS_ROOT = RUNS_ROOT / "logs"
+# 机器的锁文件的目录，一台机器一个 <机器名>.lock
+LOCKS_ROOT = RUNS_ROOT / "locks"
+# 机器配置文件的位置，每台电脑自己写，不进 git（示例是同目录的 switches.example.toml）
+SWITCHES_FILE = Path(__file__).resolve().parent / "switches.toml"
+# 这次运行的目录里记着脚本名、用哪几台机器和脚本自己的设置的文件
+RUN_FILE = "main.toml"
 
 
 class BaseConfig:
     """和游戏无关的配置。"""
 
-    # ---- 路径 ----
-    # 仓库根目录
-    root = Path(__file__).resolve().parents[2]
-    # 所有日志的根目录。下面按「脚本名/机器名」分，由入口定，脚本里用 sw.log.directory 取
-    logs_root = root / "runs" / "logs"
-
     # ---- 等画面 ----
-    # 等画面出现、一直按到画面出现，最多等几秒
-    wait_timeout = 60.0
-    # 两次截图之间等几秒：采集卡一秒能截几十帧，不等会一帧接一帧地识别，白占 CPU
+    # 两次截图之间等几秒：采集卡一秒能截几十帧，不等会一帧接一帧地识别，白占 CPU。
+    # 等多久、按键后多久补按写在各个画面类上
     capture_interval = 0.2
-    # press_until、press_until_changed 按一下之后最多看几秒画面，没变就再按
-    press_interval = 0.3
-
-    # ---- 摇杆 ----
-    # 推一下摇杆保持多久，光标正好移一格
-    stick_tick = 0.08
-
-    def __init__(self) -> None:
-        # ---- .env 里的服务地址 ----
-        # 不写是 None：PKHeX 服务用 Pkhex 自己的默认地址，Discord 不发通知
-        self._load_env()
-        self.pkhex_api_url = os.environ.get("PKHEX_API_URL") or None
-        self.discord_webhook_url = os.environ.get("DISCORD_WEBHOOK_URL") or None
-
-    @staticmethod
-    @cache
-    def _load_env() -> None:
-        """读根目录的 .env，整个程序只读一次。已经有的环境变量不覆盖（测试先读了 .env.test）。"""
-        load_dotenv()
