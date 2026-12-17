@@ -1,196 +1,68 @@
-"""一次运行：配置、日志、每台现在跑到哪一步；每台机器一条线程跑脚本，叫停所有机器；等画面：把截图喂给画面对象。"""
+"""一次运行的状态：配置、main.toml 里的设置、叫停的信号；等画面：把截图喂给画面对象。"""
 
 import logging
-import os
-import signal
 import threading
 import time
 import tomllib
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
-from datetime import datetime
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any, ClassVar, TypeVar
+from typing import Any, Generic, TypeVar
 
 from control_switch.clients import (
     CancelledError,
     Device,
-    DeviceOpenError,
-    Log,
-    MachineBusyError,
-    MachineLock,
     RunFileError,
-    ScreenError,
     ScreenMismatchError,
     Screenshot,
-    SwitchesError,
     WaitTimeoutError,
 )
-from control_switch.config import LOCKS_ROOT, LOGS_ROOT, RUN_FILE, BaseConfig
+from control_switch.config import RUN_FILE, BaseConfig
 from control_switch.screens import Screen
 
 # 等的画面：detect 传进来什么画面类，返回的就是什么画面类
 ScreenT = TypeVar("ScreenT", bound=Screen)
 # 等到画面之后的处理函数的返回值
 T = TypeVar("T")
+# 这个脚本的配置类。只读不改，所以子类的 Session 可以当成父类用（比如交给只认 Session[BaseConfig] 的流程）
+ConfigT_co = TypeVar("ConfigT_co", bound=BaseConfig, covariant=True)
 
 
-class Session(ABC):
-    """一次运行：流程里用 sw 取：sw.config、sw.wait_for(device, (画面, 处理函数))。
+class Session(ABC, Generic[ConfigT_co]):
+    """一次运行的状态和流程里用的工具：sw.config、sw.wait_for(device, (画面, 处理函数))。
 
-    每个脚本有自己的 Session：写上 NAME、run_machine()，默认配置换成自己的配置类。
-    run() 给 team 里每台机器开一条线程，线程里从拿锁、开设备到关设备是一条线：
-    拿锁 → 开设备 → 等所有机器都打开 → run_machine → 关设备、放锁。
-    一台出错叫停所有机器；收到 Ctrl+C 或终止信号也叫停所有机器。被叫停的线程在下一次调用设备时停下，关掉自己的设备。
+    状态：配置、这次运行的目录、main.toml 里的设置（script、team、脚本自己的项）、叫停的信号。
+    工具：等画面（detect、wait_for、press_until）。
+    怎么运行（开线程、开关设备、出错叫停）由 games 里的 Script 管，这里不管。
+    每个脚本有自己的 Session：继承 Session[自己的配置类]，写上 _create_config()；main.toml 有自己的项时覆盖 take、_load_settings。
     """
 
-    # 脚本名：main.toml 里的 script，也是 runs/ 下这个脚本的目录名
-    NAME: ClassVar[str]
-
-    # 收到之后叫停所有机器的信号：Ctrl+C 和两个终止信号（SIGKILL 拦不住）
-    _STOP_SIGNALS: ClassVar[tuple[signal.Signals, ...]] = (
-        signal.SIGINT,
-        signal.SIGTERM,
-        signal.SIGHUP,
-    )
-
-    # 每个脚本都从这一步开始跑，脚本的 STEPS 里必须有它
-    FIRST_STEP = "initialize"
-
-    # 这次 run() 里失败了的机器，每次 run() 开始时清空；只声明类型，不给共用的默认值
-    _failed: list[str]
-
-    def __init__(self, config: type[BaseConfig] = BaseConfig, *, directory: Path):
-        """config 是配置类，在这里建出 self.config；各脚本的 Session 把默认值换成自己的配置类（继承 BaseConfig）。
-        directory 是这次运行的目录 runs/<脚本>/<名字>/，读它的 main.toml 拿到 script 和 team。
-
-        这里不建日志、不打开设备：都在 run() 里每台机器自己的线程里开、关。
-        """
-        self.config = config()
+    def __init__(self, *, directory: Path):
+        """self.config 由 _create_config 建。directory 是这次运行的目录 runs/<脚本>/<名字>/，读它的 main.toml。"""
+        self.config = self._create_config()
         self.directory = directory
         self._load_settings()
-        # 机器名 → 这台现在是哪一步：从 FIRST_STEP 开始，入口的循环每一步之前写进来
-        self.steps = {switch: self.FIRST_STEP for switch in self.team}
         # 叫停所有机器的信号：设备的每次调用、等画面时的每次停顿都看它
-        self._cancelled = threading.Event()
+        self.cancelled = threading.Event()
         self._cancel_lock = threading.Lock()
-        # 所有机器都打开设备之后才一起开始；叫停时打断，还在等的线程抛 BrokenBarrierError
-        self._all_opened = threading.Barrier(len(self.team))
 
     @classmethod
-    def take(cls, directory: Path) -> None:
-        """建一次运行：建 directory，写 main.toml，script 是这个脚本，team 留空，用的人自己填。
+    def take(cls, directory: Path, script: str) -> None:
+        """建一次运行：建 directory，写 main.toml，script 是脚本名，team 留空，用的人自己填。
 
         脚本在 main.toml 里有自己多出来的设置时覆盖它。
         """
         directory.mkdir(parents=True)
         (directory / RUN_FILE).write_text(
-            f'script = "{cls.NAME}"\n'
+            f'script = "{script}"\n'
             '# 用哪几台机器，写 switches.toml 里 [switch.名字] 的名字，例如 ["lite", "living"]\n'
             "team = []\n",
             encoding="utf-8",
         )
 
     @abstractmethod
-    def run_machine(self, device: Device) -> None:
-        """在一台机器上跑这个脚本，在这台机器自己的线程里调。设备由 run() 打开和关掉。"""
-
-    def run(self) -> None:
-        """每台机器开一条线程，等所有线程结束（设备都关掉了）。终端只打印主线程写的日志，每台机器的日志只写进它自己的文件。
-
-        收到 Ctrl+C 或终止信号：叫停所有机器，照样等线程结束，最后以 130（Ctrl+C）或 128 + 信号号退出。
-        有一台出错以 1 退出。
-        """
-        self._failed = []
-        with Log() as log:
-            # 写进锁文件，说明是谁占着
-            owner = f"{self.script} {self.directory.name} {os.getpid()}"
-            threads = [
-                threading.Thread(target=self._run_thread, args=(switch, owner, log), name=switch)
-                for switch in self.team
-            ]
-            received: list[int] = []
-
-            def stop(signum: int, _frame: object) -> None:
-                # 不抛错：主线程只是等线程结束，设备由各自的线程关
-                received.append(signum)
-                if len(received) == 1:
-                    self.cancel("收到终止信号")
-
-            previous = {sig: signal.signal(sig, stop) for sig in self._STOP_SIGNALS}
-            try:
-                for thread in threads:
-                    thread.start()
-                for thread in threads:
-                    thread.join()
-            finally:
-                for sig, handler in previous.items():
-                    signal.signal(sig, handler)
-        if received:
-            raise SystemExit(130 if received[0] == signal.SIGINT else 128 + received[0])
-        if self._failed:
-            raise SystemExit(1)
-
-    def _run_thread(self, switch: str, owner: str, log: Log) -> None:
-        """一台机器的线程：开日志、拿锁、开设备、等所有机器都打开、run_machine，最后关设备、放锁、关日志。
-
-        日志和失败时的截图都在 runs/logs/<脚本名>/<机器名>/ 下。
-        """
-        directory = LOGS_ROOT / self.script / switch
-        with log.machine(directory), self._handle_errors(switch, directory):
-            # 打开失败时 Device 自己关掉打开了的、放开锁
-            device = Device(switch, MachineLock(LOCKS_ROOT, switch, owner), self._cancelled)
-            try:
-                self._all_opened.wait()
-                self.run_machine(device)
-            finally:
-                self._close_device(switch, device)
-
-    @contextmanager
-    def _handle_errors(self, switch: str, directory: Path) -> Iterator[None]:
-        """里面出错就记下这台失败了、叫停所有机器，错误不再往外抛；被叫停记一行 info。"""
-        try:
-            yield
-        except (CancelledError, threading.BrokenBarrierError):
-            logging.info("已停下")
-        except ScreenError as error:
-            # 画面不对：记一行原因、存图，不打印 traceback
-            logging.error(f"画面不对：{error}")
-            self._fail(switch, f"画面不对：{error}")
-            self._save_failed_screenshots(directory, error)
-        except (SwitchesError, MachineBusyError, DeviceOpenError) as error:
-            # 报错里已经写了是哪台
-            logging.error(str(error))
-            self._fail(switch, "打不开")
-        except Exception as error:
-            logging.exception("出错")
-            self._fail(switch, f"出错：{error}")
-
-    def _fail(self, switch: str, reason: str) -> None:
-        """记下这台失败了，叫停所有机器。"""
-        self._failed.append(switch)
-        self.cancel(f"{switch} {reason}")
-
-    def _close_device(self, switch: str, device: Device) -> None:
-        """关掉这台的设备（同时放开锁）。关设备只会抛 OSError（串口、socket），记下来算这台失败。"""
-        try:
-            device.close()
-        except OSError:
-            logging.exception("关设备出错")
-            self._failed.append(switch)
-
-    @staticmethod
-    def _save_failed_screenshots(directory: Path, error: ScreenError) -> None:
-        """把那次等待或检查里收到的图按顺序画上检查过的区域，存进这台机器的目录 directory 下的 failed/<时间>/。"""
-        screenshots = error.screenshots
-        if not screenshots:
-            return
-        failed = directory / "failed" / time.strftime("%Y%m%d-%H%M%S")
-        for index, screenshot in enumerate(screenshots, start=1):
-            taken = datetime.fromtimestamp(screenshot.time)
-            screenshot.save_with_marks(failed / f"{index:03d}-{taken:%H%M%S-%f}.jpg")
-        logging.error(f"画面不对，收到的 {len(screenshots)} 张图存在 {failed}")
+    def _create_config(self) -> ConfigT_co:
+        """建这个脚本的配置。"""
 
     def _read_run_file(self) -> dict[str, Any]:
         """把 directory 里的 main.toml 读成一张表。没有这个文件、格式不对抛 RunFileError。"""
@@ -312,16 +184,14 @@ class Session(ABC):
                 )
 
     def cancel(self, reason: str) -> None:
-        """叫停所有机器：每台在下一次调用设备、或者等画面的停顿里抛 CancelledError，
-        还在等别的机器打开的抛 BrokenBarrierError。几条线程同时调只记第一个原因。"""
+        """叫停所有机器：每台在下一次调用设备、或者等画面的停顿里抛 CancelledError。几条线程同时调只记第一个原因。"""
         with self._cancel_lock:
-            if self._cancelled.is_set():
+            if self.cancelled.is_set():
                 return
-            self._cancelled.set()
-        self._all_opened.abort()
+            self.cancelled.set()
         logging.warning(f"叫停所有机器：{reason}")
 
     def _pause(self, seconds: float) -> None:
-        """等画面时两次截图之间停 seconds 秒；停的时候被叫停就马上抛 CancelledError。"""
-        if self._cancelled.wait(seconds):
+        """停 seconds 秒（等画面时两次截图之间、流程里要等一段固定时间时）；停的时候被叫停就马上抛 CancelledError。"""
+        if self.cancelled.wait(seconds):
             raise CancelledError

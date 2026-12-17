@@ -1,8 +1,9 @@
 """UserPicker：选用户的界面。"""
 
 from control_switch.clients import Screenshot
-from control_switch.screens import Screen
 from control_switch.types import Rect
+
+from .screen import Screen
 
 
 class UserPicker(Screen):

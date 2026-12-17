@@ -11,12 +11,32 @@ class DeviceOpenError(Exception):
     """设备打不开：采集卡、串口打不开，单片机没回应，botbase 连不上。报错里写明是哪一样、怎么查。"""
 
 
+class MissingDeviceError(Exception):
+    """脚本要的设备这台机器没有，比如要读内存而 switches.toml 里 memory 是 none。"""
+
+
+class GameNotRunningError(Exception):
+    """HOME 菜单上没有正在游玩的游戏，脚本要先打开游戏才能跑。"""
+
+
 class MachineBusyError(RuntimeError):
     """这台机器已经被别的运行占着，报错里写明是被谁占的。"""
 
 
 class RunFileError(ValueError):
     """这次运行的 main.toml 写错了：没有这个文件、格式不对、没有 script、team 写得不对。"""
+
+
+class SaveBlockNotFoundError(LookupError):
+    """内存里找不到存档块：块表的指针链读出来是 0，或者块表里没有这个 key。重启游戏后存档还没读进内存时也是这样。"""
+
+
+class EnvError(ValueError):
+    """仓库根目录的 .env 里缺了这个脚本要写的项。"""
+
+
+class SaveBlockWriteError(Exception):
+    """改了存档块，读回来和写的不一样。"""
 
 
 class CancelledError(Exception):

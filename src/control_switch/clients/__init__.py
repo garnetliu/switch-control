@@ -1,4 +1,4 @@
-"""外部服务、日志、设备、截图和全部的错误类型。"""
+"""外部服务（PKHeX）、日志、设备、截图和全部的错误类型。"""
 
 from .device import (
     Botbase,
@@ -12,8 +12,13 @@ from .device import (
 from .errors import (
     CancelledError,
     DeviceOpenError,
+    EnvError,
+    GameNotRunningError,
     MachineBusyError,
+    MissingDeviceError,
     RunFileError,
+    SaveBlockNotFoundError,
+    SaveBlockWriteError,
     ScreenError,
     ScreenMismatchError,
     SwitchesError,
@@ -21,6 +26,7 @@ from .errors import (
 )
 from .log import Log
 from .machine_lock import MachineLock
+from .pkhex import Pkhex
 from .screenshot import Screenshot
 
 __all__ = [
@@ -30,12 +36,18 @@ __all__ = [
     "Controller",
     "Device",
     "DeviceOpenError",
+    "EnvError",
+    "GameNotRunningError",
     "ImageSource",
     "Log",
     "MachineBusyError",
     "MachineLock",
     "Memory",
+    "MissingDeviceError",
+    "Pkhex",
     "RunFileError",
+    "SaveBlockNotFoundError",
+    "SaveBlockWriteError",
     "ScreenError",
     "ScreenMismatchError",
     "Screenshot",

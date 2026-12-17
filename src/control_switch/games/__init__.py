@@ -1,5 +1,10 @@
-"""每个游戏、每个脚本自己的东西。一个脚本一个目录，里面按顶层同样的规则分层。"""
+"""每个游戏、每个脚本自己的东西，和每个脚本怎么运行的基类 Script。
 
-from .restart_game import RestartGameSession
+一个脚本一个目录，里面按顶层同样的规则分层，最上面是 script.py。
+"""
 
-__all__ = ["RestartGameSession"]
+from .restart_game import RestartGameScript
+from .script import Script
+from .sv.outbreak import OutbreakScript
+
+__all__ = ["OutbreakScript", "RestartGameScript", "Script"]

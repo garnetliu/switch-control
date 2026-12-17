@@ -2,6 +2,7 @@
 
 from .flow import Flow
 from .open_home import OpenHome
+from .restart_to_title import RestartToTitle
 from .return_to_game import ReturnToGame
 
-__all__ = ["Flow", "OpenHome", "ReturnToGame"]
+__all__ = ["Flow", "OpenHome", "RestartToTitle", "ReturnToGame"]

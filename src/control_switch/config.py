@@ -1,9 +1,12 @@
-"""所有游戏共用的配置：路径、等画面的计时。每个脚本的配置继承 BaseConfig。
+"""所有游戏共用的配置：路径、.env 里外部服务的地址、等画面的计时。每个脚本的配置继承 BaseConfig。
 
 只放几处都用、或者每个脚本可能要改的值；只有一处用的固定值写在用它的那个文件里。
 """
 
+import os
 from pathlib import Path
+
+from dotenv import load_dotenv
 
 # ---- 路径 ----
 # 仓库根目录
@@ -19,9 +22,16 @@ SWITCHES_FILE = Path(__file__).resolve().parent / "switches.toml"
 # 这次运行的目录里记着脚本名、用哪几台机器和脚本自己的设置的文件
 RUN_FILE = "main.toml"
 
+# 外部服务的地址写在仓库根目录的 .env 里，已经有的环境变量不覆盖
+load_dotenv(ROOT / ".env")
+
 
 class BaseConfig:
     """和游戏无关的配置。"""
+
+    # ---- 外部服务 ----
+    # PKHeX 服务的地址，服务用 docker/pkhex-reader 启动。.env 里不写是 None，用到 PKHeX 的脚本启动时报 EnvError
+    pkhex_api_url = os.environ.get("PKHEX_API_URL") or None
 
     # ---- 等画面 ----
     # 两次截图之间等几秒：采集卡一秒能截几十帧，不等会一帧接一帧地识别，白占 CPU。

@@ -82,6 +82,24 @@ layers = [
     "control_switch.types",
 ]
 
+[[tool.importlinter.contracts]]
+name = "每个脚本里面的分层：只能从上往下引用"
+type = "layers"
+containers = [
+    "control_switch.games.restart_game",
+    "control_switch.games.sv.outbreak",
+]
+# 括号里的层，有的脚本没有
+layers = [
+    "script",
+    "flows",
+    "session",
+    "(screens)",
+    "(clients)",
+    "config",
+    "(types)",
+]
+
 [tool.uv]
 # Intel Mac 也要能装：新版 onnxruntime 没有它的安装包，uv 会给它单独选一个旧版
 required-environments = ["sys_platform == 'darwin' and platform_machine == 'x86_64'"]

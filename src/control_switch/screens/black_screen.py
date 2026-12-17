@@ -1,7 +1,8 @@
 """BlackScreen：黑屏。"""
 
 from control_switch.clients import Screenshot
-from control_switch.screens import Screen
+
+from .screen import Screen
 
 
 class BlackScreen(Screen):

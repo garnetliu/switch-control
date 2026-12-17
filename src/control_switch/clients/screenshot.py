@@ -17,7 +17,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from rapidocr_onnxruntime import RapidOCR
 
-from control_switch.types import Circle, Hsv, Mark, Picture, Point, Rect, Segment
+from control_switch.types import Circle, Hsv, Mark, Picture, Rect
 
 
 class Screenshot:
@@ -144,65 +144,77 @@ class Screenshot:
         value = self.bgr.max(axis=2)
         return float((value <= dark_value).mean()) >= dark_ratio and float(value.std()) <= dark_std
 
-    # ---- 轮廓 ----
+    # ---- 形状 ----
 
-    # 线条允许离轮廓多远，占画面高度的比例：720p 上 6 个像素。
-    # 圆形图标下面的阴影、深色主题圆边上的噪点、选中框都离轮廓几个像素，要算在轮廓上
-    OUTLINE_TOLERANCE = 6 / 720
-
-    def outline_overlap(
+    def has_circle(
         self,
         area: Rect,
+        circle: Circle,
         *,
-        segments: tuple[Segment, ...] = (),
-        boxes: tuple[Rect, ...] = (),
-        circles: tuple[Circle, ...] = (),
-        ignore_boxes: tuple[Rect, ...] = (),
-        ignore_circles: tuple[Circle, ...] = (),
+        radius_tolerance: float,
+        center_tolerance: float,
+        min_perfectness: float,
         label: str,
-    ) -> tuple[float, float]:
-        """区域里的线条和给的轮廓（线段、方框的四条边、圆）对得上多少，返回（找到，干净），都是 0 到 1。
+    ) -> bool:
+        """区域里有没有这个圆：灰度图上用 OpenCV 的 HoughCircles（HOUGH_GRADIENT_ALT）找圆，
+        圆心离 circle 的圆心不超过 center_tolerance、半径和 circle 差不超过 radius_tolerance 的算。
 
-        按这张图的大小把轮廓画出来，再和这张图的线条（边缘）比：
-        找到：轮廓上的点，附近（OUTLINE_TOLERANCE 以内）有线条的占多少；
-        干净：区域里的线条，落在轮廓附近的占多少，多出别的东西就会变低。
-        ignore_boxes、ignore_circles 里的地方（会变的游戏图、文字、图案）不比。
-        取线条的门槛压得很低：白色主题上图标和背景只差 20 左右的亮度，轮廓也要取得到。
+        两个容差都是占画面高度的比例。min_perfectness 是圆要多完整（0 到 1），线条连成的那一圈越像圆越高；
+        被别的东西挡住一段、和旁边的线条连在一起时会变低。
         """
-        self._mark(area, label)
+        (center_x, center_y), radius = circle
         height, width = self.bgr.shape[:2]
-        (left, top), (right, bottom) = area
-        origin = (round(left * width), round(top * height))
-        size = (round(bottom * height) - origin[1], round(right * width) - origin[0])
+        gray = cv2.cvtColor(self._area(area, label), cv2.COLOR_BGR2GRAY)
+        found = cv2.HoughCircles(
+            gray,
+            cv2.HOUGH_GRADIENT_ALT,
+            dp=1.5,
+            minDist=5,
+            # 取线条（Canny）的高门槛，压得低：白色主题上图标和背景只差 20 左右的亮度
+            param1=30,
+            param2=min_perfectness,
+            minRadius=round((radius - radius_tolerance) * height),
+            maxRadius=round((radius + radius_tolerance) * height),
+        )
+        if found is None:
+            return False
+        (left, top), _ = area
+        return any(
+            abs((left * width + x) - center_x * width) <= center_tolerance * height
+            and abs((top * height + y) - center_y * height) <= center_tolerance * height
+            for x, y, _ in found.reshape(-1, 3)
+        )
 
-        def pixel(point: Point) -> tuple[int, int]:
-            return round(point[0] * width) - origin[0], round(point[1] * height) - origin[1]
+    def rectangle_overlap(self, rect: Rect, *, label: str) -> float:
+        """画面上和 rect 最对得上的闭合方框，两者的重合度（交集面积除以并集面积，0 到 1）。
 
-        compared = np.ones(size, np.uint8)
-        for corner, opposite in ignore_boxes:
-            cv2.rectangle(compared, pixel(corner), pixel(opposite), 0, -1)
-        for center, radius in ignore_circles:
-            cv2.circle(compared, pixel(center), round(radius * height), 0, -1)
-        outline = np.zeros(size, np.uint8)
-        for start, end in segments:
-            cv2.line(outline, pixel(start), pixel(end), 1)
-        for corner, opposite in boxes:
-            cv2.rectangle(outline, pixel(corner), pixel(opposite), 1)
-        for center, radius in circles:
-            cv2.circle(outline, pixel(center), round(radius * height), 1)
-        # 轮廓落在不比的地方（比如被头像盖住的那段方框）也不算
-        outline_points = (outline & compared) > 0
-        all_lines = cv2.Canny(cv2.cvtColor(self.bgr, cv2.COLOR_BGR2GRAY), 10, 30) > 0
-        lines = all_lines[origin[1] : origin[1] + size[0], origin[0] : origin[0] + size[1]]
-        lines = lines & (compared > 0)
-
-        tolerance = round(self.OUTLINE_TOLERANCE * height)
-        widen = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * tolerance + 1, 2 * tolerance + 1))
-        near_lines = cv2.dilate(lines.astype(np.uint8), widen) > 0
-        near_outline = cv2.dilate(outline_points.astype(np.uint8), widen) > 0
-        found = (outline_points & near_lines).sum() / max(outline_points.sum(), 1)
-        clean = (lines & near_outline).sum() / max(lines.sum(), 1)
-        return float(found), float(clean)
+        整张图取线条（Canny）后，用 OpenCV 的 findContours 取出所有闭合轮廓，approxPolyDP 简化成多边形
+        （和原轮廓差不超过周长的 2%），只看四个顶点的，取它的外接框和 rect 比。
+        方框的边和旁边的线条连在一起、被一条线切开时，取到的就不是这个方框。
+        """
+        self._mark(rect, label)
+        height, width = self.bgr.shape[:2]
+        (left, top), (right, bottom) = rect
+        want = (left * width, top * height, right * width, bottom * height)
+        want_area = (want[2] - want[0]) * (want[3] - want[1])
+        lines = cv2.Canny(cv2.cvtColor(self.bgr, cv2.COLOR_BGR2GRAY), 10, 30)
+        # 线条加粗一圈，断开一两个像素的边也能连成闭合的轮廓
+        lines = cv2.dilate(lines, np.ones((3, 3), np.uint8))
+        contours, _ = cv2.findContours(lines, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+        best = 0.0
+        for contour in contours:
+            # 比 rect 小一半以上的不可能对得上，不用简化
+            if cv2.contourArea(contour) < want_area / 2:
+                continue
+            polygon = cv2.approxPolyDP(contour, 0.02 * cv2.arcLength(contour, True), True)
+            if len(polygon) != 4:
+                continue
+            x, y, w, h = cv2.boundingRect(polygon)
+            overlap_x = max(0.0, min(x + w, want[2]) - max(x, want[0]))
+            overlap_y = max(0.0, min(y + h, want[3]) - max(y, want[1]))
+            inter = overlap_x * overlap_y
+            best = max(best, inter / (w * h + want_area - inter))
+        return best
 
     # ---- 存图 ----
 

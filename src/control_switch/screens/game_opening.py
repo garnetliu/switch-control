@@ -1,7 +1,8 @@
 """GameOpening：开机后的彩色画面。"""
 
 from control_switch.clients import Screenshot
-from control_switch.screens import Screen
+
+from .screen import Screen
 
 
 class GameOpening(Screen):
@@ -9,8 +10,6 @@ class GameOpening(Screen):
 
     # 这个画面是什么：超时的报错和存图时检查过的区域旁边写的说明
     description = "开场的彩色画面"
-    # 选了用户后等开场的彩色画面最多几秒
-    timeout = 60.0
 
     def _check(self, screenshot: Screenshot) -> bool:
         """画面是彩色的：鲜艳的像素（饱和度、亮度都不低）至少占 30%。
