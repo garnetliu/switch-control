@@ -1,4 +1,4 @@
-"""MainMenu：主菜单（野外按 X）。"""
+"""MainMenu：主菜单（野外按 X），光标在哪一项都算。"""
 
 from control_switch.clients import Screenshot
 from control_switch.screens import Screen
@@ -21,15 +21,18 @@ class MainMenu(Screen):
     # 光标能停的位置。左边：队伍 6 格，第一格的上边 0.1472，每格隔 0.1167、高 0.1125；最下面坐骑那一格下半截在画面外。
     # 右边：六行，第一行的上边 0.2222，每行隔 0.0742、高 0.0736；
     # 「付费新增内容」只有下面写字的那一条整条是黄色，只框那一条
-    CURSOR_PLACES: tuple[Rect, ...] = (
+    LEFT_PLACES: tuple[Rect, ...] = (
         *(
             ((0.0414, 0.1472 + 0.1167 * slot), (0.3125, 0.2597 + 0.1167 * slot))
             for slot in range(6)
         ),
         ((0.0414, 0.8889), (0.3125, 1.0)),
+    )
+    RIGHT_PLACES: tuple[Rect, ...] = (
         *(((0.693, 0.2222 + 0.0742 * row), (0.9531, 0.2958 + 0.0742 * row)) for row in range(6)),
         ((0.693, 0.8375), (0.9531, 0.8931)),
     )
+    CURSOR_PLACES = LEFT_PLACES + RIGHT_PLACES
     # 光标那一项黄色像素占比超过 CURSOR_MIN
     CURSOR_MIN = 0.4
     # 右边面板的标题（过渡中半透明的画面里也读得出来）

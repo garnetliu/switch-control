@@ -1,13 +1,8 @@
 """SaveBlocks：内存里的朱紫存档块，找块、解密读、加密写。"""
 
-from typing import TypeVar
-
 from control_switch.clients import Memory, Pkhex, SaveBlockNotFoundError, SaveBlockWriteError
 
 from .block import Block
-
-# 块里的数据读出来是什么
-T = TypeVar("T")
 
 
 class SaveBlocks:
@@ -44,11 +39,11 @@ class SaveBlocks:
             raise SaveBlockNotFoundError("存档块表的指针链读出来是 0")
         return cls(memory, pkhex, table)
 
-    def read(self, block: Block[T]) -> T:
+    def read[T](self, block: Block[T]) -> T:
         """读一个块。块表里没有它抛 SaveBlockNotFoundError。"""
         return block.decode(self._read_plain(block)[block.HEADER_SIZE :])
 
-    def write(self, block: Block[T], value: T) -> None:
+    def write[T](self, block: Block[T], value: T) -> None:
         """把一个块改成 value，头照原样写回去。写完读回来核对，不一样抛 SaveBlockWriteError。"""
         header = self._read_plain(block)[: block.HEADER_SIZE]
         data = block.encode(value)
@@ -61,7 +56,7 @@ class SaveBlocks:
                 f"块 {block.key:#010x} 写成 {value}，读回来是 {block.decode(written)}"
             )
 
-    def _read_plain(self, block: Block[T]) -> bytes:
+    def _read_plain[T](self, block: Block[T]) -> bytes:
         """读块的头和数据，解密。"""
         raw = self._memory.peek_absolute(self._address(block.key), block.size)
         return self._pkhex.crypt_block(block.key, raw)

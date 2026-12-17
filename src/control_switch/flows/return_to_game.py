@@ -32,16 +32,16 @@ class ReturnToGame(Flow[Session[BaseConfig], None]):
     def run(self) -> None:
         logging.info("检查按键：按 HOME")
         # 看一眼现在停在哪：是确认框，还是别的（HOME 菜单或者游戏里，OpenHome 自己分）
-        if self._sw.detect(self._device, CloseSoftwareDialog()) is not None:
+        if self.detect(CloseSoftwareDialog()) is not None:
             with self._button_check("关掉确认框"):
                 self._press_home_until(CloseSoftwareDialogGone())
             # 确认框淡出的那几帧既不是确认框也不是 HOME 菜单，等 HOME 菜单出来
-            self._sw.wait_for(self._device, HomeMenu())
+            self.wait_for(HomeMenu())
         else:
             with self._button_check("进 HOME 菜单"):
                 OpenHome(self._sw, self._device).run()
         try:
-            self._sw.detect(self._device, HomeMenuGameRunning(), required=True)
+            self.detect(HomeMenuGameRunning(), required=True)
         except ScreenMismatchError as error:
             raise GameNotRunningError("没有打开游戏，先打开游戏再跑") from error
         with self._button_check("回游戏"):
@@ -50,8 +50,7 @@ class ReturnToGame(Flow[Session[BaseConfig], None]):
 
     def _press_home_until(self, screen: Screen) -> None:
         """按 HOME，直到等到 screen。补按间隔和超时见 screen。"""
-        self._sw.press_until(
-            self._device,
+        self.press_until(
             lambda: self._device.controller.click("HOME", 0),
             screen,
         )

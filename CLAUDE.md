@@ -56,8 +56,8 @@ script → flows → session → screens → clients → config → types
 |---|---|---|---|
 | `__main__` | 读命令，找到脚本，建 Script 调 `run()`；启动报错只在这一处转成退出 | 后面全部 | 不检查设备，不知道脚本里有什么 |
 | `games` | 每个游戏、每个脚本自己的东西，里面再按同样的规则分层；基类 `Script`（`games/script.py`）管一个脚本怎么运行：建 Session，每台机器一条线程，线程里拿锁、开设备、检查脚本要的设备（`REQUIRES`）、跑 `run_machine`、关设备，出错或收到终止信号时叫停所有机器，出错时存截到的图；每个脚本的 `script.py` 继承它，写 `run_machine` | `flows` 到 `types` | |
-| `flows` | 跨画面的流程，一个文件一个类，构造时收 `(sw, device)` | `session` 到 `types` | 不出现坐标、颜色；判断画面调画面类 |
-| `session` | 一次运行的状态：配置、这次运行的目录、`main.toml` 里的设置、PKHeX、叫停的信号；等画面（`detect`、`wait_for`、`press_until`）：每截一张图交给流程传进来的画面对象，留下这次等待截到的图，超时时连同等的全部画面的说明一起报错 | `screens` 到 `types` | 不含流程，不管运行（线程、设备）；只认基类 `Screen`，不知道有哪些具体画面 |
+| `flows` | 跨画面的流程，一个文件一个类，构造时收 `(sw, device)`；基类 `Flow` 用这台机器的设备等画面（`detect`、`wait_for`、`press_until`）：每截一张图交给传进来的画面对象，留下这次等待截到的图，超时时连同等的全部画面的说明一起报错 | `session` 到 `types` | 不出现坐标、颜色；判断画面调画面类 |
+| `session` | 一次运行的状态：配置、这次运行的目录、`main.toml` 里的设置、PKHeX、叫停的信号、停一段时间（`pause`，停的时候被叫停马上抛错） | `screens` 到 `types` | 不含流程，不管运行（线程、设备），不等画面 |
 | `screens` | 一个文件一个画面类，只判断：区域、`_check`、说明（`description`）、要稳定多久、等它最多多久（`timeout`）、按键后多久补按（`interval`）；基类 `Screen` 给出 `matches`（按 `stable_for` 判断等到没有）；用轮廓、文字、颜色哪种检查认画面，由画面类自己在 `_check` 里决定 | `clients` 到 `types` | 不按键、不等画面，按键和等画面写在流程里；一张图上的结果从 `Screenshot` 取，不自己裁剪、转颜色 |
 | `clients` | 外部服务（Discord、PKHeX）、日志、设备、截图 `Screenshot`（一张截图和它上面的检查：文字、颜色、轮廓）、全部的错误类型 `errors.py`（`__main__` 全部接住，脚本只接自己要处理的） | `config`、`types` | 不知道游戏和流程；设备不做检查 |
 | `config` | 配置的值，和仓库根目录、`runs/`、日志目录、锁目录这几个路径 | `types` | 只放几处都用、或者每个脚本可能要改的值；只有一处用的固定值写在用它的文件里 |

@@ -9,7 +9,7 @@ class Screen(ABC):
     """一个要等的画面：判断一张截图是不是它，带着等它最多多久、按键后多久补按。
 
     同一个画面有几种状态（某一项被选中、离开这个画面）时，放一个文件夹，每种状态一个类，互相继承。
-    外面把对象交给 Session 的 detect、wait_for、press_until，它们每截一张图调一次 matches。
+    流程把对象交给 Flow 的 detect、wait_for、press_until，它们每截一张图调一次 matches。
     出错存哪些图由 Session 管，画面类只判断。用完就扔，下次要用重新建。
     """
 

@@ -32,6 +32,8 @@ class BaseConfig:
     # ---- 外部服务 ----
     # PKHeX 服务的地址，服务用 docker/pkhex-reader 启动。.env 里不写是 None，用到 PKHeX 的脚本启动时报 EnvError
     pkhex_api_url = os.environ.get("PKHEX_API_URL") or None
+    # Discord 频道的 Webhook 地址。.env 里不写是 None，要发通知的脚本启动时报 EnvError
+    discord_webhook_url = os.environ.get("DISCORD_WEBHOOK_URL") or None
 
     # ---- 等画面 ----
     # 两次截图之间等几秒：采集卡一秒能截几十帧，不等会一帧接一帧地识别，白占 CPU。

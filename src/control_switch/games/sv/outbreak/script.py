@@ -6,7 +6,7 @@ from collections.abc import Callable
 from control_switch.clients import Device
 from control_switch.games.script import Script
 
-from .flows import Initialize
+from .flows import Check, Initialize, Sandwich
 from .session import OutbreakSession
 
 
@@ -27,6 +27,8 @@ class OutbreakScript(Script[OutbreakSession]):
         # 步骤名 → 跑这一步，返回下一步的名字，跑完了返回 None
         steps: dict[str, Callable[[], str | None]] = {
             "initialize": lambda: Initialize(self.sw, device).run(),
+            "sandwich": lambda: Sandwich(self.sw, device).run(),
+            "check": lambda: Check(self.sw, device).run(),
         }
         step: str | None = self.FIRST_STEP
         while step is not None:

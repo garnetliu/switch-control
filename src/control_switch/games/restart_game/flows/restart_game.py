@@ -19,8 +19,7 @@ class RestartGame(Flow[Session[BaseConfig], None]):
         ReturnToGame(self._sw, self._device).run()
         RestartToTitle(self._sw, self._device).run()
         # 一直按 A，每按一下截一张图，画面变黑就停
-        self._sw.press_until(
-            self._device,
+        self.press_until(
             lambda: self._device.controller.click("A", 0),
             BlackScreen(),
         )

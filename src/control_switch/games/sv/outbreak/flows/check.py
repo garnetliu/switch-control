@@ -1,0 +1,91 @@
+"""Check：看身边有没有闪光，没有就开收一次野餐让它们重新生成。"""
+
+import logging
+from typing import ClassVar
+
+from control_switch.clients import Device, Gender, ParsedPokemon, Screenshot
+from control_switch.flows import Flow
+from control_switch.games.sv.flows import (
+    CloseMainMenu,
+    ClosePicnic,
+    OpenMainMenu,
+    OpenMap,
+    OpenPicnic,
+    SaveGame,
+)
+
+from ..clients import DESTINATION, DESTINATION_SHOWN, OVERWORLD, PLAY_TIME, Position, SaveBlocks
+from ..session import OutbreakSession
+
+
+class Check(Flow[OutbreakSession, str | None]):
+    """开主菜单，等 SPAWN_SECONDS 秒让身边的宝可梦生成，存档，读身边的宝可梦，返回下一步。要从野外或者主菜单开始。
+
+    - 有闪光：把地图上的目的地标记设到第一只闪光站的位置，再存档让标记留下来，关主菜单、打开地图放到最大，
+      把地图的截图和这只的名字、公母、体型发到 Discord，返回 None（脚本结束）。地图开着不关。
+    - 没有，三明治过期了：返回 sandwich，主菜单开着，sandwich 从这里直接开野餐。
+    - 没有：从主菜单直接开野餐再结束，身边的宝可梦重新生成，回到野外，返回 check。
+    """
+
+    # 开主菜单后等几秒再存档：主菜单开着时身边的宝可梦还在生成。
+    # living 上量过：不等时每轮读到 4～15 只，等 6 秒后连续每轮都是 15 只
+    SPAWN_SECONDS = 6.0
+    # 通知里的公母
+    GENDER_NAMES: ClassVar[dict[Gender, str]] = {
+        Gender.MALE: "公",
+        Gender.FEMALE: "母",
+        Gender.GENDERLESS: "没有性别",
+    }
+
+    def __init__(self, sw: OutbreakSession, device: Device) -> None:
+        super().__init__(sw, device)
+        # OutbreakScript 要读内存，没有内存的机器开设备之后就停了
+        assert device.memory is not None
+        self._memory = device.memory
+
+    def run(self) -> str | None:
+        # 身边的宝可梦、游戏时间都是存档时才写进存档块
+        OpenMainMenu(self._sw, self._device).run()
+        self._sw.pause(self.SPAWN_SECONDS)
+        SaveGame(self._sw, self._device).run()
+        blocks = SaveBlocks.locate(self._memory, self._sw.pkhex, self._sw.config.block_pointer)
+        slots = blocks.read(OVERWORLD)
+        parsed = self._sw.pkhex.parse_pokemon([slot.pokemon for slot in slots])
+        nearby = [
+            (pokemon, slot.position)
+            for pokemon, slot in zip(parsed, slots, strict=True)
+            if pokemon.species != 0
+        ]
+        logging.info(
+            f"身边 {len(nearby)} 只："
+            + "、".join(("闪光" if pokemon.shiny else "") + pokemon.name for pokemon, _ in nearby)
+        )
+        shinies = [(pokemon, position) for pokemon, position in nearby if pokemon.shiny]
+        if shinies:
+            self._report(blocks, *shinies[0])
+            return None
+        if self._sw.sandwich_expired(self._device.switch, blocks.read(PLAY_TIME)):
+            return "sandwich"
+        OpenPicnic(self._sw, self._device).run()
+        ClosePicnic(self._sw, self._device).run()
+        return "check"
+
+    def _report(self, blocks: SaveBlocks, pokemon: ParsedPokemon, position: Position) -> None:
+        """目的地标记设到闪光的位置，存档，打开地图截图，发通知。"""
+        gender = self.GENDER_NAMES[pokemon.gender]
+        ribbons = pokemon.ribbons or "没有"
+        logging.info(
+            f"找到闪光：{pokemon.name}，{gender}，体型 {pokemon.scale}，证章 {ribbons}，位置 {position}"
+        )
+        blocks.write(DESTINATION, position)
+        blocks.write(DESTINATION_SHOWN, True)
+        SaveGame(self._sw, self._device).run()
+        CloseMainMenu(self._sw, self._device).run()
+        OpenMap(self._sw, self._device).run()
+        map_picture = Screenshot(self._device.image_source.grab()).jpeg()
+        self._sw.discord.send(
+            f"{self._device.switch} 大量出现刷到闪光的{pokemon.name}（{gender}，体型 {pokemon.scale}）。"
+            "地图上的目的地标记设在它的位置，已经存档，脚本停了。",
+            everyone=True,
+            image=map_picture,
+        )

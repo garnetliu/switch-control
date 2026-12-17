@@ -1,4 +1,4 @@
-"""外部服务（PKHeX）、日志、设备、截图和全部的错误类型。"""
+"""外部服务（Discord、PKHeX）、日志、设备、截图和全部的错误类型。"""
 
 from .device import (
     Botbase,
@@ -9,6 +9,7 @@ from .device import (
     Memory,
     SerialPad,
 )
+from .discord import Discord
 from .errors import (
     CancelledError,
     DeviceOpenError,
@@ -26,7 +27,7 @@ from .errors import (
 )
 from .log import Log
 from .machine_lock import MachineLock
-from .pkhex import Pkhex
+from .pkhex import Gender, ParsedPokemon, Pkhex
 from .screenshot import Screenshot
 
 __all__ = [
@@ -36,14 +37,17 @@ __all__ = [
     "Controller",
     "Device",
     "DeviceOpenError",
+    "Discord",
     "EnvError",
     "GameNotRunningError",
+    "Gender",
     "ImageSource",
     "Log",
     "MachineBusyError",
     "MachineLock",
     "Memory",
     "MissingDeviceError",
+    "ParsedPokemon",
     "Pkhex",
     "RunFileError",
     "SaveBlockNotFoundError",

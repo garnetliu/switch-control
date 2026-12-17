@@ -1,7 +1,7 @@
 """大量出现刷闪用到的类型。"""
 
 from enum import Enum
-from typing import Self
+from typing import NamedTuple, Self
 
 
 class Region(Enum):
@@ -21,3 +21,10 @@ class Region(Enum):
         region._value_ = number
         region.label = label
         return region
+
+
+class SandwichRecipe(NamedTuple):
+    """自由模式做三明治用的一种馅料和几样调味料（中文名，和游戏里列表上写的一样）。"""
+
+    filling: str
+    condiments: tuple[str, ...]

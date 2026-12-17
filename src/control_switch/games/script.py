@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import ClassVar, Generic, TypeVar
+from typing import ClassVar
 
 from control_switch.clients import (
     CancelledError,
@@ -27,11 +27,8 @@ from control_switch.clients import (
 from control_switch.config import LOCKS_ROOT, LOGS_ROOT, BaseConfig
 from control_switch.session import Session
 
-# 这个脚本的 Session
-SessionT = TypeVar("SessionT", bound=Session[BaseConfig])
 
-
-class Script(ABC, Generic[SessionT]):
+class Script[SessionT: Session[BaseConfig]](ABC):
     """一个脚本怎么运行：建这次运行的 Session，给 team 里每台机器开一条线程跑 run_machine。
 
     每个脚本继承 Script[自己的 Session]，写上 NAME、REQUIRES、session_class()、run_machine()。

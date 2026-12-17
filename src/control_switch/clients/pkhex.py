@@ -4,11 +4,34 @@ import json
 import time
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
+from enum import IntEnum
 from typing import Any
 
 
+class Gender(IntEnum):
+    """PKHeX 的性别编号。"""
+
+    MALE = 0
+    FEMALE = 1
+    GENDERLESS = 2
+
+
+@dataclass(frozen=True)
+class ParsedPokemon:
+    """PKHeX 解析出的一只宝可梦里用到的字段。species 是 0 是空的格子。"""
+
+    species: int
+    name: str
+    shiny: bool
+    gender: Gender
+    scale: int | None
+    # 有的全部证章和奖章，「、」隔开；没有是空字符串
+    ribbons: str
+
+
 class Pkhex:
-    """PKHeX 服务的客户端，现在只用存档块的加解密。服务用 docker/pkhex-reader 启动，接口都在 /api/v1/ 下。
+    """PKHeX 服务的客户端：存档块的加解密、解析宝可梦。服务用 docker/pkhex-reader 启动，接口都在 /api/v1/ 下。
 
     连不上、服务回 HTTP 错误、响应里少了字段都抛 RuntimeError。
     """
@@ -28,6 +51,24 @@ class Pkhex:
         path = "block/crypt"
         payload = self._post(path, {"key": key, "data": data.hex()})
         return bytes.fromhex(self._field(path, payload, "data"))
+
+    def parse_pokemon(self, records: list[bytes]) -> list[ParsedPokemon]:
+        """解析一批加密的 PK9（队伍格式，0x158 字节），条数、顺序和 records 一样。"""
+        if not records:
+            return []
+        path = "pokemon/parse"
+        payload = self._post(path, {"format": "pk9", "records": [r.hex() for r in records]})
+        return [
+            ParsedPokemon(
+                species=self._field(path, item, "species"),
+                name=self._field(path, item, "name"),
+                shiny=self._field(path, item, "shiny"),
+                gender=Gender(self._field(path, item, "gender")),
+                scale=self._field(path, item, "scale"),
+                ribbons=self._field(path, item, "ribbons"),
+            )
+            for item in self._field(path, payload, "pokemon")
+        ]
 
     @staticmethod
     def _field(path: str, container: dict[str, Any], key: str) -> Any:

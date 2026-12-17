@@ -24,20 +24,17 @@ class RestartToTitle(Flow[Session[BaseConfig], None]):
 
     def run(self) -> None:
         OpenHome(self._sw, self._device).run()
-        self._sw.press_until(
-            self._device,
+        self.press_until(
             lambda: self._device.controller.click("Y", 0),
             CloseSoftwareDialog(),
         )
         # 「关闭」被选中了才按 A，关掉软件
-        self._sw.wait_for(
-            self._device,
+        self.wait_for(
             (CloseSoftwareDialogCloseSelected(), lambda: self._device.controller.click("A", 0)),
         )
         # 按 A 用默认选中的用户，游戏就直接重新启动了
-        self._sw.wait_for(
-            self._device,
+        self.wait_for(
             (UserPicker(), lambda: self._device.controller.click("A", 0)),
         )
         logging.info("游戏已关闭，重新启动")
-        self._sw.wait_for(self._device, GameOpening())
+        self.wait_for(GameOpening())

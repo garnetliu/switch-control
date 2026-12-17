@@ -1,19 +1,22 @@
 """OutbreakSession：大量出现刷闪这个脚本的一次运行。"""
 
+import json
+import logging
 import threading
 from pathlib import Path
 
 import tomlkit
 
-from control_switch.clients import EnvError, Pkhex, RunFileError
+from control_switch.clients import Discord, EnvError, Pkhex, RunFileError
 from control_switch.config import RUN_FILE
 from control_switch.session import Session
 
 from .config import OutbreakConfig
+from .types import SandwichRecipe
 
 
 class OutbreakSession(Session[OutbreakConfig]):
-    """大量出现刷闪这次运行的状态：做哪个三明治（main.toml）、PKHeX、每台机器吃三明治的记录。
+    """大量出现刷闪这次运行的状态：做哪个三明治（main.toml）、PKHeX、Discord、每台机器吃三明治的记录。
 
     main.toml 里除了 script 和 team，还写做哪个三明治（见 take），
     脚本自己在 [sandwich] 里记每台机器吃三明治时的游戏时间（秒）。
@@ -22,13 +25,9 @@ class OutbreakSession(Session[OutbreakConfig]):
 
     # main.toml 里记三明治的表
     _SANDWICH = "sandwich"
-    # 三明治的食力：除了闪耀力、称号力之外的那一种
-    _SANDWICH_POWERS = ("遭遇力", "大大力", "小小力")
-    # 宝可梦的 18 种属性
-    _TYPES = (
-        "一般", "格斗", "飞行", "毒", "地面", "岩石", "虫", "幽灵", "钢",
-        "火", "水", "草", "电", "超能力", "冰", "龙", "恶", "妖精",
-    )  # fmt: skip
+    # 每种属性、每种食力的三明治做法：18 种属性 × 遭遇力、大大力、小小力，都带 3 级的闪耀力、称号力。
+    # games/sv/data/sandwiches.json 里的三明治配方；调味料用 required_herba、other_herba 的第一个，再加 extra_condiments 的第一个
+    _RECIPES = Path(__file__).parents[1] / "data" / "sandwiches.json"
 
     def __init__(self, *, directory: Path):
         super().__init__(directory=directory)
@@ -37,6 +36,9 @@ class OutbreakSession(Session[OutbreakConfig]):
                 ".env 里要写 PKHEX_API_URL（PKHeX 服务的地址），例如 http://127.0.0.1:8787"
             )
         self.pkhex = Pkhex(self.config.pkhex_api_url)
+        if self.config.discord_webhook_url is None:
+            raise EnvError(".env 里要写 DISCORD_WEBHOOK_URL（刷到闪光时发通知的 Discord 频道）")
+        self.discord = Discord(self.config.discord_webhook_url)
         # 几台机器的线程都会改 main.toml 里的 [sandwich]
         self._run_file_lock = threading.Lock()
 
@@ -58,23 +60,51 @@ class OutbreakSession(Session[OutbreakConfig]):
         settings = self._read_run_file()
         path = self.directory / RUN_FILE
         power = settings.get("sandwich_power")
-        if power not in self._SANDWICH_POWERS:
-            raise RunFileError(
-                f"{path} 的 sandwich_power 写的是 {power!r}，只能是 {'、'.join(self._SANDWICH_POWERS)}"
-            )
         kind = settings.get("sandwich_type")
-        if kind not in self._TYPES:
+        recipes = json.loads(self._RECIPES.read_text(encoding="utf-8"))
+        powers = sorted({recipe["effects"][-1] for recipe in recipes})
+        types = list(dict.fromkeys(recipe["type"] for recipe in recipes))
+        if power not in powers:
             raise RunFileError(
-                f"{path} 的 sandwich_type 写的是 {kind!r}，只能是 {'、'.join(self._TYPES)}"
+                f"{path} 的 sandwich_power 写的是 {power!r}，只能是 {'、'.join(powers)}"
             )
-        self.sandwich_power: str = power
-        self.sandwich_type: str = kind
+        if kind not in types:
+            raise RunFileError(
+                f"{path} 的 sandwich_type 写的是 {kind!r}，只能是 {'、'.join(types)}"
+            )
+        recipe = next(r for r in recipes if r["type"] == kind and r["effects"][-1] == power)
+        self.sandwich = SandwichRecipe(
+            filling=recipe["filling"],
+            condiments=(
+                recipe["required_herba"],
+                recipe["other_herba"][0],
+                *recipe["extra_condiments"][:1],
+            ),
+        )
 
-    def sandwich_eaten_at(self, switch: str) -> int | None:
-        """这台机器上次吃三明治时的游戏时间（秒）；没有记录返回 None。"""
+    def sandwich_expired(self, switch: str, play_time: int) -> bool:
+        """这台机器没有吃三明治的记录，或者到游戏时间 play_time（秒）已经吃了超过 sandwich_seconds 秒。"""
         with self._run_file_lock:
             eaten = self._read_run_file().get(self._SANDWICH, {}).get(switch)
-        return eaten if isinstance(eaten, int) and not isinstance(eaten, bool) else None
+        if not isinstance(eaten, int) or isinstance(eaten, bool):
+            logging.info("没有吃三明治的记录")
+            return True
+        passed = play_time - eaten
+        minutes, seconds = divmod(passed, 60)
+        logging.info(f"三明治吃了 {minutes} 分 {seconds} 秒（游戏时间）")
+        return not 0 <= passed < self.config.sandwich_seconds
+
+    def record_sandwich(self, switch: str, play_time: int) -> None:
+        """记下这台机器吃三明治时的游戏时间（秒）。"""
+        path = self.directory / RUN_FILE
+        with self._run_file_lock:
+            document = tomlkit.parse(path.read_text(encoding="utf-8"))
+            if self._SANDWICH not in document:
+                document[self._SANDWICH] = tomlkit.table()
+            sandwich = document[self._SANDWICH]
+            assert isinstance(sandwich, dict)
+            sandwich[switch] = play_time
+            path.write_text(tomlkit.dumps(document), encoding="utf-8")
 
     def clear_sandwich(self, switch: str) -> None:
         """删掉这台机器吃三明治的记录：重启游戏后三明治的效果没了。"""

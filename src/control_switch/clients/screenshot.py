@@ -17,7 +17,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from rapidocr_onnxruntime import RapidOCR
 
-from control_switch.types import Circle, Hsv, Mark, Picture, Rect
+from control_switch.types import Circle, Hsv, Mark, Picture, Point, Rect
 
 
 class Screenshot:
@@ -216,7 +216,82 @@ class Screenshot:
             best = max(best, inter / (w * h + want_area - inter))
         return best
 
+    def similarity(self, rect: Rect, template: "Screenshot", *, label: str) -> float:
+        """rect 这块和 template 有多像，0 到 1：template 是从别的截图的 rect 这块裁下来的图。
+
+        在 rect 外面再放宽占画面高度 SEARCH_MARGIN 的范围里挪着比（OpenCV 的 matchTemplate，TM_SQDIFF_NORMED），
+        取最像的那个位置，画面差一两个像素也认得出。template 和 rect 的像素大小不一样时先缩放成一样。
+        淡入、放大出现的画面，动画没放完时颜色、大小都和 template 对不上，分数低。
+        """
+        margin = 6 / 720
+        self._mark(rect, label)
+        height, width = self.bgr.shape[:2]
+        (left, top), (right, bottom) = rect
+        x0, y0, x1, y1 = (
+            round(left * width),
+            round(top * height),
+            round(right * width),
+            round(bottom * height),
+        )
+        pattern = template.bgr
+        if pattern.shape[:2] != (y1 - y0, x1 - x0):
+            pattern = cv2.resize(pattern, (x1 - x0, y1 - y0))
+        pad = round(margin * height)
+        area = self.bgr[max(0, y0 - pad) : y1 + pad, max(0, x0 - pad) : x1 + pad]
+        return 1 - float(cv2.matchTemplate(area, pattern, cv2.TM_SQDIFF_NORMED).min())
+
+    def find_shape(
+        self,
+        area: Rect,
+        lower: Hsv,
+        upper: Hsv,
+        shape: "Screenshot",
+        *,
+        size: tuple[float, float],
+        max_difference: float,
+        label: str,
+    ) -> Point | None:
+        """在区域里找颜色在 lower 到 upper 之间、轮廓和 shape 一样的一块，返回它的中心（比例坐标）；没有返回 None。
+
+        shape 是黑底白图，取里面最大的白色轮廓。区域里按颜色取出的每块轮廓，面积在 size 之间的
+        （占画面高度平方的比例）和 shape 用 OpenCV 的 matchShapes（CONTOURS_MATCH_I1）比，
+        差不超过 max_difference 的里面取最像的。matchShapes 不管大小和位置，只比形状。
+        """
+        height, width = self.bgr.shape[:2]
+        hsv = cv2.cvtColor(self._area(area, label), cv2.COLOR_BGR2HSV)
+        contours, _ = cv2.findContours(
+            cv2.inRange(hsv, lower, upper), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE
+        )
+        gray = cv2.cvtColor(shape.bgr, cv2.COLOR_BGR2GRAY)
+        references, _ = cv2.findContours(
+            (gray > 127).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE
+        )
+        reference = max(references, key=cv2.contourArea)
+        smallest, largest = size[0] * height * height, size[1] * height * height
+        best: tuple[float, Point] | None = None
+        for contour in contours:
+            if not smallest <= cv2.contourArea(contour) <= largest:
+                continue
+            difference = cv2.matchShapes(contour, reference, cv2.CONTOURS_MATCH_I1, 0)
+            if difference > max_difference or (best is not None and difference >= best[0]):
+                continue
+            moments = cv2.moments(contour)
+            (left, top), _ = area
+            center = (
+                left + moments["m10"] / moments["m00"] / width,
+                top + moments["m01"] / moments["m00"] / height,
+            )
+            best = (difference, center)
+        return None if best is None else best[1]
+
     # ---- 存图 ----
+
+    def jpeg(self) -> bytes:
+        """原样编码成 JPEG 字节，不画检查过的区域。"""
+        ok, data = cv2.imencode(".jpg", self.bgr)
+        if not ok:
+            raise ValueError("无法编码成 JPEG")
+        return data.tobytes()
 
     def save_with_marks(self, path: Path) -> None:
         """把检查过的区域画成框、框旁边写上说明，存成图片文件（格式看 path 的后缀）。出错时用。"""

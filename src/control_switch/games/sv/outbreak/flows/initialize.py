@@ -5,7 +5,7 @@ import time
 
 from control_switch.clients import Device, SaveBlockNotFoundError
 from control_switch.flows import Flow, RestartToTitle, ReturnToGame
-from control_switch.games.sv.flows import SaveGame
+from control_switch.games.sv.flows import OpenMainMenu, SaveGame
 from control_switch.games.sv.screens import Overworld
 from control_switch.screens import BlackScreen
 
@@ -18,13 +18,13 @@ class Initialize(Flow[OutbreakSession, str]):
 
     要刷的大量出现由人在开始之前走过去站好，这里不管种类和位置。
     1. 前台是朱紫。
-    2. 回到野外，存档：存档块只在存档时和游戏里的状态同步。
+    2. 回到野外，开主菜单存档：存档块只在存档时和游戏里的状态同步。
     3. 读每张地图正在发生的大量出现的击败数，不够 knockout_enough 的：重启游戏停在开场，存档读进内存后
-       把它们的击败数写成 knockout_count（剩下的就是总数减它），进游戏存档，再读一次；还不够抛 RuntimeError。
+       把它们的击败数写成 knockout_count（剩下的就是总数减它），进游戏开主菜单存档，再读一次；还不够抛 RuntimeError。
        进了游戏再改不管用：游戏用的是它开游戏时读进去的那一份，存档时还会把那一份写回来。
        重启之后三明治的效果没了，删掉记录，返回 sandwich。
     4. 都够了：这台机器没有吃三明治的记录、或者吃了超过 sandwich_seconds 秒（游戏时间）返回 sandwich，
-       否则返回 check。
+       否则返回 check。结束时主菜单开着。
     """
 
     def __init__(self, sw: OutbreakSession, device: Device) -> None:
@@ -37,9 +37,8 @@ class Initialize(Flow[OutbreakSession, str]):
         self._check_game()
         ReturnToGame(self._sw, self._device).run()
         # 可能停在菜单、对话里，退回野外才能存档
-        self._sw.press_until(
-            self._device, lambda: self._device.controller.click("B", 0), Overworld()
-        )
+        self.press_until(lambda: self._device.controller.click("B", 0), Overworld())
+        OpenMainMenu(self._sw, self._device).run()
         SaveGame(self._sw, self._device).run()
         low = self._low_knockouts(self._blocks())
         if low:
@@ -54,7 +53,8 @@ class Initialize(Flow[OutbreakSession, str]):
             logging.info("击败数改好了")
             return "sandwich"
         logging.info("击败数都够了")
-        return "sandwich" if self._sandwich_expired(self._blocks()) else "check"
+        play_time = self._blocks().read(PLAY_TIME)
+        return "sandwich" if self._sw.sandwich_expired(self._device.switch, play_time) else "check"
 
     def _check_game(self) -> None:
         """前台不是朱紫抛 RuntimeError。"""
@@ -79,7 +79,7 @@ class Initialize(Flow[OutbreakSession, str]):
         return low
 
     def _fill_knockouts(self) -> None:
-        """重启游戏停在开场，等存档读进内存，把击败数不够的写成 knockout_count，进游戏回到野外，存档。
+        """重启游戏停在开场，等存档读进内存，把击败数不够的写成 knockout_count，进游戏回到野外，开主菜单存档。
 
         存档只在开游戏时读一次，读进来之后再写就不会被盖掉，写完读回来对得上就是改成功了。
         """
@@ -88,10 +88,9 @@ class Initialize(Flow[OutbreakSession, str]):
         for block in self._low_knockouts(blocks):
             blocks.write(block, self._sw.config.knockout_count)
         # 一直按 A，画面变黑就是在进游戏了
-        self._sw.press_until(
-            self._device, lambda: self._device.controller.click("A", 0), BlackScreen()
-        )
-        self._sw.wait_for(self._device, Overworld())
+        self.press_until(lambda: self._device.controller.click("A", 0), BlackScreen())
+        self.wait_for(Overworld())
+        OpenMainMenu(self._sw, self._device).run()
         SaveGame(self._sw, self._device).run()
 
     def _wait_save_loaded(self) -> SaveBlocks:
@@ -113,14 +112,3 @@ class Initialize(Flow[OutbreakSession, str]):
                     raise TimeoutError(
                         f"重启后等了 {timeout} 秒，存档还没读进内存：{error}"
                     ) from error
-
-    def _sandwich_expired(self, blocks: SaveBlocks) -> bool:
-        """这台机器没有吃三明治的记录，或者吃了超过 sandwich_seconds 秒（游戏时间）。"""
-        now = blocks.read(PLAY_TIME)
-        eaten = self._sw.sandwich_eaten_at(self._device.switch)
-        if eaten is None:
-            logging.info("没有吃三明治的记录")
-            return True
-        passed = now - eaten
-        logging.info(f"三明治吃了 {passed} 秒（游戏时间）")
-        return not 0 <= passed < self._sw.config.sandwich_seconds
