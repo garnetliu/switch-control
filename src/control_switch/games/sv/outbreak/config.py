@@ -10,6 +10,8 @@ class OutbreakConfig(BaseConfig):
     title_ids = ("0100A3D008C5C000", "01008F6008C5E000")
     # 存档块表的指针链，照 Eppin/Sysbot.NET（朱紫 4.0.0）的 PokeDataOffsetsSV
     block_pointer = (0x47350D8, 0xD8, 0x0, 0x0, 0x30, 0x0)
+    # 人现在站的坐标（实时的，不用存档）的指针链，照 shinyhuntet/Sysbot.NET 的 CollisionPointer
+    player_pointer = (0x4734F78, 0x70, 0x48, 0x0, 0x08, 0x80)
 
     # ---- 改存档 ----
     # 击败数达到 knockout_enough 就不改；不够的改成 knockout_count。

@@ -19,6 +19,7 @@ from .blocks import (
     OVERWORLD,
     PLAY_TIME,
 )
+from .player import Player
 from .save_blocks import SaveBlocks
 
 __all__ = [
@@ -34,6 +35,7 @@ __all__ = [
     "OverworldBlock",
     "OverworldSlot",
     "PlayTimeBlock",
+    "Player",
     "Position",
     "PositionBlock",
     "SaveBlocks",

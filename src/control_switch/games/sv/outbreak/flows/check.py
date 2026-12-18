@@ -13,8 +13,17 @@ from control_switch.games.sv.flows import (
     OpenPicnic,
     SaveGame,
 )
+from control_switch.games.sv.screens import Map
 
-from ..clients import DESTINATION, DESTINATION_SHOWN, OVERWORLD, PLAY_TIME, Position, SaveBlocks
+from ..clients import (
+    DESTINATION,
+    DESTINATION_SHOWN,
+    OVERWORLD,
+    PLAY_TIME,
+    Player,
+    Position,
+    SaveBlocks,
+)
 from ..session import OutbreakSession
 
 
@@ -22,7 +31,8 @@ class Check(Flow[OutbreakSession, str | None]):
     """开主菜单，等 SPAWN_SECONDS 秒让身边的宝可梦生成，存档，读身边的宝可梦，返回下一步。要从野外或者主菜单开始。
 
     - 有闪光：把地图上的目的地标记设到第一只闪光站的位置，再存档让标记留下来，关主菜单、打开地图放到最大，
-      把地图的截图和这只的名字、公母、体型发到 Discord，返回 None（脚本结束）。地图开着不关。
+      截图上从人朝闪光的方向画一个箭头，和这只的名字、公母、体型一起发到 Discord，返回 None（脚本结束）。
+      地图开着不关。闪光离人太近时，回到野外游戏就算到了目的地，标记会消失，所以另外画箭头。
     - 没有，三明治过期了：返回 sandwich，主菜单开着，sandwich 从这里直接开野餐。
     - 没有：从主菜单直接开野餐再结束，身边的宝可梦重新生成，回到野外，返回 check。
     """
@@ -71,7 +81,7 @@ class Check(Flow[OutbreakSession, str | None]):
         return "check"
 
     def _report(self, blocks: SaveBlocks, pokemon: ParsedPokemon, position: Position) -> None:
-        """目的地标记设到闪光的位置，存档，打开地图截图，发通知。"""
+        """目的地标记设到闪光的位置，存档，打开地图截图、画上闪光的方向，发通知。"""
         gender = self.GENDER_NAMES[pokemon.gender]
         ribbons = pokemon.ribbons or "没有"
         logging.info(
@@ -82,10 +92,17 @@ class Check(Flow[OutbreakSession, str | None]):
         SaveGame(self._sw, self._device).run()
         CloseMainMenu(self._sw, self._device).run()
         OpenMap(self._sw, self._device).run()
-        map_picture = Screenshot(self._device.image_source.grab()).jpeg()
+        player = Player(self._memory, self._sw.config.player_pointer).position()
+        # 地图北朝上：x 变大往右（东），z 变大往下（南）
+        direction = (position[0] - player[0], position[2] - player[2])
+        map_picture = (
+            Screenshot(self._device.image_source.grab())
+            .with_arrow(Map.PLAYER, direction, Map.ARROW_LENGTH)
+            .jpeg()
+        )
         self._sw.discord.send(
-            f"{self._device.switch} 大量出现刷到闪光的{pokemon.name}（{gender}，体型 {pokemon.scale}）。"
-            "地图上的目的地标记设在它的位置，已经存档，脚本停了。",
+            f"{self._device.switch} 大量出现刷到闪光的{pokemon.name}（{gender}，体型 {pokemon.scale}，证章 {ribbons}）。"
+            "地图上的目的地标记设在它的位置，红色箭头指着它的方向，已经存档，脚本停了。",
             everyone=True,
             image=map_picture,
         )

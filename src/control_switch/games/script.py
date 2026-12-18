@@ -24,7 +24,7 @@ from control_switch.clients import (
     ScreenError,
     SwitchesError,
 )
-from control_switch.config import LOCKS_ROOT, LOGS_ROOT, BaseConfig
+from control_switch.config import LOCKS_ROOT, BaseConfig
 from control_switch.session import Session
 
 
@@ -112,10 +112,9 @@ class Script[SessionT: Session[BaseConfig]](ABC):
     def _run_thread(self, switch: str, owner: str, log: Log) -> None:
         """一台机器的线程：开日志、拿锁、开设备、等所有机器都打开、run_machine，最后关设备、放锁、关日志。
 
-        日志和失败时的截图都在 runs/logs/<脚本名>/<机器名>/ 下。
+        日志和失败时的截图都在这次运行的目录 runs/<脚本名>/<名字>/ 下，文件名、目录名前面加机器名。
         """
-        directory = LOGS_ROOT / self.sw.script / switch
-        with log.machine(directory), self._handle_errors(switch, directory):
+        with log.machine(self.sw.directory, switch), self._handle_errors(switch):
             # 打开失败时 Device 自己关掉打开了的、放开锁
             device = Device(switch, MachineLock(LOCKS_ROOT, switch, owner), self.sw.cancelled)
             try:
@@ -140,7 +139,7 @@ class Script[SessionT: Session[BaseConfig]](ABC):
             )
 
     @contextmanager
-    def _handle_errors(self, switch: str, directory: Path) -> Iterator[None]:
+    def _handle_errors(self, switch: str) -> Iterator[None]:
         """里面出错就记下这台失败了、叫停所有机器，错误不再往外抛；被叫停记一行 info。"""
         try:
             yield
@@ -150,7 +149,7 @@ class Script[SessionT: Session[BaseConfig]](ABC):
             # 画面不对：记一行原因、存图，不打印 traceback
             logging.error(f"画面不对：{error}")
             self._fail(switch, f"画面不对：{error}")
-            self._save_failed_screenshots(directory, error)
+            self._save_failed_screenshots(switch, error)
         except (SwitchesError, MachineBusyError, DeviceOpenError) as error:
             # 报错里已经写了是哪台
             logging.error(str(error))
@@ -183,13 +182,12 @@ class Script[SessionT: Session[BaseConfig]](ABC):
             logging.exception("关设备出错")
             self._failed.append(switch)
 
-    @staticmethod
-    def _save_failed_screenshots(directory: Path, error: ScreenError) -> None:
-        """把那次等待或检查里收到的图按顺序画上检查过的区域，存进这台机器的目录 directory 下的 failed/<时间>/。"""
+    def _save_failed_screenshots(self, switch: str, error: ScreenError) -> None:
+        """把那次等待或检查里收到的图按顺序画上检查过的区域，存进这次运行的目录下的 <机器名>-failed-<时间>/。"""
         screenshots = error.screenshots
         if not screenshots:
             return
-        failed = directory / "failed" / time.strftime("%Y%m%d-%H%M%S")
+        failed = self.sw.directory / f"{switch}-failed-{time.strftime('%Y%m%d-%H%M%S')}"
         for index, screenshot in enumerate(screenshots, start=1):
             taken = datetime.fromtimestamp(screenshot.time)
             screenshot.save_with_marks(failed / f"{index:03d}-{taken:%H%M%S-%f}.jpg")

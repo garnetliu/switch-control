@@ -11,10 +11,8 @@ from dotenv import load_dotenv
 # ---- 路径 ----
 # 仓库根目录
 ROOT = Path(__file__).resolve().parents[2]
-# 运行时生成的东西的根目录：日志、机器的锁、每次运行
+# 运行时生成的东西的根目录：机器的锁、每次运行（日志和失败时的截图在每次运行的目录里）
 RUNS_ROOT = ROOT / "runs"
-# 所有日志的根目录。下面按「脚本名/机器名」分，每台机器的日志在自己的线程里建
-LOGS_ROOT = RUNS_ROOT / "logs"
 # 机器的锁文件的目录，一台机器一个 <机器名>.lock
 LOCKS_ROOT = RUNS_ROOT / "locks"
 # 机器配置文件的位置，每台电脑自己写，不进 git（示例是同目录的 switches.example.toml）

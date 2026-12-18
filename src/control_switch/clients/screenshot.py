@@ -39,23 +39,34 @@ class Screenshot:
 
     def __init__(self, picture: Picture, taken: float | None = None):
         """picture: 截图的 JPEG 或 PNG 字节，或者 BGR 数组（采集卡读到的帧）。字节解码失败抛 ValueError。
+        带透明通道的 PNG（图标模板）：透明通道存进 mask，比的时候只比不透明的像素。
 
         taken: 截图的时间（time.time()），不给就是现在。
         """
         # Switch 的截图本身没有黑边，不去黑边：整屏很暗的画面（比如战败时黑屏上只有一条对话框）
         # 去黑边会把画面内容裁掉，按比例找的范围就全错位了
-        self.bgr: np.ndarray = self._decode(picture) if isinstance(picture, bytes) else picture
+        self.bgr: np.ndarray
+        # 不透明的像素是 255、透明的是 0；没有透明通道是 None
+        self.mask: np.ndarray | None
+        self.bgr, self.mask = (
+            self._decode(picture) if isinstance(picture, bytes) else (picture, None)
+        )
         self.time = time.time() if taken is None else taken
         # 这张图上检查过的区域和检查的说明，出错存图时画出来
         self.marks: list[Mark] = []
 
     @staticmethod
-    def _decode(data: bytes) -> np.ndarray:
+    def _decode(data: bytes) -> tuple[np.ndarray, np.ndarray | None]:
+        """解码成 BGR 数组和透明通道（没有是 None）。"""
         # 空字节 cv2.imdecode 会抛 cv2.error，不是 None
-        bgr = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) if data else None
-        if bgr is None:
+        image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED) if data else None
+        if image is None:
             raise ValueError("无法解码图片")
-        return bgr
+        if image.ndim == 2:
+            return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR), None
+        if image.shape[2] == 4:
+            return np.ascontiguousarray(image[:, :, :3]), image[:, :, 3]
+        return image, None
 
     @staticmethod
     @cache
@@ -222,6 +233,7 @@ class Screenshot:
         在 rect 外面再放宽占画面高度 SEARCH_MARGIN 的范围里挪着比（OpenCV 的 matchTemplate，TM_SQDIFF_NORMED），
         取最像的那个位置，画面差一两个像素也认得出。template 和 rect 的像素大小不一样时先缩放成一样。
         淡入、放大出现的画面，动画没放完时颜色、大小都和 template 对不上，分数低。
+        template 有透明通道时只比不透明的像素，背景会变的图标用这个。
         """
         margin = 6 / 720
         self._mark(rect, label)
@@ -233,12 +245,16 @@ class Screenshot:
             round(right * width),
             round(bottom * height),
         )
-        pattern = template.bgr
+        pattern, mask = template.bgr, template.mask
         if pattern.shape[:2] != (y1 - y0, x1 - x0):
             pattern = cv2.resize(pattern, (x1 - x0, y1 - y0))
+            if mask is not None:
+                mask = cv2.resize(mask, (x1 - x0, y1 - y0), interpolation=cv2.INTER_NEAREST)
         pad = round(margin * height)
         area = self.bgr[max(0, y0 - pad) : y1 + pad, max(0, x0 - pad) : x1 + pad]
-        return 1 - float(cv2.matchTemplate(area, pattern, cv2.TM_SQDIFF_NORMED).min())
+        scores = cv2.matchTemplate(area, pattern, cv2.TM_SQDIFF_NORMED, mask=mask)
+        # 带透明通道时，挪到全黑的地方分母是 0，算出来不是数，当作一点都不像
+        return 1 - float(np.nan_to_num(scores, nan=1.0, posinf=1.0).min())
 
     def find_shape(
         self,
@@ -285,6 +301,24 @@ class Screenshot:
         return None if best is None else best[1]
 
     # ---- 存图 ----
+
+    def with_arrow(
+        self, start: Point, direction: tuple[float, float], length: float
+    ) -> "Screenshot":
+        """复制一张，从 start 朝 direction（往右、往下各多少，只看方向）画一个红色箭头，长 length（占画面高度的比例）。
+
+        direction 是 (0, 0) 时不画。
+        """
+        bgr = self.bgr.copy()
+        height, width = bgr.shape[:2]
+        right, down = direction
+        norm = (right**2 + down**2) ** 0.5
+        if norm:
+            x, y = round(start[0] * width), round(start[1] * height)
+            pixels = length * height / norm
+            end = (round(x + right * pixels), round(y + down * pixels))
+            cv2.arrowedLine(bgr, (x, y), end, (0, 0, 255), 5, cv2.LINE_AA, tipLength=0.25)
+        return Screenshot(bgr, self.time)
 
     def jpeg(self) -> bytes:
         """原样编码成 JPEG 字节，不画检查过的区域。"""
