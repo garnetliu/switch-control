@@ -12,13 +12,13 @@ from control_switch.config import RUN_FILE
 from control_switch.session import Session
 
 from .config import OutbreakConfig
-from .types import SandwichRecipe
+from .types import Region, SandwichRecipe
 
 
 class OutbreakSession(Session[OutbreakConfig]):
-    """大量出现刷闪这次运行的状态：做哪个三明治（main.toml）、PKHeX、Discord、每台机器吃三明治的记录。
+    """大量出现刷闪这次运行的状态：刷哪张地图、做哪个三明治（main.toml）、PKHeX、Discord、每台机器吃三明治的记录。
 
-    main.toml 里除了 script 和 team，还写做哪个三明治（见 take），
+    main.toml 里除了 script 和 team，还写刷哪张地图、做哪个三明治（见 take），
     脚本自己在 [sandwich] 里记每台机器吃三明治时的游戏时间（秒）。
     要刷的大量出现由人在开始之前走过去站好，这里不管。
     """
@@ -50,6 +50,8 @@ class OutbreakSession(Session[OutbreakConfig]):
         super().take(directory, script)
         with (directory / RUN_FILE).open("a", encoding="utf-8") as file:
             file.write(
+                "# 刷哪张地图的大量出现：paldea（帕底亚）、kitakami（北上乡）、blueberry（蓝莓学园）\n"
+                'region = "paldea"\n'
                 "# 做哪个三明治：食力写遭遇力、大大力、小小力里的一种，属性写宝可梦的属性（和刷的宝可梦一样）\n"
                 'sandwich_power = "小小力"\n'
                 'sandwich_type = "草"\n'
@@ -59,6 +61,11 @@ class OutbreakSession(Session[OutbreakConfig]):
         super()._load_settings()
         settings = self._read_run_file()
         path = self.directory / RUN_FILE
+        regions = {region.name.lower(): region for region in Region}
+        region = settings.get("region")
+        if region not in regions:
+            raise RunFileError(f"{path} 的 region 写的是 {region!r}，只能是 {'、'.join(regions)}")
+        self.region = regions[region]
         power = settings.get("sandwich_power")
         kind = settings.get("sandwich_type")
         recipes = json.loads(self._RECIPES.read_text(encoding="utf-8"))

@@ -32,7 +32,7 @@ class Log:
     """一次运行的日志。Python 的日志只有一个根 logger，这里管往它上面挂、摘 handler。
 
     with Log() as log：挂上终端输出，只打印主线程写的日志；退出时摘掉。
-    每台机器的线程里 with log.machine(directory, switch)：这条线程写的日志写进 directory/<机器名>-启动时间.log，退出时摘掉、关文件。
+    每台机器的线程里 with log.machine(directory) as path：这条线程写的日志写进 path（directory/启动时间.log），退出时摘掉、关文件。
     只记直接调用 logging 的记录，挡掉第三方库的日志。
     """
 
@@ -62,19 +62,18 @@ class Log:
             self._console = None
 
     @contextmanager
-    def machine(self, directory: Path, switch: str) -> Iterator[None]:
-        """一台机器的日志文件 directory/<机器名>-启动时间.log，只收调它的这条线程写的日志；要在这台机器自己的线程里调。"""
+    def machine(self, directory: Path) -> Iterator[Path]:
+        """一台机器的日志文件 directory/启动时间.log，返回它的路径，只收调它的这条线程写的日志；要在这台机器自己的线程里调。"""
         directory.mkdir(parents=True, exist_ok=True)
-        handler = logging.FileHandler(
-            directory / f"{switch}-{time.strftime('%Y%m%d-%H%M%S')}.log", encoding="utf-8"
-        )
+        path = directory / f"{time.strftime('%Y%m%d-%H%M%S')}.log"
+        handler = logging.FileHandler(path, encoding="utf-8")
         handler.setFormatter(self._FORMATTER)
         handler.addFilter(_RootOnly())
         handler.addFilter(_ThreadOnly(threading.current_thread()))
         root = self._root()
         root.addHandler(handler)
         try:
-            yield
+            yield path
         finally:
             root.removeHandler(handler)
             handler.close()

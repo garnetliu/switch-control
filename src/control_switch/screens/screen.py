@@ -22,7 +22,7 @@ class Screen(ABC):
     # 按键之后最多看几秒画面，还没等到就补按（press_until 用）。要比画面出来的时间长，不然第一下生效了还补按
     interval: float = 0.3
 
-    def __init__(self) -> None:
+    def __init__(self):
         # 这一段连续满足是从哪张图的时间开始的
         self._holding_since: float | None = None
 

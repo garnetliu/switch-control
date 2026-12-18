@@ -44,10 +44,11 @@ class CancelledError(Exception):
 
 
 class ScreenError(Exception):
-    """画面不对。screenshots 是这一次等待（或者看一眼）截到的图，按截的顺序。"""
+    """画面不对。expected 是要的画面的说明，screenshots 是这一次等待（或者看一眼）截到的图，按截的顺序。"""
 
-    def __init__(self, message: str, screenshots: list[Screenshot]) -> None:
+    def __init__(self, message: str, expected: str, screenshots: list[Screenshot]) -> None:
         super().__init__(message)
+        self.expected = expected
         self.screenshots = screenshots
 
 

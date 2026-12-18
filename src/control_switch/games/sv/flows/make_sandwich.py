@@ -33,7 +33,8 @@ class MakeSandwich(Flow[Session[BaseConfig], None]):
     2. 馅料列表里按下找到 filling 按 A；按加号到调味料，按上找到每一样按 A（秘传调味料在列表最后，往上找近）；
        每按一下 A 都看挑好的格子多了一格才算挑上。按加号到签子，按 A 开始做。
     3. 馅料一片一片放：张开的手挪到盘子上，按住 A 抓起来，挪到面包上的下一个位置松开。
-       「加上面包」的提示出来就是盘子空了：游戏自己让手抓着上面那片面包，按 A 放下，再按 A 插签子。
+       「加上面包」的提示出来就是盘子空了：游戏自己让手抓着上面那片面包，挪到 BREAD 按 A 放下，
+       再按 A 插签子。
     4. 吃的动画放完出结果画面，按 A 回到野餐。回到野餐后不能再按 A，会打开桌子的菜单。
 
     照 PokemonAutomation 的 run_sandwich_maker，只做一种馅料、一个盘子（正中间）。
@@ -48,11 +49,19 @@ class MakeSandwich(Flow[Session[BaseConfig], None]):
         ((0.470, 0.507), (0.530, 0.562)),
         ((0.554, 0.507), (0.614, 0.562)),
     )
+    # 上面那片面包放下时手要在的位置：面包松手后会往下落一段，所以比下面那片面包的中心偏上；
+    # 框要小，不然手停在框边上面包就放歪了。实测 720p 下手在 (665, 370) 放下，面包偏右约 12 像素、偏下约 10 像素，
+    # 框的中心定在 (646, 351)，左右各 8 像素、上下各 6 像素（中心在 357 时放下还偏下一点）
+    BREAD: Rect = ((0.498, 0.479), (0.511, 0.496))
     # 挪手：每次推摇杆几秒；推的力度是离目标的距离（按 16:9 的实际长度）乘 STICK_GAIN，最大推满
     STICK_SECONDS = 0.16
     STICK_GAIN = 0.25
     # 挪一次手最多推几次摇杆，还没到就报错
     MAX_PUSHES = 50
+    # 插签子之后先放展示的动画，不按 A 会一直放；按 A 跳过之后放吃的动画，吃的不能跳过。
+    # 展示的动画没有能认的画面，插签子那一下算在内固定按几次 A、每次隔几秒
+    SKIP_PRESSES = 16
+    SKIP_INTERVAL = 1.0
 
     def __init__(
         self,
@@ -109,8 +118,10 @@ class MakeSandwich(Flow[Session[BaseConfig], None]):
                 return
         self.wait_for(SandwichBreadHint())
 
-    def _move_hand(self, *, grabbing: bool, target: Rect) -> bool:
+    def _move_hand(self, *, grabbing: bool, target: Rect, stop_at_bread_hint: bool = True) -> bool:
         """推摇杆把手挪进 target，到了返回 True；中途「加上面包」的提示出来了返回 False。
+
+        stop_at_bread_hint=False：提示出来也接着挪（挪上面那片面包时提示一直在）。
 
         每次看到手在哪，朝 target 的中心推一下，离得越远推得越重。推了 MAX_PUSHES 次还没到抛 RuntimeError。
         """
@@ -119,7 +130,10 @@ class MakeSandwich(Flow[Session[BaseConfig], None]):
         controller = self._device.controller
         for _ in range(self.MAX_PUSHES):
             hand = SandwichHand(grabbing)
-            found = self.wait_for((hand, lambda: True), (SandwichBreadHint(), lambda: False))
+            if stop_at_bread_hint:
+                found = self.wait_for((hand, lambda: True), (SandwichBreadHint(), lambda: False))
+            else:
+                found = self.wait_for((hand, lambda: True))
             if not found:
                 return False
             assert hand.position is not None
@@ -136,7 +150,11 @@ class MakeSandwich(Flow[Session[BaseConfig], None]):
         raise RuntimeError(f"推了 {self.MAX_PUSHES} 次摇杆，手还没挪到 {target}")
 
     def _finish(self) -> None:
-        """放上面包、插签子，等吃完的结果画面，按 A 回到野餐。"""
+        """上面那片面包挪到正中放下、插签子、跳过展示的动画，等吃完的结果画面，按 A 回到野餐。"""
+        self._move_hand(grabbing=True, target=self.BREAD, stop_at_bread_hint=False)
         self.press_until(lambda: self._press("A"), SandwichPickHint())
+        for _ in range(self.SKIP_PRESSES):
+            self._press("A")
+            self._sw.pause(self.SKIP_INTERVAL)
         self.press_until(lambda: self._press("A"), SandwichResult())
         self.press_until(lambda: self._press("A"), Picnic())

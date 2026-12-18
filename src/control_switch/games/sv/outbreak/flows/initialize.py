@@ -5,7 +5,7 @@ import time
 
 from control_switch.clients import Device, SaveBlockNotFoundError
 from control_switch.flows import Flow, RestartToTitle, ReturnToGame
-from control_switch.games.sv.flows import OpenMainMenu, SaveGame
+from control_switch.games.sv.flows import BackToMainMenu, OpenMainMenu, SaveGame
 from control_switch.games.sv.screens import Overworld
 from control_switch.screens import BlackScreen
 
@@ -19,7 +19,7 @@ class Initialize(Flow[OutbreakSession, str]):
     要刷的大量出现由人在开始之前走过去站好，这里不管种类和位置。
     1. 前台是朱紫。
     2. 回到野外，开主菜单存档：存档块只在存档时和游戏里的状态同步。
-    3. 读每张地图正在发生的大量出现的击败数，不够 knockout_enough 的：重启游戏停在开场，存档读进内存后
+    3. 读 main.toml 里写的那张地图正在发生的大量出现的击败数，不够 knockout_enough 的：重启游戏停在开场，存档读进内存后
        把它们的击败数写成 knockout_count（剩下的就是总数减它），进游戏开主菜单存档，再读一次；还不够抛 RuntimeError。
        进了游戏再改不管用：游戏用的是它开游戏时读进去的那一份，存档时还会把那一份写回来。
        重启之后三明治的效果没了，删掉记录，返回 sandwich。
@@ -36,9 +36,8 @@ class Initialize(Flow[OutbreakSession, str]):
     def run(self) -> str:
         self._check_game()
         ReturnToGame(self._sw, self._device).run()
-        # 可能停在菜单、对话里，退回野外才能存档
-        self.press_until(lambda: self._device.controller.click("B", 0), Overworld())
-        OpenMainMenu(self._sw, self._device).run()
+        # 可能停在菜单、对话、野餐里，退到主菜单才能存档
+        BackToMainMenu(self._sw, self._device).run()
         SaveGame(self._sw, self._device).run()
         low = self._low_knockouts(self._blocks())
         if low:
@@ -54,6 +53,7 @@ class Initialize(Flow[OutbreakSession, str]):
             return "sandwich"
         logging.info("击败数都够了")
         play_time = self._blocks().read(PLAY_TIME)
+        logging.info(f"游戏时间 {play_time} 秒")
         return "sandwich" if self._sw.sandwich_expired(self._device.switch, play_time) else "check"
 
     def _check_game(self) -> None:
@@ -66,16 +66,20 @@ class Initialize(Flow[OutbreakSession, str]):
         return SaveBlocks.locate(self._memory, self._sw.pkhex, self._sw.config.block_pointer)
 
     def _low_knockouts(self, blocks: SaveBlocks) -> list[UInt32Block]:
-        """每张地图正在发生的大量出现里，击败数不够 knockout_enough 的，返回它们的击败数块。"""
+        """main.toml 里写的那张地图正在发生的大量出现里，击败数不够 knockout_enough 的，返回它们的击败数块。
+
+        只读这一张地图：每读一个块都要在块表里找一次，很慢。
+        """
         enough = self._sw.config.knockout_enough
+        region = self._sw.region
+        active = blocks.read(OUTBREAK_ACTIVE[region])
+        logging.info(f"{region.label}正在发生 {active} 个大量出现")
         low: list[UInt32Block] = []
-        for region, active_block in OUTBREAK_ACTIVE.items():
-            active = blocks.read(active_block)
-            for index, block in enumerate(OUTBREAK_KNOCKOUTS[region][:active]):
-                knockouts = blocks.read(block)
-                if knockouts < enough:
-                    logging.info(f"{region.label}第 {index} 个大量出现：击败数 {knockouts}")
-                    low.append(block)
+        for index, block in enumerate(OUTBREAK_KNOCKOUTS[region][:active]):
+            knockouts = blocks.read(block)
+            logging.info(f"{region.label}第 {index} 个大量出现：击败数 {knockouts}")
+            if knockouts < enough:
+                low.append(block)
         return low
 
     def _fill_knockouts(self) -> None:
@@ -85,8 +89,14 @@ class Initialize(Flow[OutbreakSession, str]):
         """
         RestartToTitle(self._sw, self._device).run()
         blocks = self._wait_save_loaded()
+        region = self._sw.region
         for block in self._low_knockouts(blocks):
             blocks.write(block, self._sw.config.knockout_count)
+            # write 写完读回来核对过，到这里就是改成了
+            index = OUTBREAK_KNOCKOUTS[region].index(block)
+            logging.info(
+                f"{region.label}第 {index} 个大量出现：击败数改成 {self._sw.config.knockout_count}"
+            )
         # 一直按 A，画面变黑就是在进游戏了
         self.press_until(lambda: self._device.controller.click("A", 0), BlackScreen())
         self.wait_for(Overworld())

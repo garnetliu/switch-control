@@ -18,6 +18,7 @@ from control_switch.clients import (
     DeviceOpenError,
     GameNotRunningError,
     Log,
+    LogWindow,
     MachineBusyError,
     MachineLock,
     MissingDeviceError,
@@ -110,11 +111,16 @@ class Script[SessionT: Session[BaseConfig]](ABC):
             raise SystemExit(1)
 
     def _run_thread(self, switch: str, owner: str, log: Log) -> None:
-        """一台机器的线程：开日志、拿锁、开设备、等所有机器都打开、run_machine，最后关设备、放锁、关日志。
+        """一台机器的线程：开日志和显示日志的「终端」窗口、拿锁、开设备、等所有机器都打开、run_machine，
+        最后关设备、放锁、关窗口、关日志。
 
-        日志和失败时的截图都在这次运行的目录 runs/<脚本名>/<名字>/ 下，文件名、目录名前面加机器名。
+        日志和失败时的截图都在这次运行的目录 runs/<脚本名>/<名字>/<机器名>/ 下：日志在 logs/，截图在 failed/。
         """
-        with log.machine(self.sw.directory, switch), self._handle_errors(switch):
+        with (
+            log.machine(self.sw.directory / switch / "logs") as path,
+            LogWindow(switch, path),
+            self._handle_errors(switch),
+        ):
             # 打开失败时 Device 自己关掉打开了的、放开锁
             device = Device(switch, MachineLock(LOCKS_ROOT, switch, owner), self.sw.cancelled)
             try:
@@ -183,11 +189,17 @@ class Script[SessionT: Session[BaseConfig]](ABC):
             self._failed.append(switch)
 
     def _save_failed_screenshots(self, switch: str, error: ScreenError) -> None:
-        """把那次等待或检查里收到的图按顺序画上检查过的区域，存进这次运行的目录下的 <机器名>-failed-<时间>/。"""
+        """把那次等待或检查里收到的图按顺序画上检查过的区域，存进这次运行的目录下的 <机器名>/failed/<时间>-<等的画面>/。
+
+        画面的说明里的 / 换成全角的 ／，不然会被当成多一层目录。
+        """
         screenshots = error.screenshots
         if not screenshots:
             return
-        failed = self.sw.directory / f"{switch}-failed-{time.strftime('%Y%m%d-%H%M%S')}"
+        expected = error.expected.replace("/", "／")
+        failed = (
+            self.sw.directory / switch / "failed" / f"{time.strftime('%Y%m%d-%H%M%S')}-{expected}"
+        )
         for index, screenshot in enumerate(screenshots, start=1):
             taken = datetime.fromtimestamp(screenshot.time)
             screenshot.save_with_marks(failed / f"{index:03d}-{taken:%H%M%S-%f}.jpg")

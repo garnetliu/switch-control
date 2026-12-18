@@ -26,6 +26,7 @@ from .errors import (
     WaitTimeoutError,
 )
 from .log import Log
+from .log_window import LogWindow
 from .machine_lock import MachineLock
 from .pkhex import Gender, ParsedPokemon, Pkhex
 from .screenshot import Screenshot
@@ -43,6 +44,7 @@ __all__ = [
     "Gender",
     "ImageSource",
     "Log",
+    "LogWindow",
     "MachineBusyError",
     "MachineLock",
     "Memory",

@@ -33,9 +33,8 @@ class Flow[SessionT: Session[BaseConfig], T](ABC):
         """
         reached, screenshot = self._detect_once(screens)
         if reached is None and required:
-            raise ScreenMismatchError(
-                f"现在的画面不是：{self._descriptions(screens)}", [screenshot]
-            )
+            expected = self._descriptions(screens)
+            raise ScreenMismatchError(f"现在的画面不是：{expected}", expected, [screenshot])
         return reached
 
     def wait_for[R](self, *cases: Screen | tuple[Screen, Callable[[], R]]) -> R | None:
@@ -61,37 +60,42 @@ class Flow[SessionT: Session[BaseConfig], T](ABC):
                 handle = handlers[screens.index(reached)]
                 return None if handle is None else handle()
             if time.monotonic() >= deadline:
+                expected = self._descriptions(screens)
                 raise WaitTimeoutError(
-                    f"等了 {screens[0].timeout} 秒，没有等到：{self._descriptions(screens)}",
-                    screenshots,
+                    f"等了 {screens[0].timeout} 秒，没有等到：{expected}", expected, screenshots
                 )
             self._sw.pause(self._sw.config.capture_interval)
 
-    def press_until(self, action: Callable[[], None], screen: Screen) -> None:
-        """一直做 action（按键、推摇杆），直到等到 screen。
+    def press_until[ScreenT: Screen](
+        self, action: Callable[[], None], *screens: ScreenT
+    ) -> ScreenT:
+        """一直做 action（按键、推摇杆），直到等到 screens 里的一个画面，返回先等到的那个。
 
-        先截一张图看一眼（已经是了就不做），再做一次 action；做完之后 screen.interval 秒里
+        先截一张图看一眼（已经是了就不做），再做一次 action；做完之后第一个画面的 interval 秒里
         每隔 config.capture_interval 秒截一张，等到就返回，没等到就再做一次。
-        最多 screen.timeout 秒，超时抛 WaitTimeoutError，报错里写这个画面的说明，带着这次截到的全部图。
+        最多第一个画面的 timeout 秒，超时抛 WaitTimeoutError，报错里写全部画面的说明，带着这次截到的全部图。
         """
-        deadline = time.monotonic() + screen.timeout
-        reached, screenshot = self._detect_once([screen])
+        first = screens[0]
+        deadline = time.monotonic() + first.timeout
+        reached, screenshot = self._detect_once(screens)
         screenshots = [screenshot]
         while reached is None:
             action()
             # 到了总超时就不再看了，不然会比 timeout 多等一整个 interval
-            retry_at = min(time.monotonic() + screen.interval, deadline)
+            retry_at = min(time.monotonic() + first.interval, deadline)
             while True:
-                reached, screenshot = self._detect_once([screen])
+                reached, screenshot = self._detect_once(screens)
                 screenshots.append(screenshot)
                 if reached is not None or time.monotonic() >= retry_at:
                     break
                 # 两次看画面之间等一下：采集卡一秒能截几十帧，不等会一帧接一帧地识别，白占 CPU
                 self._sw.pause(self._sw.config.capture_interval)
             if reached is None and time.monotonic() >= deadline:
+                expected = self._descriptions(screens)
                 raise WaitTimeoutError(
-                    f"等了 {screen.timeout} 秒，没有等到：{screen.description}", screenshots
+                    f"等了 {first.timeout} 秒，没有等到：{expected}", expected, screenshots
                 )
+        return reached
 
     def _detect_once[ScreenT: Screen](
         self, screens: Sequence[ScreenT]
