@@ -149,10 +149,12 @@ def _choose_move(sw: LairSession, war: War) -> None:
     极巨招式经常重名，所以按序号移光标，不按名字找。
     """
     war.start_turn()
+    # 只看招式光标不够：战斗菜单上我方宝可梦是一大块白色时，光标那几格会被当成招式光标，
+    # 拿战斗菜单的画面判断极巨化按钮在不在会出错（真机 2026-12-17，沙螺蟒）
     image = press_until(
         sw,
         lambda: sw.controller.click("A", 0),
-        lambda screen: _move_cursor(sw, screen) >= 0,
+        lambda screen: battle_menus.move_list_shown(sw, screen) and _move_cursor(sw, screen) >= 0,
         "招式列表",
         interval=0.5,
     )

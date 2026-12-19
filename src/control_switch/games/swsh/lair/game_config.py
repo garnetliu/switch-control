@@ -376,7 +376,7 @@ class GameConfig(BaseConfig):
     """极巨大冒险的配置。"""
 
     # 要找的传说宝可梦，数据文件里的 name_id；None 是在研究员那里选「不指定」，首领从 seed 算（Lair.boss）
-    boss: str | None = "zekrom"
+    boss: str | None = "kyogre"
     # 数据文件和图片资源
     data_dir = Path(str(files("control_switch.games.swsh") / "data"))
     # 运行状态快照放的目录，每台机器一个 YAML 文件：runs/state/game.机器名.yaml
@@ -454,10 +454,12 @@ class GameConfig(BaseConfig):
     marker_dark_upper: Hsv = (180, 255, 40)
     marker_white_ratio = 0.08
     marker_dark_ratio = 0.15
-    # 选目标界面能选的卡片是不透明的白底或黑底，不能选的是半透明的灰底
-    target_card_white_lower: Hsv = (0, 0, 235)
-    target_card_white_upper: Hsv = (180, 20, 255)
-    target_card_ratio = 0.5
+    # 选目标界面能选的卡片是不透明的白底或黑底，不能选的是半透明的灰底。
+    # 半透明的卡片在亮的粉红背景上 V 有 244、S 有 20 左右，白色范围要比它严。
+    # 按以前出错存下来的截图量：白色占比能选的最低 0.58，不能选的最高 0.08；黑色能选的最低 0.62，不能选的最高 0.08
+    target_card_white_lower: Hsv = (0, 0, 240)
+    target_card_white_upper: Hsv = (180, 12, 255)
+    target_card_ratio = 0.3
     # 极巨化按钮上白色标志的范围和最低占比
     dynamax_lower: Hsv = (0, 0, 200)
     dynamax_upper: Hsv = (180, 50, 255)
@@ -493,8 +495,9 @@ class GameConfig(BaseConfig):
             "solgaleo",
         ),
     }
-    # 这个存档遇不到的那 8 只：join 的 _read_legends 经 readers.read_legends 调 memory.other_version 时读游戏的 Title ID，从 lair_version_exclusives 取
-    lair_other_version: tuple[str, ...] = ()
+    # 这个存档遇不到的那 8 只：join 的 _read_legends 经 readers.read_legends 调 memory.other_version 时读游戏的 Title ID，从 lair_version_exclusives 取；
+    # 这里写的只在读不出来时用（比如 scripts/find_lair_seed.py），按盾
+    lair_other_version: tuple[str, ...] = lair_version_exclusives["01008DB008C2C000"]
     # 究极异兽 9 只和奈克洛兹玛：没解锁时遇不到，奈克洛兹玛是跟究极异兽一起解锁的
     lair_ultra_beasts: tuple[str, ...] = (
         "necrozma",
@@ -513,14 +516,12 @@ class GameConfig(BaseConfig):
     lair_ultra_beasts_unlocked = False
     # 已经抓到（带走）的神兽，按抓到的先后
     lair_caught: tuple[str, ...] = (
-        "tapu-fini",
-        "xerneas",
-        "tapu-koko",
-        "solgaleo",
-        "mewtwo",
-        "tapu-bulu",
-        "tornadus-incarnate",
-        "tapu-lele",
+        "latias",
+        "heatran",
+        "thundurus-incarnate",
+        "zekrom",
+        "yveltal",
+        "lunala",
     )
     # 存档里每只神兽「抓过没有」那个数据块的编号（PKHeX 的 SaveBlockAccessor8SWSH.KCaptured…）
     lair_caught_keys: ClassVar[dict[str, int]] = {

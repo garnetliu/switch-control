@@ -31,7 +31,9 @@ def _press_and_wait(sw: Session, want_home: bool, which: str) -> None:
     timeout = 10.0
     what = f"按键检查：按 HOME {which}"
     try:
-        press_until_changed(sw, lambda: sw.controller.click("HOME", 0), HOME_HINT, what)
+        press_until_changed(
+            sw, lambda: sw.controller.click("HOME", 0), HOME_HINT, what, interval=2.0
+        )
         wait_until(
             sw,
             lambda image: home_shown(image) == want_home,

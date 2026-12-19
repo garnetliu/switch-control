@@ -2,7 +2,7 @@
 
 只做计算，不连 Switch。不停地试随机 seed，按程序选首发和路线的算法（swsh/lair/plan.py 的 Planner.best）
 给每张图算总分，留下总分最高的 --top 个；每进来一个新的就打印。到了 --minutes 或者按 Ctrl-C 时停下，
-打印最后的结果。--boss 是首领的 name_id，不给就用配置里的那只。
+打印最后的结果。--boss 是首领的 name_id，不给就用配置里的那只。--unspecified 只留选「不指定」时首领就是 --boss 的 seed。
 
 一批 seed 一起算是先粗筛：队友换不换按期望算（plan.decide 不给 fate 时的算法），筛出来的再用 Planner.best
 精确算（队友的变化从 seed 直接算，和程序开局规划一样），榜单按精确的分排。粗筛和 plan.py 是同一套算法：每一关逐回合预测打几个回合（plan.fight），
@@ -118,11 +118,18 @@ BOSS_FIRST = BOSS_AVERAGE = BOSS_ATTACK = BOSS_RECEIVED = np.zeros(0)
 OWN_HURT = np.array([own_hurt(wait, CONFIG) for wait in range(CONFIG.dynamax_wait + 1)])
 # --first 指定的宝可梦对应的 MT 种子：拿它们洗牌，第 1 张就是指定的宝可梦。没指定是空的
 TARGETS = np.zeros(0, dtype=np.uint64)
+# --unspecified 时首领在 DATA.lair_legends() 里的下标：开头第一次抽到它，选「不指定」打的才是首领。没给是 None
+BOSS_INDEX: int | None = None
 
 
-def _setup(boss: str, first: tuple[str, ...] = ()) -> None:
-    global BOSS, BOSS_FIRST, BOSS_AVERAGE, BOSS_ATTACK, BOSS_RECEIVED, TARGETS
+def _setup(boss: str, first: tuple[str, ...] = (), unspecified: bool = False) -> None:
+    global BOSS, BOSS_FIRST, BOSS_AVERAGE, BOSS_ATTACK, BOSS_RECEIVED, TARGETS, BOSS_INDEX
     BOSS = boss
+    if unspecified:
+        legends = DATA.lair_legends()
+        if boss not in legends:
+            raise ValueError(f"{boss} 不在还能遇到的神兽里：{legends}")
+        BOSS_INDEX = legends.index(boss)
     BOSS_FIRST, BOSS_AVERAGE, BOSS_ATTACK, BOSS_RECEIVED = _tables(boss)
     if first:
         wanted = np.array([RENTALS.index(name) for name in first])
@@ -358,8 +365,8 @@ def _construct(target: int, count: int) -> np.ndarray:
 def scan(seeds: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """一批 seed 的总分：(能算的 seed, 总分)。顺序和 Lair._picks 一样，打分和 Planner.best 一样。"""
     rng = _Rng(seeds)
-    rng.draw(FIRST_DRAW_TOP)
-    valid = np.ones(len(seeds), dtype=bool)
+    first = rng.draw(FIRST_DRAW_TOP)
+    valid = np.ones(len(seeds), dtype=bool) if BOSS_INDEX is None else first == BOSS_INDEX
     used: list[np.ndarray] = []
 
     def pick() -> np.ndarray:
@@ -607,13 +614,16 @@ def _describe(seed: int, total: float) -> str:
 def main(
     boss: str,
     first: tuple[str, ...],
+    unspecified: bool,
     workers: int,
     top: int,
     minutes: float | None,
     start_floor: float,
 ) -> None:
-    _setup(boss)
+    _setup(boss, unspecified=unspecified)
     print(f"首领 {BOSS}，开头抽数的上限 {FIRST_DRAW_TOP}，留总分最高的 {top} 个", flush=True)
+    if unspecified:
+        print(f"只留选「不指定」时首领是 {boss} 的 seed（还能遇到的神兽里第 {BOSS_INDEX} 只）", flush=True)
     if first:
         print(f"只试租借第 1 只是 {'、'.join(first)} 的 seed", flush=True)
     best: list[tuple[float, int]] = []
@@ -621,7 +631,7 @@ def main(
     estimates: dict[int, float] = {}
     tried = 0
     started = reported = time.time()
-    with multiprocessing.Pool(workers, _setup, (boss, first)) as pool:
+    with multiprocessing.Pool(workers, _setup, (boss, first, unspecified)) as pool:
         pending: list = []
         try:
             while minutes is None or time.time() - started < minutes * 60:
@@ -667,6 +677,11 @@ if __name__ == "__main__":
         default="",
         help="租借第 1 只指定成这几只里的一只，name_id 用逗号隔开；不给就随机试",
     )
+    parser.add_argument(
+        "--unspecified",
+        action="store_true",
+        help="只留选「不指定」时首领就是 --boss 的 seed",
+    )
     parser.add_argument("--workers", type=int, default=4, help="同时用几个进程算，默认 4")
     parser.add_argument("--top", type=int, default=10, help="留总分最高的几个，默认 10")
     parser.add_argument("--minutes", type=float, default=None, help="跑多少分钟，不给就一直跑")
@@ -680,6 +695,7 @@ if __name__ == "__main__":
     main(
         arguments.boss,
         tuple(name for name in arguments.first.split(",") if name),
+        arguments.unspecified,
         arguments.workers,
         arguments.top,
         arguments.minutes,

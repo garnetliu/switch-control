@@ -81,19 +81,27 @@ def _catch_pokemon(sw: LairSession, boss: bool) -> None:
     )
 
     max_turns = 30
+    # 按左这么久球的名字都没变，就是包里只有这一种球
+    switch_timeout = 5.0
     for _ in range(max_turns):
         name = image.read_text(sw.config.rects.ball_name, label="球的名字").strip()
         if ball in name:
             break
-        image = press_until(
-            sw,
-            lambda: sw.controller.click("DLEFT", 0),
-            lambda screen, before=name: (
-                screen.read_text(sw.config.rects.ball_name, label="球的名字").strip()
-                not in ("", before)
-            ),
-            "换到左边那种球",
-        )
+        try:
+            image = press_until(
+                sw,
+                lambda: sw.controller.click("DLEFT", 0),
+                lambda screen, before=name: (
+                    screen.read_text(sw.config.rects.ball_name, label="球的名字").strip()
+                    not in ("", before)
+                ),
+                "换到左边那种球",
+                timeout=switch_timeout,
+            )
+        except TimeoutError:
+            logging.warning(f"没有{ball}，也没有别的球，扔现在选中的{name}")
+            ball = name
+            break
     else:
         name = image.read_text(sw.config.rects.ball_name, label="球的名字").strip()
         logging.warning(f"翻了 {max_turns} 下也没找到{ball}，扔现在选中的{name}")

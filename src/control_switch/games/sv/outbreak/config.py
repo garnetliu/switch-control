@@ -11,16 +11,17 @@ class OutbreakConfig(SvConfig):
 
     # ---- 刷哪一个 ----
     # 用哪张地图的第几个大量出现（从 0 数）：「帕底亚」「北上乡」「蓝莓学园」。人要在这张地图上
-    region = "北上乡"
+    region = "蓝莓学园"
     index = 0
     # 要刷的宝可梦，写简体中文名。重启时在标题画面把这个大量出现的种类改成它；空着就不改种类
-    species = "斯魔茶"
+    species = "球球海狮"
     # 形态编号，和种类一起改。斯魔茶 0 是冒牌货、1 是真品。species 空着时不改
-    form = 1
+    form = 0
     # 把这个大量出现挪到哪里，x、y、z。重启时在标题画面把它的中心和人的坐标都改成这里，进游戏人就站在中心；
-    # None 就不挪，人要自己站到中心。要挑环境对得上的刷新点，不然刷不出来：斯魔茶只在竹林刷，
-    # 这是北上乡竹林里的一个刷新点（北上乡的竹林刷新点都在 x 1354~1742、z -746~-530 之间）
-    center: tuple[float, float, float] | None = (1554.752, 107.916, -657.982)
+    # None 就不挪，人要自己站到中心。要挑环境对得上的刷新点，不然刷不出来：敲音猴在蓝莓学园海岸区的草地、沙地刷
+    # （Serebii 大量出现表写的是 Prairie、Desert），只在海岸区东南角。这是海岸区（outbreak_point_su2 的 area_no 2）
+    # 东南角一个离水和墙都远的沙地（i_biome 4）刷新点
+    center: tuple[float, float, float] | None = (1556.929, 151.746, -1023.970)
     # 人比中心高多少（也是抓的时候人比闪光高多少），免得卡进地里
     center_height = 0.5
     # 只有这些种类的闪光才去抓，写简体中文名；空着就是任何闪光都抓（有没有证章、体型多大都抓）
@@ -41,8 +42,8 @@ class OutbreakConfig(SvConfig):
     # ---- 三明治 ----
     # 做哪个三明治：食力里除了闪耀力、称号力之外的那一种（「遭遇力」「大大力」「小小力」），和食力的属性。
     # 属性要和刷的宝可梦一样。做法在 data/sandwiches.json 里。sandwich_power 空着就不做三明治
-    sandwich_power = "小小力"
-    sandwich_type = "草"
+    sandwich_power = "大大力"
+    sandwich_type = "水"
     # 三明治的效果 30 分钟，吃了多少秒之后重新做
     sandwich_seconds = 28 * 60
 
