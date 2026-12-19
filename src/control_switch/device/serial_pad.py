@@ -1,5 +1,6 @@
 """用单片机（伊机控固件）按键：电脑通过 TTL 串口发报文，单片机当成手柄插在 Switch 底座上。"""
 
+import logging
 import time
 from typing import ClassVar, Protocol
 
@@ -207,21 +208,32 @@ class SerialPad(Controller):
             self._port.close()
 
     def _send(self, packet: bytes) -> None:
-        """补够和上一个报文的间隔，发出去，读回应，不是 FF 抛 ConnectionError。"""
+        """补够和上一个报文的间隔，发出去，读回应。
+
+        回 FE 抛 ConnectionError；回的不是 FF 就清掉串口里没读的，把同一个报文重发，重发完还不对抛 ConnectionError。
+        报文是手柄的完整状态，重发同一个不会多按一次键。
+        """
         # 两个报文之间至少隔多久（伊机控电脑端的最小间隔）
         min_gap = 0.03
         ok, busy = 0xFF, 0xFE
-        if self._last_sent is not None:
-            wait = min_gap - (time.monotonic() - self._last_sent)
-            if wait > 0:
-                time.sleep(wait)
-        self._port.write(packet)
-        reply = self._port.read(1)
-        self._last_sent = time.monotonic()
-        if reply == bytes([ok]):
-            return
-        if reply == bytes([busy]):
-            raise ConnectionError("单片机回 FE：它还在跑里面存的脚本，没有收按键")
+        # 回应不对时最多重发几次（真机 2026-11-30、2026-12-08 各偶发一次收到 01）
+        resends = 2
+        reply = b""
+        for left in range(resends, -1, -1):
+            if self._last_sent is not None:
+                wait = min_gap - (time.monotonic() - self._last_sent)
+                if wait > 0:
+                    time.sleep(wait)
+            self._port.write(packet)
+            reply = self._port.read(1)
+            self._last_sent = time.monotonic()
+            if reply == bytes([ok]):
+                return
+            if reply == bytes([busy]):
+                raise ConnectionError("单片机回 FE：它还在跑里面存的脚本，没有收按键")
+            if left:
+                logging.warning(f"单片机回应不对，收到 {self._describe(reply)}，重发这个报文")
+                self._port.reset_input_buffer()
         raise ConnectionError(f"单片机回应不对，收到 {self._describe(reply)}")
 
 

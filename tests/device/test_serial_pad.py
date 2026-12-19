@@ -242,12 +242,26 @@ def test_empty_reply_raises_connection_error(clock: Clock) -> None:
         pad.click("A", 0)
 
 
-def test_other_reply_raises_connection_error_naming_the_byte(clock: Clock) -> None:
-    """报文回 00（既不是 FF 也不是 FE）：抛 ConnectionError，报错里有收到的字节。"""
-    pad, _ = make_pad(clock, [b"\x00"])
+def test_other_reply_three_times_raises_connection_error_naming_the_byte(clock: Clock) -> None:
+    """报文连着 3 次回 00（既不是 FF 也不是 FE）：同一个报文发了 3 次，抛 ConnectionError，报错里有收到的字节。"""
+    pad, port = make_pad(clock, [b"\x00"] * 3)
     with pytest.raises(ConnectionError) as error:
         pad.click("A", 0)
     assert "00" in str(error.value)
+    assert len(port.writes) == 3
+    assert len(set(port.writes)) == 1
+
+
+def test_other_reply_once_resends_the_same_packet_without_error(clock: Clock) -> None:
+    """按下的报文回了一次 01，重发回 FF：不抛错，按下的报文发了两次，后面照常发中立报文。
+
+    防的是：真机上偶发收到 01，孵蛋脚本跑了 11 个小时停在这里（2026-12-08）。
+    """
+    pad, port = make_pad(clock, [b"\x01", OK, OK])
+    pad.click("A", 0)
+    assert len(port.writes) == 3
+    assert port.writes[0] == port.writes[1]
+    assert port.writes[2] != port.writes[0]
 
 
 # ---------- 间隔 ----------
