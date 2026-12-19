@@ -14,8 +14,10 @@ class SandwichResult(Screen):
     description = "三明治的结果"
     # 第一行食力的名字
     FIRST_POWER: Rect = ((0.645, 0.04), (0.76, 0.085))
-    # 插好签子按 A 之后，吃的动画放约 15 秒才出来
-    interval = 20.0
+    # 插好签子之后一直按 A 跳过展示的动画，每按一下多久没出来就再按；吃的动画不能跳过，这时按 A 没反应
+    interval = 1.0
+    # 插好签子到结果画面最多几秒：不跳过展示要 46 秒
+    timeout = 90.0
 
     def _check(self, screenshot: Screenshot) -> bool:
         return screenshot.has_text(self.FIRST_POWER, "力", label="得到的食力")

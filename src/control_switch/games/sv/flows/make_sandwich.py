@@ -35,7 +35,9 @@ class MakeSandwich(Flow[Session[BaseConfig], None]):
     3. 馅料一片一片放：张开的手挪到盘子上，按住 A 抓起来，挪到面包上的下一个位置松开。
        「加上面包」的提示出来就是盘子空了：游戏自己让手抓着上面那片面包，挪到 BREAD 按 A 放下，
        再按 A 插签子。
-    4. 吃的动画放完出结果画面，按 A 回到野餐。回到野餐后不能再按 A，会打开桌子的菜单。
+    4. 插好签子之后先放展示的动画（按 A 能跳过），再放吃的动画（不能跳过，按 A 没反应），然后出结果画面。
+       一直按 A 到结果画面或者野餐：认出结果画面就按 A 回到野餐；没截到结果画面已经回到野餐就停。
+       回到野餐后不能再按 A，会打开桌子的菜单。
 
     照 PokemonAutomation 的 run_sandwich_maker，只做一种馅料、一个盘子（正中间）。
     """
@@ -58,10 +60,6 @@ class MakeSandwich(Flow[Session[BaseConfig], None]):
     STICK_GAIN = 0.25
     # 挪一次手最多推几次摇杆，还没到就报错
     MAX_PUSHES = 50
-    # 插签子之后先放展示的动画，不按 A 会一直放；按 A 跳过之后放吃的动画，吃的不能跳过。
-    # 展示的动画没有能认的画面，插签子那一下算在内固定按几次 A、每次隔几秒
-    SKIP_PRESSES = 16
-    SKIP_INTERVAL = 1.0
 
     def __init__(
         self,
@@ -150,11 +148,9 @@ class MakeSandwich(Flow[Session[BaseConfig], None]):
         raise RuntimeError(f"推了 {self.MAX_PUSHES} 次摇杆，手还没挪到 {target}")
 
     def _finish(self) -> None:
-        """上面那片面包挪到正中放下、插签子、跳过展示的动画，等吃完的结果画面，按 A 回到野餐。"""
+        """上面那片面包挪到正中放下、插签子，一直按 A 跳过展示的动画，到结果画面按 A 回到野餐。"""
         self._move_hand(grabbing=True, target=self.BREAD, stop_at_bread_hint=False)
         self.press_until(lambda: self._press("A"), SandwichPickHint())
-        for _ in range(self.SKIP_PRESSES):
-            self._press("A")
-            self._sw.pause(self.SKIP_INTERVAL)
-        self.press_until(lambda: self._press("A"), SandwichResult())
-        self.press_until(lambda: self._press("A"), Picnic())
+        reached = self.press_until(lambda: self._press("A"), SandwichResult(), Picnic())
+        if isinstance(reached, SandwichResult):
+            self.press_until(lambda: self._press("A"), Picnic())

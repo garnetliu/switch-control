@@ -3,9 +3,12 @@
 import logging
 
 from control_switch.config import BaseConfig
-from control_switch.flows import Flow, RestartToTitle, ReturnToGame
 from control_switch.screens import BlackScreen
 from control_switch.session import Session
+
+from .flow import Flow
+from .restart_to_title import RestartToTitle
+from .return_to_game import ReturnToGame
 
 
 class RestartGame(Flow[Session[BaseConfig], None]):

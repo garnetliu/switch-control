@@ -5,6 +5,7 @@
 
 from .restart_game import RestartGameScript
 from .script import Script
+from .sv.incubator import IncubatorScript
 from .sv.outbreak import OutbreakScript
 
-__all__ = ["OutbreakScript", "RestartGameScript", "Script"]
+__all__ = ["IncubatorScript", "OutbreakScript", "RestartGameScript", "Script"]

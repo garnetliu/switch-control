@@ -148,6 +148,10 @@ class Screenshot:
         """区域内指定颜色的像素占比是否超过 min_ratio。"""
         return self.color_ratio(rect, lower, upper, label=label) > min_ratio
 
+    def color_spread(self, rect: Rect, *, label: str) -> float:
+        """区域内 B、G、R 三个通道各自的标准差加起来：一片纯色接近 0，有图案就大。"""
+        return float(np.std(self._area(rect, label), axis=(0, 1)).sum())
+
     def is_black(self) -> bool:
         """是不是黑屏：亮度不超过 50 的像素占比至少 98%，并且亮度的标准差不超过 10。只看当前这一张。"""
         dark_value, dark_ratio, dark_std = 50, 0.98, 10
@@ -255,6 +259,25 @@ class Screenshot:
         scores = cv2.matchTemplate(area, pattern, cv2.TM_SQDIFF_NORMED, mask=mask)
         # 带透明通道时，挪到全黑的地方分母是 0，算出来不是数，当作一点都不像
         return 1 - float(np.nan_to_num(scores, nan=1.0, posinf=1.0).min())
+
+    def template_score(self, rect: Rect, template: "Screenshot", *, label: str) -> float:
+        """template 在 rect 里最像的位置有多像，-1 到 1（OpenCV 的 matchTemplate，TM_CCOEFF_NORMED）。
+
+        template 是从 720p 截图上裁下来的小图，比 rect 小，在 rect 里挪着找；这张图不是 720 行时按高度等比缩放。
+        template 有透明通道时只比不透明的像素。整块颜色一样的地方算不出来，当作 0。
+        """
+        area = self._area(rect, label)
+        pattern, mask = template.bgr, template.mask
+        scale = self.bgr.shape[0] / 720
+        if scale != 1:
+            size = (round(pattern.shape[1] * scale), round(pattern.shape[0] * scale))
+            pattern = cv2.resize(pattern, size, interpolation=cv2.INTER_AREA)
+            if mask is not None:
+                mask = cv2.resize(mask, size, interpolation=cv2.INTER_NEAREST)
+        if area.shape[0] < pattern.shape[0] or area.shape[1] < pattern.shape[1]:
+            return 0.0
+        scores = cv2.matchTemplate(area, pattern, cv2.TM_CCOEFF_NORMED, mask=mask)
+        return float(np.nan_to_num(scores, nan=0.0, posinf=0.0, neginf=0.0).max())
 
     def find_shape(
         self,

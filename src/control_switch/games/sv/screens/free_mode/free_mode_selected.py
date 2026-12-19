@@ -7,7 +7,7 @@ from .free_mode import FreeMode
 
 
 class FreeModeSelected(FreeMode):
-    """自由模式，左边列表里黄色的那一行写的是 name。
+    """自由模式，左边列表里黄色的那一行写的是 name，一个字都不差。
 
     列表一屏 10 行，光标那一行整行是黄色；翻到别处时光标停在哪一行都有可能，所以每行都看。
     """
@@ -41,7 +41,8 @@ class FreeModeSelected(FreeMode):
                 self._row(index, self.ROW_X), (20, 150, 180), (35, 255, 255), label="列表的光标"
             )
             if yellow > self.CURSOR_MIN:
+                # 名字要完全一样：「秘传：甜味料」和「秘传：辣味料」只差一个字，按相似度比会认错
                 return screenshot.has_text(
-                    self._row(index, self.NAME_X), self.name, label="光标那一行的名字"
+                    self._row(index, self.NAME_X), self.name, 1.0, label="光标那一行的名字"
                 )
         return False

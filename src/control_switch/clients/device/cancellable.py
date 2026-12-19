@@ -1,7 +1,8 @@
 """取图、按键、读写内存外面包的一层：每次调用之前看一眼叫停的信号，已经叫停就抛 CancelledError，不再发命令。
 
 检查在两条命令之间做，不会把一条命令打断在一半（USB 命令发到一半被打断，下次就连不上）。
-close 不检查：叫停之后设备照样要关。
+close 和松开按键、摇杆（release、release_stick）不检查：叫停之后设备照样要关，
+按住的键也要松开，不然机器上会一直按着（转圈的摇杆停了脚本人还在转）。
 """
 
 import threading
@@ -48,7 +49,6 @@ class CancellableController(Controller):
         self._controller.press(button)
 
     def release(self, button: Button) -> None:
-        _check(self._cancelled)
         self._controller.release(button)
 
     def press_stick(self, side: Side, x: int, y: int) -> None:
@@ -56,7 +56,6 @@ class CancellableController(Controller):
         self._controller.press_stick(side, x, y)
 
     def release_stick(self, side: Side) -> None:
-        _check(self._cancelled)
         self._controller.release_stick(side)
 
     def close(self) -> None:

@@ -1,9 +1,9 @@
 """RestartGameScript：重启游戏怎么运行。"""
 
 from control_switch.clients import Device
+from control_switch.flows import RestartGame
 from control_switch.games.script import Script
 
-from .flows import RestartGame
 from .session import RestartGameSession
 
 
