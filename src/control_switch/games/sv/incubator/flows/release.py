@@ -25,15 +25,13 @@ class Release(Flow[IncubatorSession, IncubatorSwitch, str]):
     """孵蛋队伍孵完之后，在盒子画面里开始：
 
     1. 放蛋的盒子里一只都没有：换回野餐队伍，存档，去拿蛋。
-    2. 读锚点盒子第 0 行第 1 列的亲代。亲代的特性、六项、性格没有全和目标一样，就读放蛋的盒子里每一只的全部，
+    2. 亲代用 switch 里记的（initialize 读的，换亲代后更新）。亲代的特性、六项、性格没有全和目标一样，就读放蛋的盒子里每一只的全部，
        找比亲代好的（比 Mon.matched）；全一样了就不用再换亲代，每一只只看种类和闪光，是闪光才读全部。
     3. 闪光的都要留，发通知。
        - 没有要留的，也不用换亲代：重启游戏回到上次存档（换回野餐队伍之后存的），去拿蛋。
        - 否则：要换亲代就换，要留的放到留东西的盒子，其余的都放生，换回野餐队伍，存档，去拿蛋。
     盒子里的蛋不读、不动。
     """
-
-    PARENT = Cursor("slots", 0, 1)
 
     def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch):
         super().__init__(sw, switch)
@@ -44,11 +42,10 @@ class Release(Flow[IncubatorSession, IncubatorSwitch, str]):
         if not slots:
             logging.info("放蛋的盒子里没有宝可梦，换回野餐队伍去拿蛋")
             return self._finish()
-        BoxGoto(self._sw, self._switch, boxes.anchor).run()
-        BoxMoveCursor(self._sw, self._switch, self.PARENT).run()
-        parent = ReadMon(self._sw, self._switch, full=True).run()
-        logging.info(f"亲代：{parent}")
-        # full=True 时读到了全部，matched 一定有
+        parent = self._switch.parent
+        if parent is None:
+            raise RuntimeError("还没有读亲代，要先跑 initialize")
+        # initialize 读亲代和换上的新亲代都读了全部，matched 一定有
         assert parent.matched is not None
         read_all = parent.matched != self._sw.full_match
         mons = self._read_box(slots, read_all=read_all)
@@ -76,6 +73,7 @@ class Release(Flow[IncubatorSession, IncubatorSwitch, str]):
         if better is not None:
             logging.info(f"换亲代：{better[1]}")
             SwapParent(self._sw, self._switch, better[0], parent, better[1]).run()
+            self._switch.parent = better[1]
         if keeps:
             self._keep(keeps)
         BoxGoto(self._sw, self._switch, boxes.egg).run()

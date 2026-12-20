@@ -8,17 +8,18 @@ from control_switch.games.sv.flows import BackToMainMenu
 from ..clients import IncubatorSwitch
 from ..screens import Box, BoxChanged
 from ..session import IncubatorSession
-from ..types import Boxes, Cursor, TeamType
+from ..types import Boxes, Cursor, Mon, TeamType
 from .box_goto import BoxGoto
 from .box_move_cursor import BoxMoveCursor
 from .count_eggs import CountEggs
 from .open_box import OpenBox
 from .read_ability import ReadAbility
+from .read_mon import ReadMon
 from .read_species import ReadSpecies
 
 
 class Initialize(Flow[IncubatorSession, IncubatorSwitch, str]):
-    """退到主菜单打开盒子，看队伍是什么队伍、找到三个盒子、数放蛋的盒子和队伍里的蛋，记在 switch 上。
+    """退到主菜单打开盒子，看队伍是什么队伍、找到三个盒子、读亲代、数放蛋的盒子和队伍里的蛋，记在 switch 上。
 
     队伍是什么就去做什么：拿蛋队伍去 fetch，孵蛋队伍去 hatch；孵蛋队伍但没有蛋了，去 release。
     没有蛋但队伍里有孵完还没放回盒子的，也去 hatch，由它放回去。停在放蛋的盒子里。
@@ -26,6 +27,8 @@ class Initialize(Flow[IncubatorSession, IncubatorSwitch, str]):
 
     # 往前看几个盒子找锚点
     ANCHOR_SEARCH = 3
+    # 孵蛋队伍时亲代在锚点盒子的这一格，拿蛋队伍时在队伍第 1 行（见 SwapTeam）
+    PARENT = Cursor("slots", 0, 1)
 
     def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch):
         super().__init__(sw, switch)
@@ -37,6 +40,8 @@ class Initialize(Flow[IncubatorSession, IncubatorSwitch, str]):
         switch.team = self._read_team()
         switch.boxes = self._find_boxes(current, switch.team)
         logging.info(f"队伍是 {switch.team}，盒子是 {switch.boxes}")
+        switch.parent = self._read_parent(switch.team)
+        logging.info(f"亲代：{switch.parent}")
         BoxGoto(self._sw, self._switch, switch.boxes.egg).run()
         eggs = CountEggs(self._sw, self._switch).run()
         switch.eggs = len(eggs.slots) + eggs.party
@@ -60,6 +65,16 @@ class Initialize(Flow[IncubatorSession, IncubatorSwitch, str]):
             if species == self._sw.config.ditto_name:
                 return TeamType.FETCH
         return TeamType.HATCH
+
+    def _read_parent(self, team: TeamType) -> Mon:
+        """读亲代的全部：拿蛋队伍在队伍第 1 行，孵蛋队伍在锚点盒子 PARENT 那一格。"""
+        if team == TeamType.FETCH:
+            slot = Cursor("party", 1, 0)
+        else:
+            BoxGoto(self._sw, self._switch, self._switch.boxes.anchor).run()
+            slot = self.PARENT
+        BoxMoveCursor(self._sw, self._switch, slot).run()
+        return ReadMon(self._sw, self._switch, full=True).run()
 
     def _hatched_in_party(self) -> bool:
         """队伍第 2 只有宝可梦：孵蛋队伍孵完一批还没放回盒子（中途停了）。"""

@@ -4,7 +4,7 @@ import threading
 
 from control_switch.clients import MachineLock, Switch
 
-from ..types import Boxes, TeamType
+from ..types import Boxes, Mon, TeamType
 
 
 class IncubatorSwitch(Switch):
@@ -16,6 +16,8 @@ class IncubatorSwitch(Switch):
         self.team = TeamType.FETCH
         # 用到的三个盒子
         self.boxes = Boxes("", "", "")
+        # 亲代：initialize 读出来，换亲代后改成新的
+        self.parent: Mon | None = None
         # 还要孵的蛋：放蛋的盒子和队伍里的蛋
         self.eggs = 0
         # 队伍里还剩几个蛋：换蛋时数出来，每孵出一个减 1
