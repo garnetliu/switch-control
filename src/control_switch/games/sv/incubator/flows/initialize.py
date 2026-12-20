@@ -6,7 +6,7 @@ from control_switch.flows import Flow
 from control_switch.games.sv.flows import BackToMainMenu
 
 from ..clients import IncubatorSwitch
-from ..screens import Box
+from ..screens import Box, BoxChanged
 from ..session import IncubatorSession
 from ..types import Boxes, Cursor, TeamType
 from .box_goto import BoxGoto
@@ -67,22 +67,28 @@ class Initialize(Flow[IncubatorSession, IncubatorSwitch, str]):
         BoxMoveCursor(self._sw, self._switch, slot).run()
         return self.detect(Box(), required=True).occupied(slot)
 
-    def _find_boxes(self, current: int, team: TeamType) -> Boxes:
-        """从 current 开始往前看第一格，找到锚点盒子（放亲代和带队宝可梦的盒子），返回它和后面两个盒子。
+    def _find_boxes(self, current: str, team: TeamType) -> Boxes:
+        """从名字是 current 的盒子开始往前看第一格，找到锚点盒子（放亲代和带队宝可梦的盒子），
+        再往后换两个盒子，返回这三个盒子的名字。
 
         拿蛋队伍的锚点盒子第一格是带队的火焰之躯，孵蛋队伍的是从野餐队伍换下来的百变怪。
         往前看了 ANCHOR_SEARCH 个盒子都不是抛 RuntimeError。
         """
-        count = self._sw.config.box_count
+        controller = self._switch.controller
+        name_bar = Cursor("other", 0, 0)
         for index in range(self.ANCHOR_SEARCH):
             if index > 0:
-                # 前一个盒子；第一个盒子往前是最后一个
-                current = (current - 2) % count + 1
-                BoxGoto(self._sw, self._switch, current).run()
+                BoxMoveCursor(self._sw, self._switch, name_bar).run()
+                current = self.press_until(
+                    lambda: controller.click("L", 0), BoxChanged(current)
+                ).name()
             slot = Cursor("slots", 0, 0)
             BoxMoveCursor(self._sw, self._switch, slot).run()
             if self.detect(Box(), required=True).occupied(slot) and self._is_anchor(team):
-                return Boxes(current, current % count + 1, (current + 1) % count + 1)
+                BoxMoveCursor(self._sw, self._switch, name_bar).run()
+                egg = self.press_until(lambda: controller.click("R", 0), BoxChanged(current)).name()
+                keep = self.press_until(lambda: controller.click("R", 0), BoxChanged(egg)).name()
+                return Boxes(current, egg, keep)
         raise RuntimeError(
             f"队伍是 {team}，往前看了 {self.ANCHOR_SEARCH} 个盒子，第一格都不对，找不到锚点盒子"
         )

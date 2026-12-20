@@ -20,7 +20,7 @@ class MoveItem(Flow[IncubatorSession, IncubatorSwitch, None]):
     翻到目标盒子，光标移到目标上按 A 放下。
     """
 
-    def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch, box: int, target: Cursor):
+    def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch, box: str, target: Cursor):
         super().__init__(sw, switch)
         self._box = box
         self._target = target

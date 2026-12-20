@@ -23,14 +23,14 @@ class Judgement(StrEnum):
 
 
 class Boxes(NamedTuple):
-    """用到的三个相邻的盒子编号。"""
+    """用到的三个相邻盒子的名字，按这个顺序从左往右。"""
 
     # 锚点：放亲代和带队宝可梦的盒子
-    anchor: int
+    anchor: str
     # 放蛋的盒子，在锚点后面
-    egg: int
+    egg: str
     # 放留下来的（闪光）的盒子，在放蛋的盒子后面
-    keep: int
+    keep: str
 
 
 class Cursor(NamedTuple):

@@ -8,17 +8,9 @@ from control_switch.flows import Flow
 from control_switch.games.sv.screens import Dialog, DialogPrompt
 from control_switch.types import Button
 
-from ..clients import IncubatorSwitch
+from ..clients import BasketNotFoundError, IncubatorSwitch
 from ..screens import BasketQuiet, PicnicChatHintGone
 from ..session import IncubatorSession
-
-
-class BasketNotFoundError(RuntimeError):
-    """和篮子说话时连着 MAX_QUIET 次都没有对话框；collected 是到这时一共收到的蛋数。"""
-
-    def __init__(self, collected: int):
-        super().__init__("连着几次都没有对话框，找不到篮子，请确认游戏设置里「镜头辅助」是开的")
-        self.collected = collected
 
 
 class CollectEggs(Flow[IncubatorSession, IncubatorSwitch, int]):

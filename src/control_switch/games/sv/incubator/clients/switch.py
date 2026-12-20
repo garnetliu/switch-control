@@ -15,7 +15,7 @@ class IncubatorSwitch(Switch):
         # 当前队伍是孵蛋队伍还是拿蛋的野餐队伍
         self.team = TeamType.FETCH
         # 用到的三个盒子
-        self.boxes = Boxes(-1, -1, -1)
+        self.boxes = Boxes("", "", "")
         # 还要孵的蛋：放蛋的盒子和队伍里的蛋
         self.eggs = 0
         # 队伍里还剩几个蛋：换蛋时数出来，每孵出一个减 1

@@ -89,7 +89,7 @@ class Release(Flow[IncubatorSession, IncubatorSwitch, str]):
             ReleaseOne(self._sw, self._switch, slot.col, name).run()
         return self._finish()
 
-    def _occupied(self, box: int) -> list[Cursor]:
+    def _occupied(self, box: str) -> list[Cursor]:
         """翻到 box 盒子，光标移到盒子名上（不挡住格子），看哪些格子有宝可梦或蛋。"""
         BoxGoto(self._sw, self._switch, box).run()
         BoxMoveCursor(self._sw, self._switch, Cursor("other", 0, 0)).run()

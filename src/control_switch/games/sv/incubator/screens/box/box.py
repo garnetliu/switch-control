@@ -1,6 +1,5 @@
 """Box：盒子画面。"""
 
-import re
 import unicodedata
 from functools import cache
 from pathlib import Path
@@ -18,7 +17,7 @@ class Box(Screen):
 
     光标在哪、拿没拿着宝可梦、在哪个模式，这几样都不变（右下的「X 切换模式」会变，不看）。
     打开盒子时画面先半透明地闪一下、黑屏，才真正出来，所以要稳定一会才算。
-    给流程读认出盒子画面的那张图上的东西：盒子编号、光标位置、格子有没有宝可梦、蛋。
+    给流程读认出盒子画面的那张图上的东西：盒子名、光标位置、格子有没有宝可梦、蛋。
     相邻两格横向隔 0.0656、纵向隔 0.1167，队伍每一行和盒子每一行一样高。
     """
 
@@ -39,16 +38,18 @@ class Box(Screen):
     # 左上角的「整理」、右下角的「返回」
     ORGANIZE: Rect = ((170 / 1920, 15 / 1080), (243 / 1920, 55 / 1080))
     BACK: Rect = ((1828 / 1920, 1018 / 1080), (1895 / 1920, 1058 / 1080))
-    # 盒子名，读盒子编号
-    TITLE: Rect = ((0.34, 0.11), (0.56, 0.165))
+    # 盒子名那一栏
+    NAME: Rect = ((0.34, 0.11), (0.56, 0.165))
     # 光标是一个空心的倒三角箭头（从 1080p 截图上裁下来的缩成 720p），透明的地方不比
     ARROW = Path(__file__).with_name("cursor_arrow.png")
     ARROW_MIN_SCORE = 0.8
-    # 格子里有宝可梦或蛋：格子下半截（箭头下面）颜色的标准差。空格是一片纯色，光标停着变黄也是纯色，
-    # 不超过 5；有宝可梦或蛋的至少 93
+    # 格子里有宝可梦或蛋：格子下半截（见 _slot）颜色的标准差。空格是一片纯色，光标停着变黄也是纯色，
+    # 不超过 9；有宝可梦或蛋的至少 77
     SLOT_SPREAD_MIN = 30.0
+    # 整只蛋（从 1080p 截图上裁下来的缩成 720p），背景透明不比；最下面超出格子范围的几行去掉了
     EGG = Path(__file__).with_name("egg.png")
-    EGG_MIN_SCORE = 0.9
+    # 蛋 0.95 左右，光标停着变黄的蛋 0.89；宝可梦和空格不到 0.32
+    EGG_MIN_SCORE = 0.8
 
     def _check(self, screenshot: Screenshot) -> bool:
         # 文字识别最慢，放最后
@@ -68,12 +69,12 @@ class Box(Screen):
             and "返回" in screenshot.read_text(self.BACK, label="返回")
         )
 
-    def number(self) -> int:
-        """盒子编号，读不出「盒子 N」抛 ScreenMismatchError。"""
-        number = self._number(self.screenshot)
-        if number is None:
-            raise self._unreadable("盒子编号")
-        return number
+    def name(self) -> str:
+        """盒子名，读不出抛 ScreenMismatchError。"""
+        name = self._name(self.screenshot)
+        if not name:
+            raise self._unreadable("盒子名")
+        return name
 
     def cursor(self) -> Cursor:
         """光标停在哪。拿起、放下、移动的动画中间箭头会消失，这时读不出来，抛 ScreenMismatchError。"""
@@ -100,32 +101,28 @@ class Box(Screen):
     def eggs(self) -> Eggs:
         """盒子里哪些格子是蛋、队伍里有几个蛋。光标停着的格子里的蛋会被压扁比不出来，光标要先移到格子外面。
 
-        盒子：每一格里找蛋的模板，超过 EGG_MIN_SCORE 的是蛋。队伍：每一行的名字是「蛋」就算一个。
+        盒子和队伍的每一格（见 _slot）里找整只蛋的模板，超过 EGG_MIN_SCORE 的是蛋。
         """
         config = IncubatorConfig
         egg = self._template(self.EGG)
-        slots: list[tuple[int, int]] = []
-        for row in range(config.box_rows):
-            for col in range(config.box_columns):
-                # 第 0 行第 0 列的格子
-                left, top = 0.234 + 0.0656 * col, 0.183 + 0.1167 * row
-                cell = ((left, top), (left + 0.0625, top + 0.111))
-                if self.screenshot.template_score(cell, egg, label="盒子里的蛋") > self.EGG_MIN_SCORE:
-                    slots.append((row, col))
-        # 队伍第 0 行名字的位置，每往下一行加 0.1167
-        party = sum(
-            self.screenshot.read_text(
-                ((0.03, 0.235 + 0.1167 * row), (0.17, 0.29 + 0.1167 * row)), label="队伍里的蛋"
-            ).startswith("蛋")
-            for row in range(config.party_rows)
-        )
-        return Eggs(tuple(slots), party)
+        cells = [
+            Cursor("slots", row, col)
+            for row in range(config.box_rows)
+            for col in range(config.box_columns)
+        ] + [Cursor("party", row, 0) for row in range(config.party_rows)]
+        eggs = [
+            cell
+            for cell in cells
+            if self.screenshot.template_score(self._slot(cell), egg, label="蛋")
+            > self.EGG_MIN_SCORE
+        ]
+        slots = tuple((cell.row, cell.col) for cell in eggs if cell.place == "slots")
+        return Eggs(slots, sum(cell.place == "party" for cell in eggs))
 
-    def _number(self, screenshot: Screenshot) -> int | None:
-        """screenshot 上盒子名里的编号，读不出「盒子 N」是 None。"""
-        text = unicodedata.normalize("NFKC", screenshot.read_text(self.TITLE, label="盒子编号"))
-        match = re.search(r"盒子\s*(\d+)", text)
-        return int(match.group(1)) if match else None
+    def _name(self, screenshot: Screenshot) -> str:
+        """screenshot 上的盒子名，全角字符换成半角、去掉空格，读不出是空字符串。"""
+        text = unicodedata.normalize("NFKC", screenshot.read_text(self.NAME, label="盒子名"))
+        return "".join(text.split())
 
     def _cursor(self, screenshot: Screenshot) -> Cursor | None:
         """screenshot 上光标在哪：每个能停的位置框里找箭头的模板，取最像并且超过 ARROW_MIN_SCORE 的，找不到是 None。"""
@@ -139,15 +136,20 @@ class Box(Screen):
 
     @staticmethod
     def _slot(cursor: Cursor) -> Rect:
-        """队伍或盒子 cursor 那一格的下半截：整格宽，从箭头尖下面到格子底，队伍和盒子一样大。"""
+        """队伍或盒子 cursor 那一格的下半截，队伍和盒子一样大（1080p 上第 0 行、盒子第 0 列）：
+
+        上边在箭头尖下面 y=256；下边 y=316，停在格子底边的边线上面（边线那两行颜色在变，下一行的箭头也会伸进来）；
+        左右各比格子收 12 像素：盒子 x=462～558，队伍 x=274～370。往下一行加 126 像素，盒子往右一列加 126 像素。
+        宝可梦和蛋的图案都在这里面；收窄之后光标停在下一行时弹出的名字标签伸不进来。
+        """
         if cursor.place == "party":
-            left = 0.1365
+            left = 274 / 1920
         elif cursor.place == "slots":
-            left = 0.2365 + 0.0656 * cursor.col
+            left = (462 + 126 * cursor.col) / 1920
         else:
             raise ValueError(f"{cursor} 不是队伍或盒子的格子")
-        top = 0.237 + 0.1167 * cursor.row
-        return ((left, top), (left + 0.0583, top + 0.0537))
+        down = 126 * cursor.row
+        return ((left, (256 + down) / 1080), (left + 96 / 1920, (316 + down) / 1080))
 
     @staticmethod
     @cache
