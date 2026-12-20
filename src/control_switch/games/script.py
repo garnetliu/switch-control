@@ -4,17 +4,14 @@ import logging
 import os
 import signal
 import threading
-import time
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
 from pathlib import Path
 from typing import ClassVar
 
 from control_switch.clients import (
     CancelledError,
-    Device,
     DeviceOpenError,
     GameNotRunningError,
     Log,
@@ -23,16 +20,17 @@ from control_switch.clients import (
     MachineLock,
     MissingDeviceError,
     ScreenError,
+    Switch,
     SwitchesError,
 )
 from control_switch.config import LOCKS_ROOT, BaseConfig
 from control_switch.session import Session
 
 
-class Script[SessionT: Session[BaseConfig]](ABC):
+class Script[SessionT: Session[BaseConfig], SwitchT: Switch](ABC):
     """一个脚本怎么运行：建这次运行的 Session，给 team 里每台机器开一条线程跑 run_machine。
 
-    每个脚本继承 Script[自己的 Session]，写上 NAME、REQUIRES、session_class()、run_machine()。
+    每个脚本继承 Script[自己的 Session, 自己的 Switch]，写上 NAME、REQUIRES、session_class()、switch_class()、run_machine()。
     每台机器的线程里从拿锁、开设备到关设备是一条线：
     拿锁 → 开设备 → 检查脚本要的设备有没有 → 等所有机器都打开 → run_machine → 关设备、放锁。
     一台出错叫停所有机器；收到 Ctrl+C 或终止信号也叫停所有机器。被叫停的线程在下一次调用设备时停下，关掉自己的设备。
@@ -66,12 +64,17 @@ class Script[SessionT: Session[BaseConfig]](ABC):
         """这个脚本的 Session。"""
 
     @classmethod
+    @abstractmethod
+    def switch_class(cls) -> type[SwitchT]:
+        """这个脚本的 Switch：每台机器建一个，脚本运行时这台机器的数据挂在它上面。"""
+
+    @classmethod
     def take(cls, directory: Path) -> None:
         """建一次运行 directory，写好 main.toml。"""
         cls.session_class().take(directory, cls.NAME)
 
     @abstractmethod
-    def run_machine(self, device: Device) -> None:
+    def run_machine(self, switch: SwitchT) -> None:
         """在一台机器上跑这个脚本，在这台机器自己的线程里调。设备由 run() 打开和关掉。"""
 
     def run(self) -> None:
@@ -110,30 +113,32 @@ class Script[SessionT: Session[BaseConfig]](ABC):
         if self._failed:
             raise SystemExit(1)
 
-    def _run_thread(self, switch: str, owner: str, log: Log) -> None:
+    def _run_thread(self, name: str, owner: str, log: Log) -> None:
         """一台机器的线程：开日志和显示日志的「终端」窗口、拿锁、开设备、等所有机器都打开、run_machine，
         最后关设备、放锁、关窗口、关日志。
 
         日志和失败时的截图都在这次运行的目录 runs/<脚本名>/<名字>/<机器名>/ 下：日志在 logs/，截图在 failed/。
         """
         with (
-            log.machine(self.sw.directory / switch / "logs") as path,
-            LogWindow(switch, path),
-            self._handle_errors(switch),
+            log.machine(self.sw.directory / name / "logs") as path,
+            LogWindow(name, path),
+            self._handle_errors(name),
         ):
-            # 打开失败时 Device 自己关掉打开了的、放开锁
-            device = Device(switch, MachineLock(LOCKS_ROOT, switch, owner), self.sw.cancelled)
+            # 打开失败时 Switch 自己关掉打开了的、放开锁
+            switch = self.switch_class()(
+                name, MachineLock(LOCKS_ROOT, name, owner), self.sw.cancelled
+            )
             try:
-                self._check_devices(device)
+                self._check_devices(switch)
                 self._all_opened.wait()
-                self.run_machine(device)
+                self.run_machine(switch)
             finally:
-                self._close_device(switch, device)
+                self._close_device(switch)
 
-    def _check_devices(self, device: Device) -> None:
+    def _check_devices(self, switch: Switch) -> None:
         """这个脚本要的设备（REQUIRES）这台机器有没有，缺了抛 MissingDeviceError，写明缺哪几样。"""
         names = ("操作", "看图", "内存")
-        present = (device.controller, device.image_source, device.memory)
+        present = (switch.controller, switch.image_source, switch.memory)
         missing = [
             name
             for name, needed, item in zip(names, self.REQUIRES, present, strict=True)
@@ -141,7 +146,7 @@ class Script[SessionT: Session[BaseConfig]](ABC):
         ]
         if missing:
             raise MissingDeviceError(
-                f"{self.NAME} 要{'、'.join(missing)}，switches.toml 里 [switch.{device.switch}] 没有"
+                f"{self.NAME} 要{'、'.join(missing)}，switches.toml 里 [switch.{switch.name}] 没有"
             )
 
     @contextmanager
@@ -180,27 +185,18 @@ class Script[SessionT: Session[BaseConfig]](ABC):
         self.sw.cancel(reason)
         self._all_opened.abort()
 
-    def _close_device(self, switch: str, device: Device) -> None:
+    def _close_device(self, switch: Switch) -> None:
         """关掉这台的设备（同时放开锁）。关设备只会抛 OSError（串口、socket），记下来算这台失败。"""
         try:
-            device.close()
+            switch.close()
         except OSError:
             logging.exception("关设备出错")
-            self._failed.append(switch)
+            self._failed.append(switch.name)
 
     def _save_failed_screenshots(self, switch: str, error: ScreenError) -> None:
-        """把那次等待或检查里收到的图按顺序画上检查过的区域，存进这次运行的目录下的 <机器名>/failed/<时间>-<等的画面>/。
-
-        画面的说明里的 / 换成全角的 ／，不然会被当成多一层目录。
-        """
+        """把那次等待或检查里收到的图存进这次运行的目录下的 <机器名>/failed/<时间>-<等的画面>/。"""
         screenshots = error.screenshots
         if not screenshots:
             return
-        expected = error.expected.replace("/", "／")
-        failed = (
-            self.sw.directory / switch / "failed" / f"{time.strftime('%Y%m%d-%H%M%S')}-{expected}"
-        )
-        for index, screenshot in enumerate(screenshots, start=1):
-            taken = datetime.fromtimestamp(screenshot.time)
-            screenshot.save_with_marks(failed / f"{index:03d}-{taken:%H%M%S-%f}.jpg")
+        failed = self.sw.save_screenshots(switch, "failed", error.expected, screenshots)
         logging.error(f"画面不对，收到的 {len(screenshots)} 张图存在 {failed}")

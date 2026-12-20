@@ -4,7 +4,12 @@ import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from control_switch.clients import GameNotRunningError, ScreenMismatchError, WaitTimeoutError
+from control_switch.clients import (
+    GameNotRunningError,
+    ScreenMismatchError,
+    Switch,
+    WaitTimeoutError,
+)
 from control_switch.config import BaseConfig
 from control_switch.screens import (
     CloseSoftwareDialog,
@@ -20,7 +25,7 @@ from .flow import Flow
 from .open_home import OpenHome
 
 
-class ReturnToGame(Flow[Session[BaseConfig], None]):
+class ReturnToGame(Flow[Session[BaseConfig], Switch, None]):
     """按 HOME 到 HOME 菜单，再按 HOME 回到游戏；任何一步等超时，记日志后把 WaitTimeoutError 原样抛出去。
 
     它同时用来确认按键送得到：按了 HOME 画面不变，就报按键没送到。
@@ -39,7 +44,7 @@ class ReturnToGame(Flow[Session[BaseConfig], None]):
             self.wait_for(HomeMenu())
         else:
             with self._button_check("进 HOME 菜单"):
-                OpenHome(self._sw, self._device).run()
+                OpenHome(self._sw, self._switch).run()
         try:
             self.detect(HomeMenuGameRunning(), required=True)
         except ScreenMismatchError as error:
@@ -51,7 +56,7 @@ class ReturnToGame(Flow[Session[BaseConfig], None]):
     def _press_home_until(self, screen: Screen) -> None:
         """按 HOME，直到等到 screen。补按间隔和超时见 screen。"""
         self.press_until(
-            lambda: self._device.controller.click("HOME", 0),
+            lambda: self._switch.controller.click("HOME", 0),
             screen,
         )
 

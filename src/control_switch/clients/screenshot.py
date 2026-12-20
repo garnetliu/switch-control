@@ -11,6 +11,7 @@ import time
 from difflib import SequenceMatcher
 from functools import cache
 from pathlib import Path
+from typing import Literal
 
 import cv2
 import numpy as np
@@ -36,6 +37,8 @@ class Screenshot:
     )
     # 画框的颜色（RGB），区域多了轮流用
     _MARK_COLORS = ((255, 64, 64), (64, 200, 64), (64, 160, 255), (255, 200, 0), (220, 64, 220))
+    # 取线条（Canny）的低、高门槛，压得低：两块颜色只差一点的交界也要取到
+    _LINE_THRESHOLDS = (10, 30)
 
     def __init__(self, picture: Picture, taken: float | None = None):
         """picture: 截图的 JPEG 或 PNG 字节，或者 BGR 数组（采集卡读到的帧）。字节解码失败抛 ValueError。
@@ -212,7 +215,7 @@ class Screenshot:
         (left, top), (right, bottom) = rect
         want = (left * width, top * height, right * width, bottom * height)
         want_area = (want[2] - want[0]) * (want[3] - want[1])
-        lines = cv2.Canny(cv2.cvtColor(self.bgr, cv2.COLOR_BGR2GRAY), 10, 30)
+        lines = self._lines(self.bgr)
         # 线条加粗一圈，断开一两个像素的边也能连成闭合的轮廓
         lines = cv2.dilate(lines, np.ones((3, 3), np.uint8))
         contours, _ = cv2.findContours(lines, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
@@ -230,6 +233,37 @@ class Screenshot:
             inter = overlap_x * overlap_y
             best = max(best, inter / (w * h + want_area - inter))
         return best
+
+    def line_ratio(
+        self, rect: Rect, direction: Literal["horizontal", "vertical"], *, label: str
+    ) -> float:
+        """rect 这一窄条里有没有一条横线或竖线：线经过的地方占多少，0 到 1。
+
+        横线按列数：rect 里一列上有一个像素是线，这一列就算有线；竖线按行数。
+        rect 取几个像素宽，线偏一两个像素也算得上。
+        取线只对 rect 外面再放宽 5 个像素的这一小块做，不对整张图做：快，放宽是为了 rect 边上的线也取得到。
+        """
+        margin = 5
+        self._mark(rect, label)
+        height, width = self.bgr.shape[:2]
+        (left, top), (right, bottom) = rect
+        x0, y0, x1, y1 = (
+            round(left * width),
+            round(top * height),
+            round(right * width),
+            round(bottom * height),
+        )
+        pad_x0, pad_y0 = max(0, x0 - margin), max(0, y0 - margin)
+        lines = self._lines(self.bgr[pad_y0 : y1 + margin, pad_x0 : x1 + margin])
+        inside = lines[y0 - pad_y0 : y1 - pad_y0, x0 - pad_x0 : x1 - pad_x0] > 0
+        axis = 0 if direction == "horizontal" else 1
+        return float(inside.any(axis=axis).mean())
+
+    @classmethod
+    def _lines(cls, bgr: np.ndarray) -> np.ndarray:
+        """取线条（Canny）：是线的像素 255，不是 0。"""
+        low, high = cls._LINE_THRESHOLDS
+        return cv2.Canny(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY), low, high)
 
     def similarity(self, rect: Rect, template: "Screenshot", *, label: str) -> float:
         """rect 这块和 template 有多像，0 到 1：template 是从别的截图的 rect 这块裁下来的图。
@@ -349,6 +383,11 @@ class Screenshot:
         if not ok:
             raise ValueError("无法编码成 JPEG")
         return data.tobytes()
+
+    def save(self, path: Path) -> None:
+        """原样存成图片文件（格式看 path 的后缀），不画检查过的区域。"""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(path), self.bgr)
 
     def save_with_marks(self, path: Path) -> None:
         """把检查过的区域画成框、框旁边写上说明，存成图片文件（格式看 path 的后缀）。出错时用。"""

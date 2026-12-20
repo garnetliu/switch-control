@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 
-from control_switch.clients import Screenshot
+from control_switch.clients import ScreenMismatchError, Screenshot
 
 
 class Screen(ABC):
@@ -10,6 +10,7 @@ class Screen(ABC):
 
     同一个画面有几种状态（某一项被选中、离开这个画面）时，放一个文件夹，每种状态一个类，互相继承。
     流程把对象交给 Flow 的 detect、wait_for、press_until，它们每截一张图调一次 matches。
+    在这个画面上读东西写成画面类的方法，读的是认出这个画面的那张截图（screenshot）。
     出错存哪些图由 Session 管，画面类只判断。用完就扔，下次要用重新建。
     """
 
@@ -21,20 +22,29 @@ class Screen(ABC):
     timeout: float = 60.0
     # 按键之后最多看几秒画面，还没等到就补按（press_until 用）。要比画面出来的时间长，不然第一下生效了还补按
     interval: float = 0.3
-
-    def __init__(self):
-        # 这一段连续满足是从哪张图的时间开始的
-        self._holding_since: float | None = None
+    # 最近一张满足这个画面的截图，没满足过是 None
+    _screenshot: Screenshot | None = None
 
     @abstractmethod
     def _check(self, screenshot: Screenshot) -> bool:
         """这张截图满不满足这个类的条件，只看这一张。子类必须实现，只给 matches 用。"""
 
     def matches(self, screenshot: Screenshot) -> bool:
-        """收一张图，返回等到了没有：_check 连续满足 stable_for 秒才算，中间有一张不满足就重新算。"""
+        """这一张截图是不是这个画面，只看这一张。连续满足 stable_for 秒的计时在 Flow 里。是的话记下这张图。"""
         if not self._check(screenshot):
-            self._holding_since = None
             return False
-        if self._holding_since is None:
-            self._holding_since = screenshot.time
-        return screenshot.time - self._holding_since >= self.stable_for
+        self._screenshot = screenshot
+        return True
+
+    @property
+    def screenshot(self) -> Screenshot:
+        """认出这个画面的那张截图，读东西的方法都读它。还没认出来就用是写错了，抛 RuntimeError。"""
+        if self._screenshot is None:
+            raise RuntimeError(f"还没认出{self.description}，不能读上面的东西")
+        return self._screenshot
+
+    def _unreadable(self, what: str) -> ScreenMismatchError:
+        """读东西的方法读不出 what 时抛的错，带着认出这个画面的那张截图。"""
+        return ScreenMismatchError(
+            f"在{self.description}上读不出{what}", self.description, [self.screenshot]
+        )

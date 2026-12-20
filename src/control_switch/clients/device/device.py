@@ -48,7 +48,7 @@ class Device:
         }
     )
 
-    switch: str
+    name: str
     # 交出去的取图、按键、内存：每次调用之前看一眼叫停的信号
     image_source: ImageSource
     controller: Controller
@@ -68,8 +68,8 @@ class Device:
     # 采集卡在 OpenCV 里的序号，screen = "capture" 时用
     _capture_device: int
 
-    def __init__(self, switch: str, lock: MachineLock, cancelled: threading.Event):
-        """读 switches.toml 里 [switch.<switch>] 的配置，照配置打开设备。
+    def __init__(self, name: str, lock: MachineLock, cancelled: threading.Event):
+        """读 switches.toml 里 [switch.<name>] 的配置，照配置打开设备。
 
         lock 是这台机器已经拿到的锁，交给 Device 管：打开失败或者 close 时放开。
         cancelled 是叫停的信号：设上之后，取图、按键、读写内存的每次调用都抛 CancelledError，不再发命令。
@@ -77,7 +77,7 @@ class Device:
         打开顺序：采集卡、单片机、botbase；后面的失败时先把前面已经打开的关掉，放开锁，再抛错。
         取图、按键、内存都不用 botbase 时不连 botbase；用的几样共用同一个 Botbase，只连一次。
         """
-        self.switch = switch
+        self.name = name
         self._lock = lock
         self._closed = False
         # 打开了的设备，每个只记一次（几样共用的 botbase 也只一次），关的时候用
@@ -122,12 +122,12 @@ class Device:
         except TOMLKitError as error:
             raise SwitchesError(f"{SWITCHES_FILE.name} 格式不对：{error}") from None
         machines = document.get("switch", {})
-        if self.switch not in machines:
+        if self.name not in machines:
             written = "、".join(machines) or "一个都没有"
             raise SwitchesError(
-                f"{SWITCHES_FILE.name} 里没有 [switch.{self.switch}]，现在写了的机器有：{written}"
+                f"{SWITCHES_FILE.name} 里没有 [switch.{self.name}]，现在写了的机器有：{written}"
             )
-        return machines[self.switch]
+        return machines[self.name]
 
     def _read_config(self, table: Mapping[str, Any]) -> None:
         """从这台机器的表里取出各项，写错的项、缺了要写的项抛 SwitchesError。"""
@@ -152,7 +152,7 @@ class Device:
     @property
     def _where(self) -> str:
         """报错里写的这台机器的位置。"""
-        return f"[switch.{self.switch}]"
+        return f"[switch.{self.name}]"
 
     @property
     def _uses_botbase(self) -> bool:

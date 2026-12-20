@@ -2,14 +2,17 @@
 
 import logging
 import threading
+import time
 import tomllib
 from abc import ABC, abstractmethod
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from control_switch.clients import (
     CancelledError,
     RunFileError,
+    Screenshot,
 )
 from control_switch.config import RUN_FILE, BaseConfig
 
@@ -99,3 +102,22 @@ class Session[ConfigT: BaseConfig](ABC):
         """停 seconds 秒（等画面时两次截图之间、流程里要等一段固定时间时）；停的时候被叫停就马上抛 CancelledError。"""
         if self.cancelled.wait(seconds):
             raise CancelledError
+
+    def save_screenshots(
+        self, switch: str, kind: str, label: str, screenshots: list[Screenshot]
+    ) -> Path:
+        """把一组截图按顺序存进这次运行的目录下的 <机器名>/<kind>/<时间>-<label>/，返回这个文件夹。
+
+        第一张画上检查过的区域，其余存原图：框和说明会盖住检查的地方，存原图才能拿来重新算。
+        label 里的 / 换成全角的 ／，不然会被当成多一层目录。
+        """
+        label = label.replace("/", "／")
+        folder = self.directory / switch / kind / f"{time.strftime('%Y%m%d-%H%M%S')}-{label}"
+        for index, screenshot in enumerate(screenshots, start=1):
+            taken = datetime.fromtimestamp(screenshot.time)
+            path = folder / f"{index:03d}-{taken:%H%M%S-%f}.jpg"
+            if index == 1:
+                screenshot.save_with_marks(path)
+            else:
+                screenshot.save(path)
+        return folder

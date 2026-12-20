@@ -2,11 +2,12 @@
 
 from control_switch.flows import Flow
 
+from ..clients import IncubatorSwitch
 from ..screens import EggHatching
 from ..session import IncubatorSession
 
 
-class RideInCircles(Flow[IncubatorSession, None]):
+class RideInCircles(Flow[IncubatorSession, IncubatorSwitch, None]):
     """左摇杆往前推满、右摇杆往右推满、按住左摇杆（冲刺），原地转圈，直到孵化的对话出来。
 
     开始前先把摇杆和左摇杆松开一次：上次停脚本时没松开的话，按住的状态会留在机器上。
@@ -14,7 +15,7 @@ class RideInCircles(Flow[IncubatorSession, None]):
     """
 
     def run(self) -> None:
-        controller = self._device.controller
+        controller = self._switch.controller
         full = controller.STICK_MAX
         self._release()
         try:
@@ -26,7 +27,7 @@ class RideInCircles(Flow[IncubatorSession, None]):
             self._release()
 
     def _release(self) -> None:
-        controller = self._device.controller
+        controller = self._switch.controller
         controller.release("LSTICK")
         controller.release_stick("RIGHT")
         controller.release_stick("LEFT")

@@ -3,19 +3,18 @@
 from control_switch.clients import Screenshot
 
 from ...types import Cursor
-from .box_cursor import BoxCursor
+from .box import Box
 
 
-class BoxCursorAt(BoxCursor):
-    """光标在 target 上，只看一张图。"""
+class BoxCursorAt(Box):
+    """盒子画面上光标在 target 上，只看一张图。"""
 
-    SAME_FRAMES = 1
+    stable_for = 0.0
 
     def __init__(self, target: Cursor):
         super().__init__()
         self._target = target
         self.description = f"盒子的光标在 {target}"
 
-    def _read(self, screenshot: Screenshot) -> Cursor | None:
-        cursor = self._locate(screenshot)
-        return cursor if cursor == self._target else None
+    def _check(self, screenshot: Screenshot) -> bool:
+        return super()._check(screenshot) and self._cursor(screenshot) == self._target

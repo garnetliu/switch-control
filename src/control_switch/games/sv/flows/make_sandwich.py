@@ -4,7 +4,7 @@ import logging
 import math
 from collections.abc import Sequence
 
-from control_switch.clients import Device
+from control_switch.clients import Switch
 from control_switch.config import BaseConfig
 from control_switch.flows import Flow
 from control_switch.session import Session
@@ -26,7 +26,7 @@ from ..screens import (
 )
 
 
-class MakeSandwich(Flow[Session[BaseConfig], None]):
+class MakeSandwich(Flow[Session[BaseConfig], Switch, None]):
     """野餐时走到桌子前，用自由模式挑一种馅料和几样调味料，用第一种签子做三明治，吃完回到野餐。要从 OpenPicnic 开好、桌子摆好的野餐开始。
 
     1. 往前走一点，按 A 打开桌子的菜单，选「做料理」进食谱模式，按 X 换成自由模式。
@@ -64,11 +64,11 @@ class MakeSandwich(Flow[Session[BaseConfig], None]):
     def __init__(
         self,
         sw: Session[BaseConfig],
-        device: Device,
+        switch: Switch,
         filling: str,
         condiments: Sequence[str],
     ) -> None:
-        super().__init__(sw, device)
+        super().__init__(sw, switch)
         self._filling = filling
         self._condiments = tuple(condiments)
 
@@ -80,11 +80,11 @@ class MakeSandwich(Flow[Session[BaseConfig], None]):
         logging.info("三明治吃完了")
 
     def _press(self, button: Button) -> None:
-        self._device.controller.click(button, 0)
+        self._switch.controller.click(button, 0)
 
     def _choose_ingredients(self) -> None:
         """从野餐走到桌子前，进自由模式挑好馅料、调味料、签子，按 A 开始做，等到张开的手出来。"""
-        controller = self._device.controller
+        controller = self._switch.controller
         controller.stick("LEFT", 0, controller.STICK_MAX, self.WALK_SECONDS)
         self.press_until(lambda: self._press("A"), PicnicTableMenu())
         self.press_until(lambda: self._press("A"), RecipeList())
@@ -103,7 +103,7 @@ class MakeSandwich(Flow[Session[BaseConfig], None]):
 
     def _place_fillings(self) -> None:
         """一片一片放馅料，「加上面包」的提示出来就停。三个位置都放了还没出来，等它出来。"""
-        controller = self._device.controller
+        controller = self._switch.controller
         for target in self.TARGETS:
             if not self._move_hand(grabbing=False, target=self.PLATE):
                 return
@@ -125,7 +125,7 @@ class MakeSandwich(Flow[Session[BaseConfig], None]):
         """
         (left, top), (right, bottom) = target
         center_x, center_y = (left + right) / 2, (top + bottom) / 2
-        controller = self._device.controller
+        controller = self._switch.controller
         for _ in range(self.MAX_PUSHES):
             hand = SandwichHand(grabbing)
             if stop_at_bread_hint:

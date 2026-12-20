@@ -1,6 +1,5 @@
 """孵蛋刷闪用到的类型。"""
 
-from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal, NamedTuple
 
@@ -10,6 +9,17 @@ class TeamType(StrEnum):
 
     HATCH = "hatch"
     FETCH = "fetch"
+
+
+class Judgement(StrEnum):
+    """评定页上的判定词和对应的个体值：最棒 31、了不起 30、非常好 26~29、相当好 16~25、一般般 1~15、也许不行 0。"""
+
+    BEST = "最棒"
+    FANTASTIC = "了不起"
+    VERY_GOOD = "非常好"
+    PRETTY_GOOD = "相当好"
+    DECENT = "一般般"
+    NO_GOOD = "也许不行"
 
 
 class Boxes(NamedTuple):
@@ -50,26 +60,10 @@ class Mon(NamedTuple):
     ability: str = ""
     nature: str = ""
     # 评定页六项的判定词，顺序和 iv_target 一样
-    judgements: tuple[str, ...] = ()
+    judgements: tuple[Judgement, ...] = ()
     # 和目标一样的，比较时从前往后比：
     # （特性和 ability_target 一样是 1，不一样或者没设置 ability_target 是 0，
     #   iv_target 里不是「最棒」的对上几项，
     #   性格和 nature_target 一样或者没设置 nature_target 是 1，不一样是 0，
     #   iv_target 里是「最棒」的对上几项）
     matched: tuple[int, int, int, int] | None = None
-
-
-@dataclass
-class Progress:
-    """一台机器孵到哪里了，initialize 读出来，各步骤接着改。"""
-
-    # 当前队伍是孵蛋队伍还是拿蛋的野餐队伍
-    team: TeamType = TeamType.FETCH
-    # 用到的三个盒子
-    boxes: Boxes = field(default_factory=lambda: Boxes(-1, -1, -1))
-    # 还要孵的蛋：放蛋的盒子和队伍里的蛋
-    eggs: int = 0
-    # 队伍里还剩几个蛋：换蛋时数出来，每孵出一个减 1
-    eggs_in_party: int = 0
-    # 队伍里这一批是从放蛋的盒子哪一列装出来的，孵完放回这一列；队伍里没有装着一列时是 -1
-    hatch_column: int = -1

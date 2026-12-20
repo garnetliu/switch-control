@@ -3,11 +3,12 @@
 import logging
 import time
 
-from control_switch.clients import Device, WaitTimeoutError
+from control_switch.clients import WaitTimeoutError
 from control_switch.flows import Flow
 from control_switch.games.sv.screens import Dialog, DialogPrompt
 from control_switch.types import Button
 
+from ..clients import IncubatorSwitch
 from ..screens import BasketQuiet, PicnicChatHintGone
 from ..session import IncubatorSession
 
@@ -20,7 +21,7 @@ class BasketNotFoundError(RuntimeError):
         self.collected = collected
 
 
-class CollectEggs(Flow[IncubatorSession, int]):
+class CollectEggs(Flow[IncubatorSession, IncubatorSwitch, int]):
     """从桌子正前方走到篮子前，隔一会儿查一次篮子，收够 need 个或者过了 fetch_limit 秒为止，返回一共收到的蛋数。
 
     照 PokemonAutomation 的 collect_eggs_after_sandwich、check_basket_to_collect_eggs。
@@ -65,8 +66,8 @@ class CollectEggs(Flow[IncubatorSession, int]):
     # 面前的宝可梦最多吹几次口哨
     MAX_WHISTLES = 40
 
-    def __init__(self, sw: IncubatorSession, device: Device, need: int, collected: int):
-        super().__init__(sw, device)
+    def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch, need: int, collected: int):
+        super().__init__(sw, switch)
         self._need = need
         self._collected = collected
 
@@ -97,7 +98,7 @@ class CollectEggs(Flow[IncubatorSession, int]):
             self._wait(seconds)
 
     def _walk_to_basket(self) -> None:
-        controller = self._device.controller
+        controller = self._switch.controller
         full = controller.STICK_MAX
         for step in self.ROUTE:
             if len(step) == 2:
@@ -116,7 +117,7 @@ class CollectEggs(Flow[IncubatorSession, int]):
                 return
             except WaitTimeoutError:
                 logging.info("有宝可梦挡在前面，吹口哨")
-                self._device.controller.click("R", 0)
+                self._switch.controller.click("R", 0)
         raise RuntimeError(f"吹了 {self.MAX_WHISTLES} 次口哨，前面的宝可梦还是没让开")
 
     def _look(self) -> str:
@@ -138,7 +139,7 @@ class CollectEggs(Flow[IncubatorSession, int]):
         没有对话框：还没说过话就按 A 去说话，说过了就结束；连着 MAX_QUIET 次都没有对话框抛 BasketNotFoundError。
         普通对话按 B；选择框蛋没收够按 A 收下，收够了按 B 拒绝、之后再出现的确认选择框按 A；认不出画面就转一下视角。
         """
-        controller = self._device.controller
+        controller = self._switch.controller
         checked = False
         quiet = 0
         last_prompt: Button | None = None
@@ -190,5 +191,5 @@ class CollectEggs(Flow[IncubatorSession, int]):
         """等 seconds 秒，期间每隔 KEEP_AWAKE_SECONDS 秒按一下 L，不让 Switch 休眠。"""
         deadline = time.monotonic() + seconds
         while (remaining := deadline - time.monotonic()) > 0:
-            self._device.controller.click("L", 0)
+            self._switch.controller.click("L", 0)
             self._sw.pause(min(self.KEEP_AWAKE_SECONDS, remaining))

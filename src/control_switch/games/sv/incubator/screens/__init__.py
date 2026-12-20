@@ -5,27 +5,15 @@ from .basket_quiet import BasketQuiet
 from .box import (
     Box,
     BoxChanged,
-    BoxCursor,
     BoxCursorAt,
     BoxCursorMoved,
-    BoxEggs,
-    BoxOccupied,
     BoxSelecting,
     BoxSelectingGone,
     BoxTabSelected,
 )
 from .egg_hatching import EggHatching
 from .operation_menu import OperationMenuHasItem, OperationMenuRowSelected
-from .panel import (
-    PanelAbility,
-    PanelJudgements,
-    PanelJudgePage,
-    PanelNature,
-    PanelOccupied,
-    PanelShiny,
-    PanelSpecies,
-    PanelStatsPage,
-)
+from .panel import Panel, PanelAbility, PanelEgg, PanelNature
 from .picnic_chat_hint_gone import PicnicChatHintGone
 from .release import ReleaseMessage, ReleaseYesSelected
 
@@ -36,11 +24,8 @@ __all__ = [
     "BasketQuiet",
     "Box",
     "BoxChanged",
-    "BoxCursor",
     "BoxCursorAt",
     "BoxCursorMoved",
-    "BoxEggs",
-    "BoxOccupied",
     "BoxSelecting",
     "BoxSelectingGone",
     "BoxTabSelected",
@@ -49,14 +34,10 @@ __all__ = [
     "ItemGivenGone",
     "OperationMenuHasItem",
     "OperationMenuRowSelected",
+    "Panel",
     "PanelAbility",
-    "PanelJudgePage",
-    "PanelJudgements",
+    "PanelEgg",
     "PanelNature",
-    "PanelOccupied",
-    "PanelShiny",
-    "PanelSpecies",
-    "PanelStatsPage",
     "PicnicChatHintGone",
     "ReleaseMessage",
     "ReleaseYesSelected",

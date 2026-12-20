@@ -20,14 +20,14 @@ from control_switch.config import RUN_FILE, RUNS_ROOT
 from control_switch.games import IncubatorScript, OutbreakScript, RestartGameScript, Script
 
 # 脚本名 → 这个脚本
-_SCRIPTS: dict[str, type[Script[Any]]] = {
+_SCRIPTS: dict[str, type[Script[Any, Any]]] = {
     RestartGameScript.NAME: RestartGameScript,
     OutbreakScript.NAME: OutbreakScript,
     IncubatorScript.NAME: IncubatorScript,
 }
 
 
-def _script_class(name: str) -> type[Script[Any]]:
+def _script_class(name: str) -> type[Script[Any, Any]]:
     """脚本名对应的 Script。没有这个脚本时打印报错退出。"""
     if name not in _SCRIPTS:
         raise SystemExit(f"没有「{name}」这个脚本，有：{'、'.join(_SCRIPTS)}")

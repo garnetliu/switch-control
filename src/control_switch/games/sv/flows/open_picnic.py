@@ -2,6 +2,7 @@
 
 import logging
 
+from control_switch.clients import Switch
 from control_switch.config import BaseConfig
 from control_switch.flows import Flow
 from control_switch.session import Session
@@ -15,7 +16,7 @@ from ..screens import (
 from .open_main_menu import OpenMainMenu
 
 
-class OpenPicnic(Flow[Session[BaseConfig], None]):
+class OpenPicnic(Flow[Session[BaseConfig], Switch, None]):
     """打开主菜单，光标挪到「野餐」按 A，等桌子摆好。要从野外或者主菜单开始，人不能骑着坐骑。
 
     光标停在上次选的地方：在左边的队伍上时先按右挪到右边那一列，再按下挪到野餐（右边那一列上下首尾相接）。
@@ -25,8 +26,8 @@ class OpenPicnic(Flow[Session[BaseConfig], None]):
 
     def run(self) -> None:
         logging.info("开野餐")
-        controller = self._device.controller
-        OpenMainMenu(self._sw, self._device).run()
+        controller = self._switch.controller
+        OpenMainMenu(self._sw, self._switch).run()
         self.press_until(lambda: controller.click("DRIGHT", 0), MainMenuRightColumn())
         self.press_until(lambda: controller.click("DDOWN", 0), MainMenuPicnicSelected())
         self.press_until(lambda: controller.click("A", 0), Picnic())

@@ -12,7 +12,7 @@ class BackToMainMenu(BackToOverworld):
 
     def run(self) -> None:
         if isinstance(self._back(), Overworld):
-            OpenMainMenu(self._sw, self._device).run()
+            OpenMainMenu(self._sw, self._switch).run()
 
     def _arrivals(self) -> tuple[Screen, ...]:
         return Overworld(), MainMenu()

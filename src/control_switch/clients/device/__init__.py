@@ -5,6 +5,7 @@ from .capture_card import CaptureCard
 from .device import Device
 from .interfaces import Controller, ImageSource, Memory
 from .serial_pad import SerialPad
+from .switch import Switch
 
 __all__ = [
     "Botbase",
@@ -14,4 +15,5 @@ __all__ = [
     "ImageSource",
     "Memory",
     "SerialPad",
+    "Switch",
 ]

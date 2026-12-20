@@ -1,15 +1,15 @@
 """GiveItem：让光标所在的宝可梦带上包包里的道具。"""
 
-from control_switch.clients import Device
 from control_switch.flows import Flow
 from control_switch.games.sv.screens import Dialog
 
+from ..clients import IncubatorSwitch
 from ..screens import BagItem, BagItemChanged, BagPocket, BoxTabSelected, ItemGiven, ItemGivenGone
 from ..session import IncubatorSession
 from .switch_tab import SwitchTab
 
 
-class GiveItem(Flow[IncubatorSession, None]):
+class GiveItem(Flow[IncubatorSession, IncubatorSwitch, None]):
     """光标所在的宝可梦没带持有物，让它带上包包「道具」口袋里的 item，做完停在「持有物」模式。
 
     「持有物」模式按 A 出菜单（携带、取消），选「携带」进包包。包包每次都从第一个口袋打开，
@@ -21,13 +21,13 @@ class GiveItem(Flow[IncubatorSession, None]):
     # 一个口袋里最多看多少个道具
     LIMIT = 400
 
-    def __init__(self, sw: IncubatorSession, device: Device, item: str):
-        super().__init__(sw, device)
+    def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch, item: str):
+        super().__init__(sw, switch)
         self._item = item
 
     def run(self) -> None:
-        controller = self._device.controller
-        SwitchTab(self._sw, self._device, 1).run()
+        controller = self._switch.controller
+        SwitchTab(self._sw, self._switch, 1).run()
         self.press_until(lambda: controller.click("A", 0), Dialog())
         # 光标默认在第 0 行「携带」
         self.press_until(lambda: controller.click("A", 0), BagPocket())
@@ -40,7 +40,7 @@ class GiveItem(Flow[IncubatorSession, None]):
 
     def _find_item(self) -> None:
         """在口袋里往下找到 item；转了一圈回到第一个还没有，或者看了 LIMIT 个还没有，抛 RuntimeError。"""
-        controller = self._device.controller
+        controller = self._switch.controller
         first = self.read_value(BagItem())
         current = first
         for _ in range(self.LIMIT):

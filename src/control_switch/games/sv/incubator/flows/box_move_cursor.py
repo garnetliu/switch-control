@@ -1,28 +1,28 @@
 """BoxMoveCursor：盒子画面里把光标移到某一格。"""
 
-from control_switch.clients import Device
 from control_switch.flows import Flow
 from control_switch.types import Button
 
-from ..screens import BoxCursor, BoxCursorMoved
+from ..clients import IncubatorSwitch
+from ..screens import Box, BoxCursorMoved
 from ..session import IncubatorSession
 from ..types import Cursor
 
 
-class BoxMoveCursor(Flow[IncubatorSession, None]):
+class BoxMoveCursor(Flow[IncubatorSession, IncubatorSwitch, None]):
     """把光标移到 target。先等光标停稳读出起点（上一步刚按完键光标可能还在动），
     每按一下方向键都看光标动了没有，没动就再按，动了按新的位置决定下一下按什么。
     最多按光标能停的位置数那么多下，还没到抛 RuntimeError。
     """
 
-    def __init__(self, sw: IncubatorSession, device: Device, target: Cursor):
-        super().__init__(sw, device)
+    def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch, target: Cursor):
+        super().__init__(sw, switch)
         self._target = target
 
     def run(self) -> None:
         config = self._sw.config
-        controller = self._device.controller
-        current = self.read_value(BoxCursor())
+        controller = self._switch.controller
+        current = self.detect(Box(), required=True).cursor()
         # 光标能停的位置：队伍、盒子格子、盒子名和「一览」「搜寻」
         max_presses = config.party_rows + config.box_rows * config.box_columns + 3
         for _ in range(max_presses):
@@ -32,8 +32,7 @@ class BoxMoveCursor(Flow[IncubatorSession, None]):
             moved = self.press_until(
                 lambda key=button: controller.click(key, 0), BoxCursorMoved(current)
             )
-            assert moved.value is not None
-            current = moved.value
+            current = moved.cursor()
         if current != self._target:
             raise RuntimeError(
                 f"光标按了 {max_presses} 下，还是没到 {self._target}，现在在 {current}"

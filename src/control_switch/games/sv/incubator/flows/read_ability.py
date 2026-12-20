@@ -2,14 +2,15 @@
 
 from control_switch.flows import Flow
 
-from ..screens import PanelAbility, PanelStatsPage
+from ..clients import IncubatorSwitch
+from ..screens import PanelAbility
 from ..session import IncubatorSession
 
 
-class ReadAbility(Flow[IncubatorSession, str]):
-    """面板不在能力页就按 PLUS 切过去，再读特性。蛋没有能力页。"""
+class ReadAbility(Flow[IncubatorSession, IncubatorSwitch, str]):
+    """面板不在特性页就按加号切过去，再读特性。蛋没有特性页。"""
 
     def run(self) -> str:
-        controller = self._device.controller
-        self.press_until(lambda: controller.click("PLUS", 0), PanelStatsPage())
-        return self.read_value(PanelAbility())
+        controller = self._switch.controller
+        page = self.press_until(lambda: controller.click("PLUS", 0), PanelAbility())
+        return page.ability()

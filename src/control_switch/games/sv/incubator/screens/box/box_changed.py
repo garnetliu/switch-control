@@ -6,7 +6,7 @@ from .box import Box
 
 
 class BoxChanged(Box):
-    """盒子编号连着几张都是同一个、并且不是 last，value 是新的编号。"""
+    """盒子画面上盒子编号读得出来，并且不是 last。"""
 
     description = "换盒子"
 
@@ -14,6 +14,8 @@ class BoxChanged(Box):
         super().__init__()
         self._last = last
 
-    def _read(self, screenshot: Screenshot) -> int | None:
-        number = super()._read(screenshot)
-        return None if number == self._last else number
+    def _check(self, screenshot: Screenshot) -> bool:
+        if not super()._check(screenshot):
+            return False
+        number = self._number(screenshot)
+        return number is not None and number != self._last

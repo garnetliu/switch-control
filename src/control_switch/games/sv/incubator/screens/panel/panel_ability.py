@@ -1,15 +1,25 @@
-"""PanelAbility：盒子画面右边面板能力页上的特性。"""
+"""PanelAbility：面板的特性页。"""
 
 from control_switch.clients import Screenshot
-from control_switch.screens import ValueScreen
 from control_switch.types import Rect
 
+from .panel import Panel
 
-class PanelAbility(ValueScreen[str]):
-    """value 是能力页上的特性，面板要先在能力页。"""
 
-    description = "面板的特性"
+class PanelAbility(Panel):
+    """按加号切出的特性页：中间那一行的标签是「特性」。能读特性和种类名。蛋没有这一页。"""
+
+    description = "面板的特性页"
+    # 按加号换页有一小段动画，隔 1 秒才补按，不然会多换一页
+    interval = 1.0
     ABILITY: Rect = ((0.76, 0.53), (0.95, 0.585))
 
-    def _read(self, screenshot: Screenshot) -> str | None:
-        return screenshot.read_text(self.ABILITY, label="特性") or None
+    def _check(self, screenshot: Screenshot) -> bool:
+        return super()._check(screenshot) and "特性" in self._label(screenshot)
+
+    def ability(self) -> str:
+        """特性，读不出来抛 ScreenMismatchError。"""
+        ability = self.screenshot.read_text(self.ABILITY, label="特性")
+        if not ability:
+            raise self._unreadable("特性")
+        return ability

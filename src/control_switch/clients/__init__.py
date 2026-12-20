@@ -8,6 +8,7 @@ from .device import (
     ImageSource,
     Memory,
     SerialPad,
+    Switch,
 )
 from .discord import Discord
 from .errors import (
@@ -58,6 +59,7 @@ __all__ = [
     "ScreenMismatchError",
     "Screenshot",
     "SerialPad",
+    "Switch",
     "SwitchesError",
     "WaitTimeoutError",
 ]
