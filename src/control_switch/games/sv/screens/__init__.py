@@ -9,12 +9,7 @@ from .free_mode import (
     FreeModePicks,
     FreeModeSelected,
 )
-from .main_menu import (
-    MainMenu,
-    MainMenuBoxSelected,
-    MainMenuPicnicSelected,
-    MainMenuRightColumn,
-)
+from .main_menu import MainMenu, MainMenuCursorMoved
 from .map import Map, MapMaxZoom
 from .overworld import Overworld
 from .picnic import Picnic
@@ -37,9 +32,7 @@ __all__ = [
     "FreeModePicks",
     "FreeModeSelected",
     "MainMenu",
-    "MainMenuBoxSelected",
-    "MainMenuPicnicSelected",
-    "MainMenuRightColumn",
+    "MainMenuCursorMoved",
     "Map",
     "MapMaxZoom",
     "Overworld",

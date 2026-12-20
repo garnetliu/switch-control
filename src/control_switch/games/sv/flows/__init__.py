@@ -5,6 +5,7 @@ from .back_to_overworld import BackToOverworld
 from .close_main_menu import CloseMainMenu
 from .close_picnic import ClosePicnic
 from .go_to_picnic import GoToPicnic
+from .main_menu_move_cursor import MainMenuMoveCursor
 from .make_sandwich import MakeSandwich
 from .open_main_menu import OpenMainMenu
 from .open_map import OpenMap
@@ -17,6 +18,7 @@ __all__ = [
     "CloseMainMenu",
     "ClosePicnic",
     "GoToPicnic",
+    "MainMenuMoveCursor",
     "MakeSandwich",
     "OpenMainMenu",
     "OpenMap",

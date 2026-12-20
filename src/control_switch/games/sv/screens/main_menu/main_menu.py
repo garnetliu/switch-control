@@ -4,6 +4,8 @@ from control_switch.clients import Screenshot
 from control_switch.screens import Screen
 from control_switch.types import Rect
 
+from ...types import MainMenuCursor
+
 
 class MainMenu(Screen):
     """主菜单：光标停着的那一项底色是黄色，右边面板的标题是「主菜单」。
@@ -39,10 +41,27 @@ class MainMenu(Screen):
     TITLE: Rect = ((0.69, 0.165), (0.77, 0.208))
 
     def _check(self, screenshot: Screenshot) -> bool:
-        cursor = max(
-            screenshot.color_ratio(place, (20, 150, 180), (35, 255, 255), label="主菜单光标")
-            for place in self.CURSOR_PLACES
-        )
-        return cursor > self.CURSOR_MIN and screenshot.has_text(
+        return self._cursor(screenshot) is not None and screenshot.has_text(
             self.TITLE, "主菜单", label="主菜单标题"
         )
+
+    def cursor(self) -> MainMenuCursor:
+        """光标停在哪。"""
+        cursor = self._cursor(self.screenshot)
+        if cursor is None:
+            raise self._unreadable("光标")
+        return cursor
+
+    def _cursor(self, screenshot: Screenshot) -> MainMenuCursor | None:
+        """CURSOR_PLACES 里黄色占比最高、超过 CURSOR_MIN 的那一格，都不超过是 None。"""
+        ratios = [
+            screenshot.color_ratio(place, (20, 150, 180), (35, 255, 255), label="主菜单光标")
+            for place in self.CURSOR_PLACES
+        ]
+        index = max(range(len(ratios)), key=ratios.__getitem__)
+        if ratios[index] <= self.CURSOR_MIN:
+            return None
+        left = len(self.LEFT_PLACES)
+        if index < left:
+            return MainMenuCursor("left", index)
+        return MainMenuCursor("right", index - left)
