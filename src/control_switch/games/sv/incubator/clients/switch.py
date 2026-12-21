@@ -22,5 +22,5 @@ class IncubatorSwitch(Switch):
         self.eggs = 0
         # 队伍里还剩几个蛋：换蛋时数出来，每孵出一个减 1
         self.eggs_in_party = 0
-        # 队伍里这一批是从放蛋的盒子哪一列装出来的，孵完放回这一列；队伍里没有装着一列时是 -1
-        self.hatch_column = -1
+        # 现在要孵放蛋的盒子哪一列：装进队伍、孵完放回这一列之后加 1，hatch 结束改回 0
+        self.hatch_column = 0

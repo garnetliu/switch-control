@@ -12,8 +12,6 @@ from ..session import IncubatorSession
 from ..types import Cursor, TeamType
 from .box_goto import BoxGoto
 from .box_move_column import BoxMoveColumn
-from .box_move_cursor import BoxMoveCursor
-from .count_eggs import CountEggs
 from .go_to_hatching_spot import GoToHatchingSpot
 from .open_box import OpenBox
 from .ride_in_circles import RideInCircles
@@ -23,11 +21,13 @@ from .swap_team import SwapTeam
 class Hatch(Flow[IncubatorSession, IncubatorSwitch, str]):
     """退回野外，飞到零之大门走到空地，开盒子换成孵蛋队伍，再一列一列地孵：
 
-    把放蛋的盒子里一列蛋装进队伍，退回野外转圈孵完，开盒子把孵出来的放回那一列，再装下一列。
-    最后一批孵完之后、开盒子之前下坐骑。每一列都孵完、队伍里的都放回盒子之后返回 release，这时停在放蛋的盒子里。
+    从 switch.hatch_column 列开始，把放蛋的盒子里这一列的蛋装进队伍，退回野外转圈孵完，开盒子把孵出来的放回这一列，
+    hatch_column 加 1，再装下一列。放蛋的盒子是拿满的，每一列都是 box_rows 个蛋。
+    最后一批孵完之后、开盒子之前下坐骑。每一列都孵完、队伍里的都放回盒子之后 hatch_column 改回 0，返回 release，
+    这时停在放蛋的盒子里。
 
-    进来时队伍里已经有蛋或孵出来的（上次孵到一半停的）：各列是从左往右孵的，它们是第一个有蛋的列的前一列（第 0 列的前一列是最后一列），
-    没有剩下有蛋的列就是最后一列；先孵完放回那一列。
+    进来时队伍里装着第 hatch_column 列（上次孵到一半停的）：队伍里还有蛋（eggs_in_party）先孵完再放回去；
+    没有蛋但队伍第 2 格有宝可梦，是孵完还没放回去，直接放回去。
     """
 
     # 每个蛋转圈之前按 L 把镜头转到人面对的方向，转镜头的动画几秒
@@ -49,55 +49,44 @@ class Hatch(Flow[IncubatorSession, IncubatorSwitch, str]):
         if switch.team == TeamType.FETCH:
             SwapTeam(self._sw, self._switch).run()
         BoxGoto(self._sw, self._switch, switch.boxes.egg).run()
-        eggs = CountEggs(self._sw, self._switch).run()
-        # 有蛋的列和这一列的蛋数，从左到右
-        counts = [
-            sum(1 for _, col in eggs.slots if col == column) for column in range(config.box_columns)
-        ]
-        columns = [(column, count) for column, count in enumerate(counts) if count > 0]
-
-        # 上次孵到一半停的，队伍里装着的那一列是第一个有蛋的列的前一列，第 0 列的前一列和没有剩下有蛋的列时都是最后一列
-        first = columns[0][0] if columns else 0
-        switch.hatch_column = (first - 1) % config.box_columns
         if switch.eggs_in_party > 0:
-            # 队伍里还有蛋：孵完放回去；盒子里没有剩下有蛋的列时这就是最后一批
-            self._hatch_column(last=not columns)
-        else:
-            # 队伍里没有蛋，但第 2 个有宝可梦：孵完了还没放回去，直接放回去
-            slot = Cursor("party", 1, 0)
-            BoxMoveCursor(self._sw, self._switch, slot).run()
-            if self.detect(Box(), required=True).occupied(slot):
-                logging.info(f"队伍里是孵出来还没放回去的，放回盒子第 {switch.hatch_column} 列")
-                self._put_back()
-            if not columns:
-                # 一个蛋都不用孵：只退回野外下坐骑
+            # 上次孵到一半停的，队伍里还有蛋：先孵完，再放回第 hatch_column 列
+            self._hatch_column()
+        elif self.detect(Box(), required=True).occupied(Cursor("party", 1, 0)):
+            logging.info(f"队伍里是孵出来还没放回去的，放回盒子第 {switch.hatch_column} 列")
+            self._put_back()
+            if switch.hatch_column == config.box_columns:
+                # 放回去的是最后一列，不用再孵：只退回野外下坐骑
                 self._hatch_party(0, last=True)
-
-        for column, count in columns:
-            logging.info(f"把盒子第 {column} 列的 {count} 个蛋装进队伍")
+        while switch.hatch_column < config.box_columns:
+            logging.info(f"把盒子第 {switch.hatch_column} 列的蛋装进队伍")
             BoxMoveColumn(
-                self._sw, self._switch, Cursor("slots", 0, column), Cursor("party", 1, 0)
+                self._sw,
+                self._switch,
+                Cursor("slots", 0, switch.hatch_column),
+                Cursor("party", 1, 0),
             ).run()
-            switch.hatch_column = column
-            switch.eggs_in_party = count
-            self._hatch_column(last=column == columns[-1][0])
+            switch.eggs_in_party = config.box_rows
+            self._hatch_column()
+        switch.hatch_column = 0
         if switch.eggs != 0:
             logging.warning(f"都孵完了，但记的蛋数还剩 {switch.eggs} 个，改成 0")
         switch.eggs = 0
         logging.info("都孵完了，去放生")
         return "release"
 
-    def _hatch_column(self, *, last: bool) -> None:
-        """把队伍里的蛋孵完，放回放蛋的盒子第 hatch_column 列。last 是 True 时这是最后一批，孵完下坐骑。"""
+    def _hatch_column(self) -> None:
+        """把队伍里的蛋孵完，放回放蛋的盒子第 hatch_column 列。这是最后一列时孵完下坐骑。"""
         switch = self._switch
         logging.info(
             f"队伍里还有 {switch.eggs_in_party} 个蛋，孵完放回盒子第 {switch.hatch_column} 列"
         )
+        last = switch.hatch_column == self._sw.config.box_columns - 1
         self._hatch_party(switch.eggs_in_party, last=last)
         self._put_back()
 
     def _put_back(self) -> None:
-        """队伍第 2 只起的那一列放回放蛋的盒子第 hatch_column 列，hatch_column 减 1。"""
+        """队伍第 2 只起的那一列放回放蛋的盒子第 hatch_column 列，hatch_column 加 1。"""
         switch = self._switch
         BoxMoveColumn(
             self._sw,
@@ -105,7 +94,7 @@ class Hatch(Flow[IncubatorSession, IncubatorSwitch, str]):
             Cursor("party", 1, 0),
             Cursor("slots", 0, switch.hatch_column),
         ).run()
-        switch.hatch_column -= 1
+        switch.hatch_column += 1
 
     def _hatch_party(self, eggs: int, *, last: bool) -> None:
         """从盒子退回野外，把队伍里的 eggs 个蛋一个一个孵出来，再打开盒子（停在放蛋的盒子）。
