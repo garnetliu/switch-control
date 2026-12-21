@@ -9,6 +9,8 @@ class BagPocket(Screen):
     """包包左上角的口袋名是 name；name 是 None 时只要读到口袋名就算（包包打开了）。"""
 
     TITLE: Rect = ((0.035, 0.085), (0.16, 0.14))
+    # 口袋名：这个位置会出现的字，遇到新的直接加进来
+    TITLE_TEXTS = ("道具",)
     # 右边选中的那个道具的名字
     ITEM: Rect = ((0.585, 0.495), (0.80, 0.55))
     # 换口袋、换选中的道具都有一小段动画，停稳了再读
@@ -34,4 +36,8 @@ class BagPocket(Screen):
 
     def _check(self, screenshot: Screenshot) -> bool:
         title = screenshot.read_text(self.TITLE, label="包包口袋名")
-        return bool(title) if self.name is None else title == self.name
+        return (
+            bool(title)
+            if self.name is None
+            else self._match_text(title, self.TITLE_TEXTS) == self.name
+        )

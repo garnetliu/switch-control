@@ -12,7 +12,8 @@ class TeamType(StrEnum):
 
 
 class Judgement(StrEnum):
-    """评定页上的判定词和对应的个体值：最棒 31、了不起 30、非常好 26~29、相当好 16~25、一般般 1~15、也许不行 0。"""
+    """评定页上的判定词和对应的个体值：最棒 31、了不起 30、非常好 26~29、相当好 16~25、一般般 1~15、也许不行 0；
+    锻炼了是这一项做过极限特训。"""
 
     BEST = "最棒"
     FANTASTIC = "了不起"
@@ -20,6 +21,7 @@ class Judgement(StrEnum):
     PRETTY_GOOD = "相当好"
     DECENT = "一般般"
     NO_GOOD = "也许不行"
+    HYPER_TRAINED = "锻炼了"
 
 
 class Boxes(NamedTuple):

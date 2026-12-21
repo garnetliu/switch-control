@@ -37,7 +37,11 @@ class Box(Screen):
     ICON_MIN_SCORE = 0.96
     # 左上角的「整理」、右下角的「返回」
     ORGANIZE: Rect = ((170 / 1920, 15 / 1080), (243 / 1920, 55 / 1080))
+    # 左上角：这个位置会出现的字，遇到新的直接加进来
+    ORGANIZE_TEXTS = ("整理",)
     BACK: Rect = ((1828 / 1920, 1018 / 1080), (1895 / 1920, 1058 / 1080))
+    # 右下角：这个位置会出现的字，遇到新的直接加进来
+    BACK_TEXTS = ("返回",)
     # 盒子名那一栏
     NAME: Rect = ((0.34, 0.11), (0.56, 0.165))
     # 光标是一个空心的倒三角箭头（从 1080p 截图上裁下来的缩成 720p），透明的地方不比
@@ -55,15 +59,18 @@ class Box(Screen):
     def _check(self, screenshot: Screenshot) -> bool:
         # 文字识别最慢，放最后
         return (
-            screenshot.has_color(
-                self.LINE, (20, 150, 180), (35, 255, 255), self.LINE_MIN, label="最下面的黄线"
-            )
+            screenshot.color_ratio(self.LINE, (20, 150, 180), (35, 255, 255), label="最下面的黄线")
+            > self.LINE_MIN
             and screenshot.similarity(self.CLOSE_AREA, self.CLOSE_ICON, label="左上的 X 图标")
             > self.ICON_MIN_SCORE
             and screenshot.similarity(self.BACK_AREA, self.BACK_ICON, label="右下的 B 图标")
             > self.ICON_MIN_SCORE
-            and "整理" in screenshot.read_text(self.ORGANIZE, label="整理")
-            and "返回" in screenshot.read_text(self.BACK, label="返回")
+            and self._match_text(
+                screenshot.read_text(self.ORGANIZE, label="整理"), self.ORGANIZE_TEXTS
+            )
+            is not None
+            and self._match_text(screenshot.read_text(self.BACK, label="返回"), self.BACK_TEXTS)
+            is not None
         )
 
     def name(self) -> str:

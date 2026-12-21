@@ -27,7 +27,10 @@ class PanelNature(Panel):
     ORDER = (0, 1, 2, 5, 4, 3)
 
     def _check(self, screenshot: Screenshot) -> bool:
-        return super()._check(screenshot) and "性格" in self._label(screenshot)
+        return (
+            super()._check(screenshot)
+            and self._match_text(self._label(screenshot), self.LABEL_TEXTS) == "性格"
+        )
 
     def nature(self) -> str:
         """「性格」右边那一格的字，读不出来抛 ScreenMismatchError。"""
@@ -41,7 +44,8 @@ class PanelNature(Panel):
         有一项对不上判定词抛 ScreenMismatchError。"""
         words: list[Judgement] = []
         for index in self.ORDER:
-            word = self._match_text(self.JUDGEMENTS[index], Judgement, label=f"判定词{index}")
+            text = self.screenshot.read_text(self.JUDGEMENTS[index], label=f"判定词{index}")
+            word = self._match_text(text, Judgement)
             if word is None:
                 raise self._unreadable(f"第 {index} 个判定词")
             words.append(word)

@@ -33,7 +33,7 @@ class HomeMenu(Screen):
     # 找圆：半径 33 到 47 个像素都算（平常的、放大的、框都在里面），圆心可以偏 4 个像素（720p）
     ICON_RADIUS = 40 / 720
     ICON_RADIUS_TOLERANCE = 7 / 720
-    ICON_CENTER_TOLERANCE = 4 / 720
+    ICON_CENTER_TOLERANCE = (4 / 1280, 4 / 720)
     # 每个图标找圆的区域：圆心上下左右 55 个像素（720p），放大的框也在里面。横、竖各是画面宽、高的比例
     ICON_AREA_HALF_X = 55 / 1280
     ICON_AREA_HALF_Y = 55 / 720
@@ -60,11 +60,13 @@ class HomeMenu(Screen):
             (x - self.ICON_AREA_HALF_X, y - self.ICON_AREA_HALF_Y),
             (x + self.ICON_AREA_HALF_X, y + self.ICON_AREA_HALF_Y),
         )
-        return screenshot.has_circle(
+        circles = screenshot.find_circles(
             area,
-            (center, self.ICON_RADIUS),
-            radius_tolerance=self.ICON_RADIUS_TOLERANCE,
-            center_tolerance=self.ICON_CENTER_TOLERANCE,
+            (
+                self.ICON_RADIUS - self.ICON_RADIUS_TOLERANCE,
+                self.ICON_RADIUS + self.ICON_RADIUS_TOLERANCE,
+            ),
             min_perfectness=self.MIN_PERFECTNESS,
             label=self.description,
         )
+        return self._has_circle_at(circles, center, self.ICON_CENTER_TOLERANCE)

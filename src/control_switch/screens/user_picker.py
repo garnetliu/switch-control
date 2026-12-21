@@ -15,6 +15,13 @@ class UserPicker(Screen):
     timeout = 30.0
     # 界面的标题
     TITLE: Rect = ((0.0, 0.45), (0.5, 0.55))
+    # 标题：这个位置会出现的字，遇到新的直接加进来
+    TITLE_TEXTS = ("由谁来游玩软件",)
 
     def _check(self, screenshot: Screenshot) -> bool:
-        return screenshot.has_text(self.TITLE, "由谁来游玩软件", label=self.description)
+        return (
+            self._match_text(
+                screenshot.read_text(self.TITLE, label=self.description), self.TITLE_TEXTS
+            )
+            is not None
+        )

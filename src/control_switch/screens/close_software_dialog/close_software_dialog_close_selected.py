@@ -18,6 +18,9 @@ class CloseSoftwareDialogCloseSelected(CloseSoftwareDialog):
     CLOSE_BUTTON: Rect = ((0.49, 0.63), (0.81, 0.74))
 
     def _check(self, screenshot: Screenshot) -> bool:
-        return super()._check(screenshot) and screenshot.has_color(
-            self.CLOSE_BUTTON, (80, 120, 150), (100, 255, 255), 0.03, label=self.description
+        return super()._check(screenshot) and (
+            screenshot.color_ratio(
+                self.CLOSE_BUTTON, (80, 120, 150), (100, 255, 255), label=self.description
+            )
+            > 0.03
         )

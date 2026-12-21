@@ -28,15 +28,23 @@ class Map(Screen):
     ARROW_LENGTH = 150 / 720
     # 左上角「地图」两个字
     TITLE = ((228 / 1280, 90 / 720), (282 / 1280, 124 / 720))
+    # 标题：这个位置会出现的字，遇到新的直接加进来
+    TITLE_TEXTS = ("地图",)
     # 按 Y 之后约 1.6 秒标题才出来
     interval = 2.5
 
     def _check(self, screenshot: Screenshot) -> bool:
-        return all(
-            screenshot.similarity(area, icon, label=label) >= self.MIN_SIMILARITY
-            for area, icon, label in (
-                (self.COMPASS_AREA, self.COMPASS, "左边的指南针图标"),
-                (self.BOOK_AREA, self.BOOK, "左边的书图标"),
-                (self.CARD_AREA, self.CARD, "左边的卡片图标"),
+        return (
+            all(
+                screenshot.similarity(area, icon, label=label) >= self.MIN_SIMILARITY
+                for area, icon, label in (
+                    (self.COMPASS_AREA, self.COMPASS, "左边的指南针图标"),
+                    (self.BOOK_AREA, self.BOOK, "左边的书图标"),
+                    (self.CARD_AREA, self.CARD, "左边的卡片图标"),
+                )
             )
-        ) and screenshot.has_text(self.TITLE, "地图", label="左上角的标题")
+            and self._match_text(
+                screenshot.read_text(self.TITLE, label="左上角的标题"), self.TITLE_TEXTS
+            )
+            is not None
+        )

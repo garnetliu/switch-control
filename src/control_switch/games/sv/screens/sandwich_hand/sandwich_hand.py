@@ -37,15 +37,17 @@ class SandwichHand(Screen):
 
     def locate(self, screenshot: Screenshot) -> Point | None:
         """手的中心（比例坐标），找不到返回 None。"""
-        return screenshot.find_shape(
+        closest = screenshot.closest_shape(
             self.AREA,
             (0, 0, 230),
             (180, 30, 255),
             self.GRABBING_SHAPE if self.grabbing else self.FREE_SHAPE,
             size=self.GRABBING_SIZE if self.grabbing else self.FREE_SIZE,
-            max_difference=self.MAX_DIFFERENCE,
             label=self.description,
         )
+        if closest is None or closest[0] > self.MAX_DIFFERENCE:
+            return None
+        return closest[1]
 
     def _check(self, screenshot: Screenshot) -> bool:
         self.position = self.locate(screenshot)

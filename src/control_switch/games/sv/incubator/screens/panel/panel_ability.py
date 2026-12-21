@@ -15,7 +15,10 @@ class PanelAbility(Panel):
     ABILITY: Rect = ((0.76, 0.53), (0.95, 0.585))
 
     def _check(self, screenshot: Screenshot) -> bool:
-        return super()._check(screenshot) and "特性" in self._label(screenshot)
+        return (
+            super()._check(screenshot)
+            and self._match_text(self._label(screenshot), self.LABEL_TEXTS) == "特性"
+        )
 
     def ability(self) -> str:
         """特性，读不出来抛 ScreenMismatchError。"""

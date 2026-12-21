@@ -26,8 +26,12 @@ class FreeMode(Screen):
 
     # 左上角「自由模式」这几个字
     TITLE = ((76 / 1280, 10 / 720), (184 / 1280, 46 / 720))
+    # 标题：这个位置会出现的字，遇到新的直接加进来
+    TITLE_TEXTS = ("自由模式",)
     # 左边列表的标题（馅料、调味料、三明治签）的文字，不含左边的图标
     LIST_TITLE = ((95 / 1280, 72 / 720), (260 / 1280, 106 / 720))
+    # 左边列表的标题：这个位置会出现的字，遇到新的直接加进来
+    LIST_TITLE_TEXTS = ("馅料", "调味料", "三明治签")
 
     def _check(self, screenshot: Screenshot) -> bool:
         return (
@@ -37,9 +41,13 @@ class FreeMode(Screen):
                 self.BANNER_ICON_AREA, self.BANNER_ICON, label="右上角的刀叉图标"
             )
             >= self.MIN_SIMILARITY
-            and screenshot.has_text(self.TITLE, "自由模式", label="左上角的标题")
+            and self._match_text(
+                screenshot.read_text(self.TITLE, label="左上角的标题"), self.TITLE_TEXTS
+            )
+            is not None
         )
 
     def _list_is(self, screenshot: Screenshot, name: str) -> bool:
         """左边列表的标题是不是 name。"""
-        return screenshot.has_text(self.LIST_TITLE, name, label="左边列表的标题")
+        text = screenshot.read_text(self.LIST_TITLE, label="左边列表的标题")
+        return self._match_text(text, self.LIST_TITLE_TEXTS) == name

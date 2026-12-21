@@ -30,7 +30,6 @@ class ReleaseOne(Flow[IncubatorSession, IncubatorSwitch, None]):
         self.press_until(lambda: controller.click("A", 0), DialogPrompt())
         # 确认框的光标默认在「否」，往上一下是「是」
         self.press_until(lambda: controller.click("DUP", 0), ReleaseYesSelected())
-        self.press_until(lambda: controller.click("A", 0), ReleaseMessage(0, "放生了"))
-        self.wait_for(ReleaseMessage(1, "再见"))
+        self.press_until(lambda: controller.click("A", 0), ReleaseMessage())
         self.press_until(lambda: controller.click("A", 0), DialogGone())
         logging.info(f"放生了{self._name}")

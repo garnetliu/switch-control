@@ -30,7 +30,7 @@ class CloseSoftwareDialog(Screen):
     AVATAR_AREA: Rect = ((0.2734, 0.4861), (0.3516, 0.6250))
     # 半径可以差 4 个像素，圆心可以偏 4 个像素（720p）
     AVATAR_RADIUS_TOLERANCE = 4 / 720
-    AVATAR_CENTER_TOLERANCE = 4 / 720
+    AVATAR_CENTER_TOLERANCE = (4 / 1280, 4 / 720)
     # 圆要多完整。实测确认框（白色、深色主题，Y、X 两种）0.8 以上，别的画面 0.5 也找不到
     MIN_PERFECTNESS = 0.6
 
@@ -40,11 +40,11 @@ class CloseSoftwareDialog(Screen):
             < self.MIN_PANEL_OVERLAP
         ):
             return False
-        return screenshot.has_circle(
+        center, radius = self.AVATAR
+        circles = screenshot.find_circles(
             self.AVATAR_AREA,
-            self.AVATAR,
-            radius_tolerance=self.AVATAR_RADIUS_TOLERANCE,
-            center_tolerance=self.AVATAR_CENTER_TOLERANCE,
+            (radius - self.AVATAR_RADIUS_TOLERANCE, radius + self.AVATAR_RADIUS_TOLERANCE),
             min_perfectness=self.MIN_PERFECTNESS,
             label=self.description,
         )
+        return self._has_circle_at(circles, center, self.AVATAR_CENTER_TOLERANCE)

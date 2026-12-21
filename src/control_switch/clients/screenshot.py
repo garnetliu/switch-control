@@ -6,9 +6,7 @@
 颜色用 OpenCV 的 HSV：H 取 0 到 180，S、V 取 0 到 255。
 """
 
-import re
 import time
-from difflib import SequenceMatcher
 from functools import cache
 from pathlib import Path
 from typing import Literal
@@ -70,20 +68,6 @@ class Screenshot:
         不能每张截图都创建；只判断颜色、黑屏的地方用不到它。"""
         return RapidOCR()
 
-    @staticmethod
-    def _contains(found: str, text: str, min_similarity: float) -> bool:
-        """识别出的文字 found 里有没有 text。
-
-        去掉空白和标点后，在 found 里滑一个和 text 等长的窗口，
-        任何一处相似度达到 min_similarity 就算有。
-        """
-        found, text = (re.sub(r"[\s，。！？、,.!?…：:]", "", value) for value in (found, text))
-        window = len(text)
-        return any(
-            SequenceMatcher(None, found[start : start + window], text).ratio() >= min_similarity
-            for start in range(max(1, len(found) - window + 1))
-        )
-
     @classmethod
     def _label_font(cls, size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
         for path in cls._LABEL_FONTS:
@@ -126,10 +110,6 @@ class Screenshot:
         score = float(result[0][1])
         return text.strip() if score >= min_text_score else ""
 
-    def has_text(self, rect: Rect, text: str, min_similarity: float = 0.8, *, label: str) -> bool:
-        """区域内识别到的文字里，有没有 text。OCR 偶尔会错字，按文字相似度算。"""
-        return self._contains(self.read_text(rect, label=label), text, min_similarity)
-
     # ---- 颜色 ----
 
     def color_ratio(self, rect: Rect, lower: Hsv, upper: Hsv, *, label: str) -> float:
@@ -137,42 +117,29 @@ class Screenshot:
         hsv = cv2.cvtColor(self._area(rect, label), cv2.COLOR_BGR2HSV)
         return float(cv2.inRange(hsv, lower, upper).mean()) / 255
 
-    def has_color(
-        self, rect: Rect, lower: Hsv, upper: Hsv, min_ratio: float, *, label: str
-    ) -> bool:
-        """区域内指定颜色的像素占比是否超过 min_ratio。"""
-        return self.color_ratio(rect, lower, upper, label=label) > min_ratio
-
     def color_spread(self, rect: Rect, *, label: str) -> float:
         """区域内 B、G、R 三个通道各自的标准差加起来：一片纯色接近 0，有图案就大。"""
         return float(np.std(self._area(rect, label), axis=(0, 1)).sum())
 
-    def is_black(self) -> bool:
-        """是不是黑屏：亮度不超过 50 的像素占比至少 98%，并且亮度的标准差不超过 10。只看当前这一张。"""
-        dark_value, dark_ratio, dark_std = 50, 0.98, 10
-        # HSV 的 V 就是 B、G、R 三个通道里最大的那个
-        value = self.bgr.max(axis=2)
-        return float((value <= dark_value).mean()) >= dark_ratio and float(value.std()) <= dark_std
+    def brightness_std(self, rect: Rect, *, label: str) -> float:
+        """区域内亮度（HSV 的 V，也就是 B、G、R 里最大的那个）的标准差：一片同样亮的接近 0。"""
+        return float(self._area(rect, label).max(axis=2).std())
 
     # ---- 形状 ----
 
-    def has_circle(
+    def find_circles(
         self,
         area: Rect,
-        circle: Circle,
+        radius: tuple[float, float],
         *,
-        radius_tolerance: float,
-        center_tolerance: float,
         min_perfectness: float,
         label: str,
-    ) -> bool:
-        """区域里有没有这个圆：灰度图上用 OpenCV 的 HoughCircles（HOUGH_GRADIENT_ALT）找圆，
-        圆心离 circle 的圆心不超过 center_tolerance、半径和 circle 差不超过 radius_tolerance 的算。
+    ) -> list[Circle]:
+        """区域里找到的圆：灰度图上用 OpenCV 的 HoughCircles（HOUGH_GRADIENT_ALT）找，半径在 radius 之间（占画面高度的比例）。
 
-        两个容差都是占画面高度的比例。min_perfectness 是圆要多完整（0 到 1），线条连成的那一圈越像圆越高；
-        被别的东西挡住一段、和旁边的线条连在一起时会变低。
+        返回的圆心是整张图上的比例坐标，半径占画面高度的比例。min_perfectness 是圆要多完整（0 到 1），
+        线条连成的那一圈越像圆越高；被别的东西挡住一段、和旁边的线条连在一起时会变低。
         """
-        (center_x, center_y), radius = circle
         height, width = self.bgr.shape[:2]
         gray = cv2.cvtColor(self._area(area, label), cv2.COLOR_BGR2GRAY)
         found = cv2.HoughCircles(
@@ -183,17 +150,16 @@ class Screenshot:
             # 取线条（Canny）的高门槛，压得低：白色主题上图标和背景只差 20 左右的亮度
             param1=30,
             param2=min_perfectness,
-            minRadius=round((radius - radius_tolerance) * height),
-            maxRadius=round((radius + radius_tolerance) * height),
+            minRadius=round(radius[0] * height),
+            maxRadius=round(radius[1] * height),
         )
         if found is None:
-            return False
+            return []
         (left, top), _ = area
-        return any(
-            abs((left * width + x) - center_x * width) <= center_tolerance * height
-            and abs((top * height + y) - center_y * height) <= center_tolerance * height
-            for x, y, _ in found.reshape(-1, 3)
-        )
+        return [
+            ((left + float(x) / width, top + float(y) / height), float(r) / height)
+            for x, y, r in found.reshape(-1, 3)
+        ]
 
     def rectangle_overlap(self, rect: Rect, *, label: str) -> float:
         """画面上和 rect 最对得上的闭合方框，两者的重合度（交集面积除以并集面积，0 到 1）。
@@ -278,7 +244,7 @@ class Screenshot:
         # 带透明通道时，挪到全黑的地方分母是 0，算出来不是数，当作一点都不像
         return 1 - float(np.nan_to_num(scores, nan=1.0, posinf=1.0).min())
 
-    def find_shape(
+    def closest_shape(
         self,
         area: Rect,
         lower: Hsv,
@@ -286,14 +252,13 @@ class Screenshot:
         shape: Template,
         *,
         size: tuple[float, float],
-        max_difference: float,
         label: str,
-    ) -> Point | None:
-        """在区域里找颜色在 lower 到 upper 之间、轮廓和 shape 一样的一块，返回它的中心（比例坐标）；没有返回 None。
+    ) -> tuple[float, Point] | None:
+        """区域里颜色在 lower 到 upper 之间、轮廓和 shape 最像的一块：返回 (差多少, 中心的比例坐标)；一块都没有返回 None。
 
         shape 是黑底白图，取里面最大的白色轮廓。区域里按颜色取出的每块轮廓，面积在 size 之间的
-        （占画面高度平方的比例）和 shape 用 OpenCV 的 matchShapes（CONTOURS_MATCH_I1）比，
-        差不超过 max_difference 的里面取最像的。matchShapes 不管大小和位置，只比形状。
+        （占画面高度平方的比例）和 shape 用 OpenCV 的 matchShapes（CONTOURS_MATCH_I1）比，差越小越像。
+        matchShapes 不管大小和位置，只比形状。
         """
         height, width = self.bgr.shape[:2]
         hsv = cv2.cvtColor(self._area(area, label), cv2.COLOR_BGR2HSV)
@@ -311,7 +276,7 @@ class Screenshot:
             if not smallest <= cv2.contourArea(contour) <= largest:
                 continue
             difference = cv2.matchShapes(contour, reference, cv2.CONTOURS_MATCH_I1, 0)
-            if difference > max_difference or (best is not None and difference >= best[0]):
+            if best is not None and difference >= best[0]:
                 continue
             moments = cv2.moments(contour)
             (left, top), _ = area
@@ -320,7 +285,7 @@ class Screenshot:
                 top + moments["m01"] / moments["m00"] / height,
             )
             best = (difference, center)
-        return None if best is None else best[1]
+        return best
 
     # ---- 存图 ----
 

@@ -39,10 +39,16 @@ class MainMenu(Screen):
     CURSOR_MIN = 0.4
     # 右边面板的标题（过渡中半透明的画面里也读得出来）
     TITLE: Rect = ((0.69, 0.165), (0.77, 0.208))
+    # 标题：这个位置会出现的字，遇到新的直接加进来
+    TITLE_TEXTS = ("主菜单",)
 
     def _check(self, screenshot: Screenshot) -> bool:
-        return self._cursor(screenshot) is not None and screenshot.has_text(
-            self.TITLE, "主菜单", label="主菜单标题"
+        return (
+            self._cursor(screenshot) is not None
+            and self._match_text(
+                screenshot.read_text(self.TITLE, label="主菜单标题"), self.TITLE_TEXTS
+            )
+            is not None
         )
 
     def cursor(self) -> MainMenuCursor:

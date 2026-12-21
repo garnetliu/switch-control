@@ -16,10 +16,11 @@ class Panel(Screen):
     description = "盒子右边的面板"
     # 光标刚移过去时面板还是上一格的，要稳定一会才算
     stable_for = 0.4
-    # 面板左边和左边画面的分界：x=1249～1251、从画面顶到面板底（1920×1080 上）
-    LEFT_LINE: Rect = ((1249 / 1920, 0.0), (1252 / 1920, 1000 / 1080))
-    # 黄条下沿和下面蒙层的分界：y=79～81
-    BAR_LINE: Rect = ((1270 / 1920, 79 / 1080), (1900 / 1920, 82 / 1080))
+    # 面板左边和左边画面的分界：线在 x=1249～1250，从画面顶到面板底（1920×1080 上）；
+    # 两边各多取 3 个像素，缩到 1280×720 时线在 x=832～833，取整后还在区域中间
+    LEFT_LINE: Rect = ((1246 / 1920, 0.0), (1255 / 1920, 1000 / 1080))
+    # 黄条下沿和下面蒙层的分界：线在 y=79～80，720p 上在 y=52～53；同样上下各多取 3 个像素
+    BAR_LINE: Rect = ((1270 / 1920, 76 / 1080), (1900 / 1920, 85 / 1080))
     # 两条线要连着的部分；有面板时是 1，没有时是 0
     LINE_MIN = 0.9
     BAR: Rect = ((0.70, 0.01), (0.99, 0.06))
@@ -35,18 +36,18 @@ class Panel(Screen):
     SPECIES: Rect = ((0.735, 0.08), (0.86, 0.125))
     # 特性页、性格页中间那一行左边的标签：特性页是「特性」，性格页是「性格」
     LABEL: Rect = ((0.655, 0.53), (0.74, 0.585))
+    # 中间那一行的标签：这个位置会出现的字，遇到新的直接加进来
+    LABEL_TEXTS = ("特性", "性格")
 
     def _check(self, screenshot: Screenshot) -> bool:
         return (
             screenshot.line_ratio(self.LEFT_LINE, "vertical", label="面板左边的线") >= self.LINE_MIN
             and screenshot.line_ratio(self.BAR_LINE, "horizontal", label="黄条下沿的线")
             >= self.LINE_MIN
-            and screenshot.has_color(
-                self.BAR, (20, 150, 180), (35, 255, 255), self.YELLOW_MIN, label="面板的黄条"
-            )
-            and screenshot.has_color(
-                self.NAME, (0, 0, 0), (180, 255, 80), self.NAME_BLACK_MIN, label="面板的名字"
-            )
+            and screenshot.color_ratio(self.BAR, (20, 150, 180), (35, 255, 255), label="面板的黄条")
+            > self.YELLOW_MIN
+            and screenshot.color_ratio(self.NAME, (0, 0, 0), (180, 255, 80), label="面板的名字")
+            > self.NAME_BLACK_MIN
         )
 
     def name(self) -> str:

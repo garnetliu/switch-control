@@ -6,16 +6,15 @@ from control_switch.types import Rect
 
 
 class ReleaseMessage(Dialog):
-    """放生之后的对话框，第 line 行（0 或 1）里有 text：第一行「已将……放生了。」，第二行「再见，……！」。"""
+    """放生之后的对话框，第二行「再见，……！」。"""
 
-    LINES: tuple[Rect, Rect] = (((0.28, 0.75), (0.72, 0.81)), ((0.28, 0.81), (0.72, 0.88)))
+    description = "放生之后的对话「再见」"
     interval = 1.0
-
-    def __init__(self, line: int, text: str):
-        super().__init__()
-        self.line = line
-        self.text = text
-        self.description = f"放生的对话「{text}」"
+    # 对话的第二行
+    SECOND_LINE: Rect = ((0.28, 0.81), (0.72, 0.88))
+    # 第二行：这个位置会出现的字，遇到新的直接加进来
+    SECOND_LINE_TEXTS = ("再见",)
 
     def _check(self, screenshot: Screenshot) -> bool:
-        return self.text in screenshot.read_text(self.LINES[self.line], label="放生对话")
+        text = screenshot.read_text(self.SECOND_LINE, label="放生对话的第二行")
+        return self._match_text(text, self.SECOND_LINE_TEXTS) is not None

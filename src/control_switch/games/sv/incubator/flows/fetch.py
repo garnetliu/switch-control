@@ -24,7 +24,7 @@ class Fetch(Flow[IncubatorSession, IncubatorSwitch, str]):
     """
 
     ATTEMPTS = 3
-    # 做的三明治：生菜加咸味、甜味两种秘传调味料，蛋蛋力 Lv.3
+    # 做的三明治：生菜加两份秘传：甜味料，蛋蛋力 Lv.3
     SANDWICH_FILLING = "生菜"
     SANDWICH_CONDIMENTS = ("秘传：甜味料", "秘传：甜味料")
     # 开好野餐后按 L 把镜头转到人身后，人对着桌子，往前推才走得到桌子

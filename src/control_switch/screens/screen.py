@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterable
 
 from control_switch.clients import ScreenMismatchError, Screenshot
-from control_switch.types import Rect
+from control_switch.types import Circle, Point
 
 
 class Screen(ABC):
@@ -54,26 +54,38 @@ class Screen(ABC):
             raise RuntimeError(f"还没认出{self.description}，不能读上面的东西")
         return self._screenshot
 
-    def _match_text[T: str](self, area: Rect, targets: Iterable[T], *, label: str) -> T | None:
-        """认出这个画面的那张截图上 area 里的字对上 targets 里的哪一个：OCR 读错一两个字也能对上；
-        对不上或者对上不止一个返回 None。"""
-        text = self.screenshot.read_text(area, label=label)
-        text = "".join(char for char in unicodedata.normalize("NFKC", text) if char.isalnum())
-        targets = tuple(targets)
-        for target in targets:
-            if text == target:
+    def _match_text[T: str](self, text: str, targets: Iterable[T]) -> T | None:
+        """读出的字 text 对上 targets 里的哪一个：text 里含着它就算，OCR 读错字也能对上；
+        对不上或者对上不止一个返回 None。比之前都去掉空白和标点、全角换成半角。
+
+        targets 有几个时照上游：瞎读也能对上的概率够小、并且比别的明显更像的那一个。
+        只有一个时没有别的可比，只看它自己：最多错一个字，一个字的要一字不差。
+        """
+        text = self._normalize(text)
+        normalized = {target: self._normalize(target) for target in targets}
+        for target, word in normalized.items():
+            if text == word:
                 return target
+        if len(normalized) == 1:
+            ((target, word),) = normalized.items()
+            allowed = 0 if len(word) == 1 else 1
+            return target if self._substring_distance(word, text) <= allowed else None
         log10ps: dict[T, float] = {}
-        for target in targets:
-            matched = len(target) - self._substring_distance(target, text)
+        for target, word in normalized.items():
+            matched = len(word) - self._substring_distance(word, text)
             if matched > 0:
-                log10ps[target] = self._random_match_log10p(len(target), matched)
+                log10ps[target] = self._random_match_log10p(len(word), matched)
         passed = {target: p for target, p in log10ps.items() if p <= self._MAX_LOG10P}
         if not passed:
             return None
         best = min(passed.values())
         close = [target for target, p in passed.items() if p - best <= self._MAX_LOG10P_SPREAD]
         return close[0] if len(close) == 1 else None
+
+    @staticmethod
+    def _normalize(text: str) -> str:
+        """全角换成半角，只留字母、数字和汉字。"""
+        return "".join(char for char in unicodedata.normalize("NFKC", text) if char.isalnum())
 
     @staticmethod
     def _substring_distance(word: str, text: str) -> int:
@@ -99,6 +111,16 @@ class Screen(ABC):
             for k in range(matched, length + 1)
         )
         return math.log10(probability)
+
+    @staticmethod
+    def _has_circle_at(
+        circles: Iterable[Circle], center: Point, tolerance: tuple[float, float]
+    ) -> bool:
+        """circles 里有没有圆心离 center 左右不超过 tolerance[0]、上下不超过 tolerance[1] 的（比例坐标）。"""
+        return any(
+            abs(x - center[0]) <= tolerance[0] and abs(y - center[1]) <= tolerance[1]
+            for (x, y), _ in circles
+        )
 
     def _unreadable(self, what: str) -> ScreenMismatchError:
         """读东西的方法读不出 what 时抛的错，带着认出这个画面的那张截图。"""
