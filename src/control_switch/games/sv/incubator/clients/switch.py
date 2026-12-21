@@ -24,3 +24,5 @@ class IncubatorSwitch(Switch):
         self.eggs_in_party = 0
         # 现在要孵放蛋的盒子哪一列：装进队伍、孵完放回这一列之后加 1，hatch 结束改回 0
         self.hatch_column = 0
+        # 这次运行存过档没有：没存过时重启回到的是运行之前的存档，队伍和盒子不知道是什么样，release 不能重启回档
+        self.saved = False

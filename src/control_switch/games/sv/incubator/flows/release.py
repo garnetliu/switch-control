@@ -28,8 +28,8 @@ class Release(Flow[IncubatorSession, IncubatorSwitch, str]):
     2. 亲代用 switch 里记的（initialize 读的，换亲代后更新）。亲代的特性、六项、性格没有全和目标一样，就读放蛋的盒子里每一只的全部，
        找比亲代好的（比 Mon.matched）；全一样了就不用再换亲代，每一只只看种类和闪光，是闪光才读全部。
     3. 闪光的都要留，发通知。
-       - 没有要留的，也不用换亲代：重启游戏回到上次存档（换回野餐队伍之后存的），去拿蛋。
-       - 否则：要换亲代就换，要留的放到留东西的盒子，其余的都放生，换回野餐队伍，存档，去拿蛋。
+       - 没有要留的，也不用换亲代，这次运行存过档：重启游戏回到上次存档（换回野餐队伍之后存的），去拿蛋。
+       - 否则（包括这次运行还没存过档）：要换亲代就换，要留的放到留东西的盒子，其余的都放生，换回野餐队伍，存档，去拿蛋。
     盒子里的蛋不读、不动。
     """
 
@@ -64,7 +64,7 @@ class Release(Flow[IncubatorSession, IncubatorSwitch, str]):
             better = (slot, mon)
         keeps = [(slot, mon) for slot, mon in mons if mon.shiny]
 
-        if better is None and not keeps:
+        if better is None and not keeps and self._switch.saved:
             logging.info("没有闪光，也没有比亲代好的，重启游戏回档")
             self._restart()
             # 存档都是换回野餐队伍之后存的，回档后队伍是野餐队伍，放蛋的盒子是空的
@@ -161,4 +161,5 @@ class Release(Flow[IncubatorSession, IncubatorSwitch, str]):
         BoxGoto(self._sw, self._switch, self._switch.boxes.egg).run()
         BackToMainMenu(self._sw, self._switch).run()
         SaveGame(self._sw, self._switch).run()
+        self._switch.saved = True
         return TeamType.FETCH.value
