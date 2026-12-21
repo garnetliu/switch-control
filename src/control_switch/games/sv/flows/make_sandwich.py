@@ -21,7 +21,6 @@ from ..screens import (
     RecipeList,
     SandwichBreadHint,
     SandwichHand,
-    SandwichPickHint,
     SandwichResult,
 )
 
@@ -33,10 +32,9 @@ class MakeSandwich(Flow[Session[BaseConfig], Switch, None]):
     2. 馅料列表里按下找到 filling 按 A；按加号到调味料，按上找到每一样按 A（秘传调味料在列表最后，往上找近）；
        每按一下 A 都看挑好的格子多了一格才算挑上。按加号到签子，按 A 开始做。
     3. 馅料一片一片放：张开的手挪到盘子上，按住 A 抓起来，挪到面包上的下一个位置松开。
-       「加上面包」的提示出来就是盘子空了：游戏自己让手抓着上面那片面包，挪到 BREAD 按 A 放下，
-       再按 A 插签子。
-    4. 插好签子之后先放展示的动画（按 A 能跳过），再放吃的动画（不能跳过，按 A 没反应），然后出结果画面。
-       一直按 A 到结果画面或者野餐：认出结果画面就按 A 回到野餐；没截到结果画面已经回到野餐就停。
+       「加上面包」的提示出来就是盘子空了：游戏自己让手抓着上面那片面包，挪到 BREAD。
+    4. 一直按 A：第一下放下面包，再一下插签子，之后先放展示的动画（按 A 能跳过），
+       再放吃的动画（不能跳过，按 A 没反应），然后出结果画面。一直按到结果画面或者野餐：认出结果画面就按 A 回到野餐；没截到结果画面已经回到野餐就停。
        回到野餐后不能再按 A，会打开桌子的菜单。
 
     照 PokemonAutomation 的 run_sandwich_maker，只做一种馅料、一个盘子（正中间）。
@@ -148,9 +146,8 @@ class MakeSandwich(Flow[Session[BaseConfig], Switch, None]):
         raise FlowError(f"推了 {self.MAX_PUSHES} 次摇杆，手还没挪到 {target}", self._grab())
 
     def _finish(self) -> None:
-        """上面那片面包挪到正中放下、插签子，一直按 A 跳过展示的动画，到结果画面按 A 回到野餐。"""
+        """上面那片面包挪到正中，一直按 A 放下面包、插签子、跳过展示的动画，到结果画面按 A 回到野餐。"""
         self._move_hand(grabbing=True, target=self.BREAD, stop_at_bread_hint=False)
-        self.press_until(lambda: self._press("A"), SandwichPickHint())
         reached = self.press_until(lambda: self._press("A"), SandwichResult(), Picnic())
         if isinstance(reached, SandwichResult):
             logging.info(f"三明治的食力：{reached.powers()}")

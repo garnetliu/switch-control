@@ -224,68 +224,41 @@ class Screenshot:
         return cv2.Canny(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY), low, high)
 
     def similarity(self, area: Rect, template: Template, *, label: str) -> float:
-        """template 在 area 里最像的位置有多像，0 到 1（OpenCV 的 matchTemplate，1 - TM_SQDIFF_NORMED）。
+        """template 在 area 里最像的位置有多像，0 到 1；area 比 template 小时返回 0。怎么比见 best_match。"""
+        found = self.best_match(area, template, label=label)
+        return 0.0 if found is None else found[0]
+
+    def best_match(
+        self, area: Rect, template: Template, *, label: str
+    ) -> tuple[float, Point] | None:
+        """template 在 area 里最像的位置：返回 (有多像, template 中心的比例坐标)，有多像是 0 到 1
+        （OpenCV 的 matchTemplate，1 - TM_SQDIFF_NORMED，用 minMaxLoc 取最像的位置）。area 比 template 小时返回 None。
 
         template 是从 720p 截图上裁下来的小图，在 area 里挪着找；这张图不是 720 行时按高度等比缩放。
         淡入、放大出现的画面，动画没放完时颜色、大小都和 template 对不上，分数低。
-        template 有透明通道时只比不透明的像素，背景会变的图标用这个。area 比 template 小时返回 0。
+        template 有透明通道时只比不透明的像素，背景会变的图标用这个。
         """
         region = self._area(area, label)
         pattern, mask = template.bgr, template.mask
-        scale = self.bgr.shape[0] / 720
+        height, width = self.bgr.shape[:2]
+        scale = height / 720
         if scale != 1:
             size = (round(pattern.shape[1] * scale), round(pattern.shape[0] * scale))
             pattern = cv2.resize(pattern, size, interpolation=cv2.INTER_AREA)
             if mask is not None:
                 mask = cv2.resize(mask, size, interpolation=cv2.INTER_NEAREST)
         if region.shape[0] < pattern.shape[0] or region.shape[1] < pattern.shape[1]:
-            return 0.0
+            return None
         scores = cv2.matchTemplate(region, pattern, cv2.TM_SQDIFF_NORMED, mask=mask)
         # 带透明通道时，挪到全黑的地方分母是 0，算出来不是数，当作一点都不像
-        return 1 - float(np.nan_to_num(scores, nan=1.0, posinf=1.0).min())
-
-    def closest_shape(
-        self,
-        area: Rect,
-        lower: Hsv,
-        upper: Hsv,
-        shape: Template,
-        *,
-        size: tuple[float, float],
-        label: str,
-    ) -> tuple[float, Point] | None:
-        """区域里颜色在 lower 到 upper 之间、轮廓和 shape 最像的一块：返回 (差多少, 中心的比例坐标)；一块都没有返回 None。
-
-        shape 是黑底白图，取里面最大的白色轮廓。区域里按颜色取出的每块轮廓，面积在 size 之间的
-        （占画面高度平方的比例）和 shape 用 OpenCV 的 matchShapes（CONTOURS_MATCH_I1）比，差越小越像。
-        matchShapes 不管大小和位置，只比形状。
-        """
-        height, width = self.bgr.shape[:2]
-        hsv = cv2.cvtColor(self._area(area, label), cv2.COLOR_BGR2HSV)
-        contours, _ = cv2.findContours(
-            cv2.inRange(hsv, lower, upper), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE
+        difference, _, (x, y), _ = cv2.minMaxLoc(np.nan_to_num(scores, nan=1.0, posinf=1.0))
+        # 和 _area 裁剪时一样取整，算出区域左上角在整张图上的像素位置
+        (left, top), _ = area
+        center = (
+            (round(left * width) + x + pattern.shape[1] / 2) / width,
+            (round(top * height) + y + pattern.shape[0] / 2) / height,
         )
-        gray = cv2.cvtColor(shape.bgr, cv2.COLOR_BGR2GRAY)
-        references, _ = cv2.findContours(
-            (gray > 127).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE
-        )
-        reference = max(references, key=cv2.contourArea)
-        smallest, largest = size[0] * height * height, size[1] * height * height
-        best: tuple[float, Point] | None = None
-        for contour in contours:
-            if not smallest <= cv2.contourArea(contour) <= largest:
-                continue
-            difference = cv2.matchShapes(contour, reference, cv2.CONTOURS_MATCH_I1, 0)
-            if best is not None and difference >= best[0]:
-                continue
-            moments = cv2.moments(contour)
-            (left, top), _ = area
-            center = (
-                left + moments["m10"] / moments["m00"] / width,
-                top + moments["m01"] / moments["m00"] / height,
-            )
-            best = (difference, center)
-        return best
+        return 1 - float(difference), center
 
     # ---- 存图 ----
 

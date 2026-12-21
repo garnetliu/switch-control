@@ -17,7 +17,6 @@ from .picnic_table_menu import PicnicTableMenu
 from .recipe_list import RecipeList
 from .sandwich_bread_hint import SandwichBreadHint
 from .sandwich_hand import SandwichHand
-from .sandwich_pick_hint import SandwichPickHint
 from .sandwich_result import SandwichResult
 
 __all__ = [
@@ -41,6 +40,5 @@ __all__ = [
     "RecipeList",
     "SandwichBreadHint",
     "SandwichHand",
-    "SandwichPickHint",
     "SandwichResult",
 ]
