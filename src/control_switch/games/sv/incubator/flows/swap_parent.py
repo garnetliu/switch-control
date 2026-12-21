@@ -5,7 +5,7 @@ import logging
 from control_switch.flows import Flow
 
 from ..clients import IncubatorSwitch
-from ..screens import BoxCursorMoved, BoxSelecting
+from ..screens import Box, BoxSelecting
 from ..session import IncubatorSession
 from ..types import Cursor, Mon
 from .box_drop import BoxDrop
@@ -52,7 +52,7 @@ class SwapParent(Flow[IncubatorSession, IncubatorSwitch, None]):
         # 光标默认在第 0 行「移动」，打开菜单顺便看旧亲代带没带持有物
         has_item = ChooseOperation(sw, switch, self.PARENT.col, 0).run()
         self.press_until(lambda: controller.click("A", 0), BoxSelecting())
-        self.wait_for(BoxCursorMoved(None))
+        self.wait_for(Box())
         BoxGoto(sw, switch, boxes.egg).run()
         BoxMoveCursor(sw, switch, self._slot).run()
         BoxDrop(sw, switch).run()

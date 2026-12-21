@@ -7,7 +7,7 @@ from control_switch.flows import Flow
 from control_switch.types import Button
 
 from ..clients import IncubatorSwitch
-from ..screens import BoxCursorMoved
+from ..screens import Box, BoxCursorMoved
 from ..session import IncubatorSession
 from ..types import Cursor
 
@@ -37,7 +37,7 @@ class BoxMoveCursor(Flow[IncubatorSession, IncubatorSwitch, None]):
         config = self._sw.config
         controller = self._switch.controller
         # 上一步刚按完键（放生、放下）时箭头可能还没出来，等它出来再读起点
-        start = BoxCursorMoved(None)
+        start = Box()
         self.wait_for(start)
         current = start.cursor()
         # 光标能停的位置：队伍、盒子格子、盒子名和「一览」「搜寻」

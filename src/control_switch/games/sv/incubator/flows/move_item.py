@@ -4,7 +4,7 @@ from control_switch.flows import Flow
 from control_switch.games.sv.screens import Dialog
 
 from ..clients import IncubatorSwitch
-from ..screens import BoxCursorMoved, BoxSelecting
+from ..screens import Box, BoxSelecting
 from ..session import IncubatorSession
 from ..types import Cursor
 from .box_drop import BoxDrop
@@ -31,7 +31,7 @@ class MoveItem(Flow[IncubatorSession, IncubatorSwitch, None]):
         self.press_until(lambda: controller.click("A", 0), Dialog())
         # 光标默认在第 0 行「移动」
         self.press_until(lambda: controller.click("A", 0), BoxSelecting())
-        self.wait_for(BoxCursorMoved(None))
+        self.wait_for(Box())
         BoxGoto(self._sw, self._switch, self._box).run()
         BoxMoveCursor(self._sw, self._switch, self._target).run()
         BoxDrop(self._sw, self._switch).run()

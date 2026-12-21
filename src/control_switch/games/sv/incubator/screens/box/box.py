@@ -13,8 +13,9 @@ from ...types import Cursor, Eggs
 
 
 class Box(Screen):
-    """盒子画面：最下面整条黄线，左上角的 X 图标和「整理」都在。
+    """盒子画面：最下面整条黄线，左上角的 X 图标、光标的箭头和「整理」都在。
     右下角的 B 图标和「返回」不看：放生之后对话框刚关掉时，它们还没出来。
+    拿起、放下、移动的动画中间，放生的对话刚关掉时，箭头会消失，这时不算盒子画面，等箭头出来才算。
 
     光标在哪、拿没拿着宝可梦、在哪个模式，这几样都不变（右下的「X 切换模式」会变，不看）。
     打开盒子时画面先半透明地闪一下、黑屏，才真正出来。
@@ -58,6 +59,7 @@ class Box(Screen):
             > self.LINE_MIN
             and screenshot.similarity(self.CLOSE_AREA, self.CLOSE_ICON, label="左上的 X 图标")
             > self.ICON_MIN_SCORE
+            and self._cursor(screenshot) is not None
             and self._match_text(
                 screenshot.read_text(self.ORGANIZE, label="整理"), self.ORGANIZE_TEXTS
             )
@@ -72,10 +74,10 @@ class Box(Screen):
         return name
 
     def cursor(self) -> Cursor:
-        """光标停在哪。拿起、放下、移动的动画中间箭头会消失，这时读不出来，抛 ScreenMismatchError。"""
+        """光标停在哪。认出盒子画面时箭头一定找得到，找不到是 _check 写错了，抛 RuntimeError。"""
         cursor = self._cursor(self.screenshot)
         if cursor is None:
-            raise self._unreadable("光标")
+            raise RuntimeError(f"认出了{self.description}，却找不到光标")
         return cursor
 
     def occupied(self, cursor: Cursor) -> bool:
@@ -119,13 +121,12 @@ class Box(Screen):
         return "".join(text.split())
 
     def _cursor(self, screenshot: Screenshot) -> Cursor | None:
-        """screenshot 上光标在哪：每个能停的位置框里找箭头的模板，取最像并且超过 ARROW_MIN_SCORE 的，找不到是 None。"""
-        best: tuple[float, Cursor] | None = None
+        """screenshot 上光标在哪：按顺序在每个能停的位置框里找箭头的模板，第一个超过 ARROW_MIN_SCORE 的就是，
+        找不到是 None。框之间不重叠，箭头只会在一个框里超过 ARROW_MIN_SCORE。"""
         for cursor, rect in self._places():
-            score = screenshot.similarity(rect, self.ARROW, label="盒子光标")
-            if score >= self.ARROW_MIN_SCORE and (best is None or score > best[0]):
-                best = (score, cursor)
-        return None if best is None else best[1]
+            if screenshot.similarity(rect, self.ARROW, label="盒子光标") >= self.ARROW_MIN_SCORE:
+                return cursor
+        return None
 
     @staticmethod
     def _slot(cursor: Cursor) -> Rect:
@@ -142,7 +143,7 @@ class Box(Screen):
         else:
             raise ValueError(f"{cursor} 不是队伍或盒子的格子")
         down = 126 * cursor.row
-        return ((left, (256 + down) / 1080), (left + 96 / 1920, (316 + down) / 1080))
+        return (left, (256 + down) / 1080), (left + 96 / 1920, (316 + down) / 1080)
 
     @staticmethod
     @cache
@@ -173,4 +174,4 @@ class Box(Screen):
             (Cursor("other", 1, 0), ((0.3015, 0.7894), (0.3442, 0.8644))),
             (Cursor("other", 2, 0), ((0.5148, 0.7894), (0.5575, 0.8644))),
         ]
-        return (*party, *slots, *others)
+        return *party, *slots, *others

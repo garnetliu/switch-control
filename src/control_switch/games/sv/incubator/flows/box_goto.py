@@ -28,7 +28,9 @@ class BoxGoto(Flow[IncubatorSession, IncubatorSwitch, None]):
     def run(self) -> None:
         boxes = self._switch.boxes
         controller = self._switch.controller
-        box = self.detect(Box(), required=True)
+        # 上一步刚按完键（放生、放下）时箭头可能还没出来，等它出来才算盒子画面
+        box = Box()
+        self.wait_for(box)
         cursor = box.cursor()
         if cursor.place == "slots" and cursor.row == 0 and cursor.col > 0:
             BoxMoveCursor(self._sw, self._switch, Cursor("slots", 1, cursor.col)).run()
