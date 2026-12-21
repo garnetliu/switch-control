@@ -1,5 +1,7 @@
 """MainMenuMoveCursor：主菜单里把光标移到某一项。"""
 
+from functools import partial
+
 from control_switch.clients import FlowError, Switch
 from control_switch.config import BaseConfig
 from control_switch.flows import Flow
@@ -35,7 +37,7 @@ class MainMenuMoveCursor(Flow[Session[BaseConfig], Switch, None]):
                 return
             button = self._next_button(current)
             current = self.press_until(
-                lambda key=button: controller.click(key, 0), MainMenuCursorMoved(current)
+                partial(controller.click, button, 0), MainMenuCursorMoved(current)
             ).cursor()
         if current != self._target:
             raise FlowError(

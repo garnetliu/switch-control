@@ -11,6 +11,7 @@ from .close_software_dialog import (
 )
 from .game_opening import GameOpening
 from .home_menu import HomeMenu, HomeMenuGameRunning, HomeMenuGone
+from .menu import Menu, MenuCursorMoved
 from .screen import Screen
 from .user_picker import UserPicker
 
@@ -23,6 +24,8 @@ __all__ = [
     "HomeMenu",
     "HomeMenuGameRunning",
     "HomeMenuGone",
+    "Menu",
+    "MenuCursorMoved",
     "Screen",
     "UserPicker",
 ]

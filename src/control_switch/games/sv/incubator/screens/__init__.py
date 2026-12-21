@@ -12,10 +12,10 @@ from .box import (
     BoxTabSelected,
 )
 from .egg_hatching import EggHatching
-from .operation_menu import OperationMenu, OperationMenuRowSelected
+from .operation_menu import OperationMenu
 from .panel import Panel, PanelAbility, PanelEgg, PanelNature
 from .picnic_chat_hint_gone import PicnicChatHintGone
-from .release import ReleaseMessage, ReleaseYesSelected
+from .release import ReleaseConfirm, ReleaseMessage
 
 __all__ = [
     "BagItemChanged",
@@ -32,12 +32,11 @@ __all__ = [
     "ItemGiven",
     "ItemGivenGone",
     "OperationMenu",
-    "OperationMenuRowSelected",
     "Panel",
     "PanelAbility",
     "PanelEgg",
     "PanelNature",
     "PicnicChatHintGone",
+    "ReleaseConfirm",
     "ReleaseMessage",
-    "ReleaseYesSelected",
 ]

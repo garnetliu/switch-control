@@ -2,11 +2,11 @@
 
 import logging
 
-from control_switch.flows import Flow
+from control_switch.flows import Flow, MenuMoveCursor
 from control_switch.games.sv.screens import DialogGone, DialogPrompt
 
 from ..clients import IncubatorSwitch
-from ..screens import ReleaseMessage, ReleaseYesSelected
+from ..screens import ReleaseConfirm, ReleaseMessage
 from ..session import IncubatorSession
 from .choose_operation import ChooseOperation
 
@@ -18,6 +18,8 @@ class ReleaseOne(Flow[IncubatorSession, IncubatorSwitch, None]):
 
     # 操作菜单里「放生」是第几行
     RELEASE_ROW = 4
+    # 确认框里「是」是第几项
+    YES = 0
 
     def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch, col: int, name: str):
         super().__init__(sw, switch)
@@ -28,8 +30,7 @@ class ReleaseOne(Flow[IncubatorSession, IncubatorSwitch, None]):
         controller = self._switch.controller
         ChooseOperation(self._sw, self._switch, self._col, self.RELEASE_ROW).run()
         self.press_until(lambda: controller.click("A", 0), DialogPrompt())
-        # 确认框的光标默认在「否」，往上一下是「是」
-        self.press_until(lambda: controller.click("DUP", 0), ReleaseYesSelected())
+        MenuMoveCursor(self._sw, self._switch, ReleaseConfirm(), self.YES).run()
         self.press_until(lambda: controller.click("A", 0), ReleaseMessage())
         self.press_until(lambda: controller.click("A", 0), DialogGone())
         logging.info(f"放生了{self._name}")

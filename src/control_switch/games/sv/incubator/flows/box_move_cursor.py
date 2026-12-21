@@ -1,5 +1,7 @@
 """BoxMoveCursor：盒子画面里把光标移到某一格。"""
 
+from functools import partial
+
 from control_switch.clients import FlowError
 from control_switch.flows import Flow
 from control_switch.types import Button
@@ -44,9 +46,7 @@ class BoxMoveCursor(Flow[IncubatorSession, IncubatorSwitch, None]):
             if current == self._target:
                 return
             button = self._next_button(current)
-            moved = self.press_until(
-                lambda key=button: controller.click(key, 0), BoxCursorMoved(current)
-            )
+            moved = self.press_until(partial(controller.click, button, 0), BoxCursorMoved(current))
             current = moved.cursor()
         if current != self._target:
             raise FlowError(

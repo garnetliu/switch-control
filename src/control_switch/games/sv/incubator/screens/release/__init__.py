@@ -1,6 +1,6 @@
 """放生时的确认框和对话。"""
 
+from .release_confirm import ReleaseConfirm
 from .release_message import ReleaseMessage
-from .release_yes_selected import ReleaseYesSelected
 
-__all__ = ["ReleaseMessage", "ReleaseYesSelected"]
+__all__ = ["ReleaseConfirm", "ReleaseMessage"]
