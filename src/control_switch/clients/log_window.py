@@ -1,40 +1,50 @@
-"""LogWindow：在 macOS 的「终端」里开一个窗口，实时显示一个日志文件。"""
+"""LogWindow：用 tmux 给每台机器分一格，实时显示它的日志文件。"""
 
 import logging
 import shlex
+import shutil
 import subprocess
-import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import TracebackType
 from typing import Self
 
 
 class LogWindow:
-    """with LogWindow(title, path)：进入时开一个「终端」窗口跑 tail -F path，退出时停掉 tail、关掉窗口。
+    """with LogWindow(name) as window 在主线程开；每台机器在自己的线程里 with window.pane(title, path)，
+    分出一格跑 tail -F path，格子里先打出 title，机器跑完关掉这一格。格子排成平铺。
 
-    窗口按新开的 tab 的 tty 找（每个 tab 的 tty 都不一样），不按「最前面的窗口」：
-    新开的窗口不一定在最前面，按最前面的找会关掉别的窗口。
-    窗口里有 tail 在跑时直接关，「终端」会弹框问要不要终止，所以先停 tail 再关。
-    开不了窗口（比如没有图形界面）只记一条警告，不影响脚本运行。
+    格子在单独的 tmux 服务（-L SOCKET）里一个叫 name 的后台会话里，终端里打出连上去看的命令；
+    脚本结束时关掉这个会话。
+    没装 tmux 时只记一条警告，日志照样写进文件。tmux 操作失败只记一条警告，不影响脚本运行。
     """
 
-    # 停 tail 之后最多等它退出多久，超过了照样关窗口
-    STOP_TIMEOUT = 5.0
+    # 后台会话所在的 tmux 服务的名字（tmux -L），和自己开的 tmux 分开
+    SOCKET = "control-switch"
+    # 后台会话的窗口大小（列、行）：默认的 80×24 分不了几格；连上去之后会跟着终端变
+    DETACHED_SIZE = ("240", "60")
 
-    def __init__(self, title: str, path: Path) -> None:
-        self._title = title
-        self._path = path
-        # 新开的 tab 的 tty，比如 /dev/ttys007；没开成是 None
-        self._tty: str | None = None
+    def __init__(self, name: str) -> None:
+        self._name = name
+        # 后台会话建好了没有；没建好时 pane 什么都不做
+        self._created = False
 
     def __enter__(self) -> Self:
-        # 标题用转义序列在命令里设：zsh 跑命令前会把标题改成命令本身，AppleScript 设的会被盖掉
-        command = (
-            f"printf '\\033]0;%s\\007' {shlex.quote(self._title)}; "
-            f"tail -F {shlex.quote(str(self._path))}"
-        )
-        self._tty = self._osascript(
-            f'tell application "Terminal" to return tty of (do script "{self._escape(command)}")'
+        if shutil.which("tmux") is None:
+            logging.warning("没装 tmux，每台机器的日志只写进文件")
+            return self
+        # 会话的第一格只放一句说明，一直留着，机器的格子都从它分出来
+        hint = f"{self._name}：每台机器的日志在旁边的格子里，按 Ctrl+B 再按 D 退出查看"
+        self._created = self._tmux(
+            "new-session", "-d", "-s", self._name,
+            "-x", self.DETACHED_SIZE[0], "-y", self.DETACHED_SIZE[1],
+            f"printf '%s\\n' {shlex.quote(hint)}; exec tail -f /dev/null",
+        ) is not None  # fmt: skip
+        if not self._created:
+            return self
+        logging.info(
+            f"每台机器的日志在另一个终端里运行这条命令看：tmux -L {self.SOCKET} attach -t {self._name}"
         )
         return self
 
@@ -44,49 +54,41 @@ class LogWindow:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        if not self._tty:
+        if self._created:
+            self._tmux("kill-session", "-t", self._name)
+            self._created = False
+
+    @contextmanager
+    def pane(self, title: str, path: Path) -> Iterator[None]:
+        """分出一格显示 path，退出时关掉这一格。没地方分时什么都不做。"""
+        if not self._created:
+            yield
             return
-        tty = self._tty.removeprefix("/dev/")
-        subprocess.run(["pkill", "-x", "-t", tty, "tail"], check=False)
-        deadline = time.monotonic() + self.STOP_TIMEOUT
-        # pgrep 找不到时返回 1，就是 tail 已经退出了
-        while time.monotonic() < deadline:
-            running = subprocess.run(
-                ["pgrep", "-x", "-t", tty, "tail"], check=False, capture_output=True
-            )
-            if running.returncode != 0:
-                break
-            time.sleep(0.1)
-        # 只关第一个 tab 是这个 tty 的窗口；用户已经自己关了就找不到，什么都不做
-        self._osascript(f"""
-            tell application "Terminal"
-                repeat with w in windows
-                    if tty of tab 1 of w is "{self._escape(self._tty)}" then
-                        close w
-                        -- 关掉之后窗口的序号变了，接着往下数会取到不存在的窗口
-                        exit repeat
-                    end if
-                end repeat
-            end tell
-        """)
-        self._tty = None
+        command = (
+            f"printf '== %s ==\\n' {shlex.quote(title)}; exec tail -F {shlex.quote(str(path))}"
+        )
+        # -d：分出来之后光标不移过去；-P -F：打出新格子的 id
+        pane = self._tmux(
+            "split-window", "-d", "-t", f"{self._name}:", "-P", "-F", "#{pane_id}", command
+        )
+        self._tmux("select-layout", "-t", f"{self._name}:", "tiled")
+        try:
+            yield
+        finally:
+            # 用户已经自己关了这一格时 tmux 报错，只记一条警告
+            if pane is not None:
+                self._tmux("kill-pane", "-t", pane)
 
-    @staticmethod
-    def _escape(text: str) -> str:
-        """放进 AppleScript 的双引号字符串里。"""
-        return text.replace("\\", "\\\\").replace('"', '\\"')
-
-    @staticmethod
-    def _osascript(script: str) -> str | None:
-        """跑一段 AppleScript，返回输出；失败记一条警告，返回 None。"""
+    def _tmux(self, *args: str) -> str | None:
+        """在 SOCKET 这个 tmux 服务上跑一条 tmux 命令，返回输出；失败记一条警告，返回 None。"""
         try:
             result = subprocess.run(
-                ["osascript", "-e", script], capture_output=True, text=True, check=True
+                ["tmux", "-L", self.SOCKET, *args], capture_output=True, text=True, check=True
             )
         except (OSError, subprocess.CalledProcessError) as error:
             detail = (
                 error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) else error
             )
-            logging.warning(f"「终端」窗口操作失败：{detail}")
+            logging.warning(f"tmux {args[0]} 失败：{detail}")
             return None
         return result.stdout.strip()
