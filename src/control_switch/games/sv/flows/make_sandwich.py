@@ -4,7 +4,7 @@ import logging
 import math
 from collections.abc import Sequence
 
-from control_switch.clients import Switch
+from control_switch.clients import FlowError, Switch
 from control_switch.config import BaseConfig
 from control_switch.flows import Flow
 from control_switch.session import Session
@@ -121,7 +121,7 @@ class MakeSandwich(Flow[Session[BaseConfig], Switch, None]):
 
         stop_at_bread_hint=False：提示出来也接着挪（挪上面那片面包时提示一直在）。
 
-        每次看到手在哪，朝 target 的中心推一下，离得越远推得越重。推了 MAX_PUSHES 次还没到抛 RuntimeError。
+        每次看到手在哪，朝 target 的中心推一下，离得越远推得越重。推了 MAX_PUSHES 次还没到抛 FlowError。
         """
         (left, top), (right, bottom) = target
         center_x, center_y = (left + right) / 2, (top + bottom) / 2
@@ -145,7 +145,7 @@ class MakeSandwich(Flow[Session[BaseConfig], Switch, None]):
             controller.stick(
                 "LEFT", round(dx * strength), round(-dy * strength), self.STICK_SECONDS
             )
-        raise RuntimeError(f"推了 {self.MAX_PUSHES} 次摇杆，手还没挪到 {target}")
+        raise FlowError(f"推了 {self.MAX_PUSHES} 次摇杆，手还没挪到 {target}", self._grab())
 
     def _finish(self) -> None:
         """上面那片面包挪到正中放下、插签子，一直按 A 跳过展示的动画，到结果画面按 A 回到野餐。"""

@@ -3,7 +3,7 @@
 import logging
 import time
 
-from control_switch.clients import WaitTimeoutError
+from control_switch.clients import FlowError, WaitTimeoutError
 from control_switch.flows import Flow
 from control_switch.games.sv.screens import Dialog, DialogPrompt
 from control_switch.types import Button
@@ -110,7 +110,7 @@ class CollectEggs(Flow[IncubatorSession, IncubatorSwitch, int]):
             except WaitTimeoutError:
                 logging.info("有宝可梦挡在前面，吹口哨")
                 self._switch.controller.click("R", 0)
-        raise RuntimeError(f"吹了 {self.MAX_WHISTLES} 次口哨，前面的宝可梦还是没让开")
+        raise FlowError(f"吹了 {self.MAX_WHISTLES} 次口哨，前面的宝可梦还是没让开", self._grab())
 
     def _look(self) -> str:
         """篮子前现在是什么画面：none 没有对话框、prompt 选择框、dialog 普通对话；看了 BasketQuiet.timeout 秒认不出是 unknown。"""
@@ -139,7 +139,7 @@ class CollectEggs(Flow[IncubatorSession, IncubatorSwitch, int]):
         start = time.monotonic()
         while True:
             if time.monotonic() - start > self.TALK_LIMIT:
-                raise RuntimeError(f"{self.TALK_LIMIT:.0f} 秒了还在收篮子里的蛋")
+                raise FlowError(f"{self.TALK_LIMIT:.0f} 秒了还在收篮子里的蛋", self._grab())
             state = self._look()
             if state != "none":
                 quiet = 0

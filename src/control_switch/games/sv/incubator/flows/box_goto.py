@@ -1,5 +1,6 @@
 """BoxGoto：换到指定名字的盒子。"""
 
+from control_switch.clients import FlowError
 from control_switch.flows import Flow
 from control_switch.types import Button
 
@@ -17,7 +18,7 @@ class BoxGoto(Flow[IncubatorSession, IncubatorSwitch, None]):
     光标在第 0 行第 1～5 列的格子上时，格子上面弹出的名字标签（「偶叫獒 Lv.1」）会盖住盒子名，
     先往下移一格；第 0 列的标签在盒子名左边，盖不到。
 
-    现在的或 target 不是 switch.boxes 里的三个盒子之一，或者换完名字不是 target，抛 RuntimeError。
+    现在的或 target 不是 switch.boxes 里的三个盒子之一，或者换完名字不是 target，抛 FlowError。
     """
 
     def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch, target: str):
@@ -34,8 +35,9 @@ class BoxGoto(Flow[IncubatorSession, IncubatorSwitch, None]):
             box = self.detect(Box(), required=True)
         current = box.name()
         if current not in boxes or self._target not in boxes:
-            raise RuntimeError(
-                f"现在的盒子「{current}」或要去的盒子「{self._target}」不在用到的三个盒子 {boxes} 里"
+            raise FlowError(
+                f"现在的盒子「{current}」或要去的盒子「{self._target}」不在用到的三个盒子 {boxes} 里",
+                self._grab(),
             )
         # 往右要换几个，负数是往左
         right = boxes.index(self._target) - boxes.index(current)
@@ -45,4 +47,4 @@ class BoxGoto(Flow[IncubatorSession, IncubatorSwitch, None]):
                 lambda: controller.click(button, 0), BoxChanged(current)
             ).name()
         if current != self._target:
-            raise RuntimeError(f"要去盒子「{self._target}」，换完是「{current}」")
+            raise FlowError(f"要去盒子「{self._target}」，换完是「{current}」", self._grab())

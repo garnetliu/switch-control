@@ -1,5 +1,6 @@
 """BoxMoveCursor：盒子画面里把光标移到某一格。"""
 
+from control_switch.clients import FlowError
 from control_switch.flows import Flow
 from control_switch.types import Button
 
@@ -12,7 +13,7 @@ from ..types import Cursor
 class BoxMoveCursor(Flow[IncubatorSession, IncubatorSwitch, None]):
     """把光标移到 target。先等光标停稳读出起点（上一步刚按完键光标可能还在动），
     每按一下方向键都看光标动了没有，没动就再按，动了按新的位置决定下一下按什么。
-    最多按光标能停的位置数那么多下，还没到抛 RuntimeError。
+    最多按光标能停的位置数那么多下，还没到抛 FlowError。
     """
 
     def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch, target: Cursor):
@@ -34,8 +35,9 @@ class BoxMoveCursor(Flow[IncubatorSession, IncubatorSwitch, None]):
             )
             current = moved.cursor()
         if current != self._target:
-            raise RuntimeError(
-                f"光标按了 {max_presses} 下，还是没到 {self._target}，现在在 {current}"
+            raise FlowError(
+                f"光标按了 {max_presses} 下，还是没到 {self._target}，现在在 {current}",
+                self._grab(),
             )
 
     @staticmethod

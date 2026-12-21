@@ -2,6 +2,7 @@
 
 import logging
 
+from control_switch.clients import FlowError
 from control_switch.flows import Flow
 from control_switch.games.sv.flows import BackToMainMenu
 
@@ -85,7 +86,7 @@ class Initialize(Flow[IncubatorSession, IncubatorSwitch, str]):
         """孵蛋队伍现在要孵的列。loaded 是队伍第 2 格有蛋或宝可梦（孵到一半停了，队伍里装着一列）：
         装着的就是放蛋的盒子里空着的那一列；没装着是第一个有蛋的列。
 
-        队伍里装着一列但盒子里没有空着的列，抛 RuntimeError。
+        队伍里装着一列但盒子里没有空着的列，抛 FlowError。
         """
         if not loaded:
             return min(col for _, col in eggs.slots)
@@ -93,14 +94,14 @@ class Initialize(Flow[IncubatorSession, IncubatorSwitch, str]):
         for column in range(self._sw.config.box_columns):
             if column not in occupied:
                 return column
-        raise RuntimeError("队伍里装着一列，但放蛋的盒子里没有空着的列")
+        raise FlowError("队伍里装着一列，但放蛋的盒子里没有空着的列", self._grab())
 
     def _find_boxes(self, current: str, team: TeamType) -> Boxes:
         """从名字是 current 的盒子开始往前看第一格，找到锚点盒子（放亲代和带队宝可梦的盒子），
         再往后换两个盒子，返回这三个盒子的名字。
 
         拿蛋队伍的锚点盒子第一格是带队的火焰之躯，孵蛋队伍的是从野餐队伍换下来的百变怪。
-        往前看了 ANCHOR_SEARCH 个盒子都不是抛 RuntimeError。
+        往前看了 ANCHOR_SEARCH 个盒子都不是抛 FlowError。
         """
         controller = self._switch.controller
         name_bar = Cursor("other", 0, 0)
@@ -119,8 +120,9 @@ class Initialize(Flow[IncubatorSession, IncubatorSwitch, str]):
                 egg = self.press_until(lambda: controller.click("R", 0), BoxChanged(current)).name()
                 keep = self.press_until(lambda: controller.click("R", 0), BoxChanged(egg)).name()
                 return Boxes(current, egg, keep)
-        raise RuntimeError(
-            f"队伍是 {team}，往前看了 {self.ANCHOR_SEARCH} 个盒子，第一格都不对，找不到锚点盒子"
+        raise FlowError(
+            f"队伍是 {team}，往前看了 {self.ANCHOR_SEARCH} 个盒子，第一格都不对，找不到锚点盒子",
+            self._grab(),
         )
 
     def _is_anchor(self, team: TeamType) -> bool:

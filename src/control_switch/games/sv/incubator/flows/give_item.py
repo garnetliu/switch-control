@@ -1,5 +1,6 @@
 """GiveItem：让光标所在的宝可梦带上包包里的道具。"""
 
+from control_switch.clients import FlowError
 from control_switch.flows import Flow
 from control_switch.games.sv.screens import Dialog
 
@@ -39,7 +40,7 @@ class GiveItem(Flow[IncubatorSession, IncubatorSwitch, None]):
         self.press_until(lambda: controller.click("B", 0), BoxTabSelected(1))
 
     def _find_item(self, first: str) -> None:
-        """从选中的 first 开始在口袋里往下找到 item；转了一圈回到 first 还没有，或者看了 LIMIT 个还没有，抛 RuntimeError。"""
+        """从选中的 first 开始在口袋里往下找到 item；转了一圈回到 first 还没有，或者看了 LIMIT 个还没有，抛 FlowError。"""
         controller = self._switch.controller
         current = first
         for _ in range(self.LIMIT):
@@ -49,5 +50,7 @@ class GiveItem(Flow[IncubatorSession, IncubatorSwitch, None]):
                 lambda: controller.click("DDOWN", 0), BagItemChanged(self.POCKET, current)
             ).item()
             if current == first:
-                raise RuntimeError(f"包包的「{self.POCKET}」口袋里没有{self._item}")
-        raise RuntimeError(f"包包的「{self.POCKET}」口袋里看了 {self.LIMIT} 个也没找到{self._item}")
+                raise FlowError(f"包包的「{self.POCKET}」口袋里没有{self._item}", self._grab())
+        raise FlowError(
+            f"包包的「{self.POCKET}」口袋里看了 {self.LIMIT} 个也没找到{self._item}", self._grab()
+        )

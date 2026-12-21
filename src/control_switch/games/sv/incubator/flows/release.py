@@ -2,7 +2,7 @@
 
 import logging
 
-from control_switch.clients import Screenshot
+from control_switch.clients import FlowError, Screenshot
 from control_switch.flows import Flow, RestartGame
 from control_switch.games.sv.flows import BackToMainMenu, SaveGame
 from control_switch.games.sv.screens import Overworld
@@ -124,7 +124,7 @@ class Release(Flow[IncubatorSession, IncubatorSwitch, str]):
         )
 
     def _keep(self, keeps: list[tuple[Cursor, Mon]]) -> None:
-        """要留的一只只按 Y 拿起来，放到留东西的盒子的空格里。空格不够抛 RuntimeError。"""
+        """要留的一只只按 Y 拿起来，放到留东西的盒子的空格里。空格不够抛 FlowError。"""
         boxes = self._switch.boxes
         occupied = set(self._occupied(boxes.keep))
         config = self._sw.config
@@ -135,8 +135,9 @@ class Release(Flow[IncubatorSession, IncubatorSwitch, str]):
             if Cursor("slots", row, col) not in occupied
         ]
         if len(empty) < len(keeps):
-            raise RuntimeError(
-                f"盒子 {boxes.keep} 只有 {len(empty)} 个空格，放不下 {len(keeps)} 只闪光"
+            raise FlowError(
+                f"盒子 {boxes.keep} 只有 {len(empty)} 个空格，放不下 {len(keeps)} 只闪光",
+                self._grab(),
             )
         for (slot, mon), target in zip(keeps, empty, strict=False):
             logging.info(f"{mon.name} 放到盒子 {boxes.keep} 第 {target.row} 行第 {target.col} 列")

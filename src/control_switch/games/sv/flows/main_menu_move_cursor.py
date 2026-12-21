@@ -1,6 +1,6 @@
 """MainMenuMoveCursor：主菜单里把光标移到某一项。"""
 
-from control_switch.clients import Switch
+from control_switch.clients import FlowError, Switch
 from control_switch.config import BaseConfig
 from control_switch.flows import Flow
 from control_switch.session import Session
@@ -15,7 +15,7 @@ class MainMenuMoveCursor(Flow[Session[BaseConfig], Switch, None]):
 
     每按一下方向键都看光标动了没有，没动就再按，动了按新的位置决定下一下按什么：
     不在 target 那一边就按左右过去；在同一边就上下走，一列 ROWS 格首尾相接，往近的那边按。
-    最多按 MAX_PRESSES 下，还没到抛 RuntimeError。
+    最多按 MAX_PRESSES 下，还没到抛 FlowError。
     """
 
     # 一列几格（左边队伍 6 格加坐骑，右边 6 行加「付费新增内容」）
@@ -38,8 +38,9 @@ class MainMenuMoveCursor(Flow[Session[BaseConfig], Switch, None]):
                 lambda key=button: controller.click(key, 0), MainMenuCursorMoved(current)
             ).cursor()
         if current != self._target:
-            raise RuntimeError(
-                f"光标按了 {self.MAX_PRESSES} 下，还是没到 {self._target}，现在在 {current}"
+            raise FlowError(
+                f"光标按了 {self.MAX_PRESSES} 下，还是没到 {self._target}，现在在 {current}",
+                self._grab(),
             )
 
     def _next_button(self, current: MainMenuCursor) -> Button:

@@ -13,6 +13,7 @@ from typing import ClassVar
 from control_switch.clients import (
     CancelledError,
     DeviceOpenError,
+    FlowError,
     GameNotRunningError,
     Log,
     LogWindow,
@@ -20,6 +21,7 @@ from control_switch.clients import (
     MachineLock,
     MissingDeviceError,
     ScreenError,
+    Screenshot,
     Switch,
     SwitchesError,
 )
@@ -160,7 +162,13 @@ class Script[SessionT: Session[BaseConfig], SwitchT: Switch](ABC):
             # 画面不对：记一行原因、存图，不打印 traceback
             logging.error(f"画面不对：{error}")
             self._fail(switch, f"画面不对：{error}")
-            last = self._save_failed_screenshots(switch, error)
+            last = self._save_failed_screenshots(switch, error.expected, error.screenshots)
+            self._notify_failure(switch, error, None if last is None else last.read_bytes())
+        except FlowError as error:
+            # 画面上的内容不对：记一行原因、存抛错时截的图，不打印 traceback
+            logging.error(f"流程出错：{error}")
+            self._fail(switch, f"流程出错：{error}")
+            last = self._save_failed_screenshots(switch, str(error), [error.screenshot])
             self._notify_failure(switch, error, None if last is None else last.read_bytes())
         except (SwitchesError, MachineBusyError, DeviceOpenError) as error:
             # 报错里已经写了是哪台
@@ -206,17 +214,18 @@ class Script[SessionT: Session[BaseConfig], SwitchT: Switch](ABC):
                 everyone=True,
                 image=image,
             )
-        except Exception:
+        except RuntimeError:
             logging.exception("出错的通知发不出去")
 
-    def _save_failed_screenshots(self, switch: str, error: ScreenError) -> Path | None:
-        """把那次等待或检查里收到的图存进这次运行的目录下的 <机器名>/failed/<时间>-<等的画面>/。
+    def _save_failed_screenshots(
+        self, switch: str, label: str, screenshots: list[Screenshot]
+    ) -> Path | None:
+        """把出错时的图存进这次运行的目录下的 <机器名>/failed/<时间>-<label>/。
 
         返回画着检查过的区域的最后一张，没有图是 None。
         """
-        screenshots = error.screenshots
         if not screenshots:
             return None
-        failed = self.sw.save_screenshots(switch, "failed", error.expected, screenshots)
-        logging.error(f"画面不对，收到的 {len(screenshots)} 张图存在 {failed}")
+        failed = self.sw.save_screenshots(switch, "failed", label, screenshots)
+        logging.error(f"出错时的 {len(screenshots)} 张图存在 {failed}")
         return max(failed.glob("*.jpg"))

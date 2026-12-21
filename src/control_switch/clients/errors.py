@@ -52,6 +52,17 @@ class ScreenError(Exception):
         self.screenshots = screenshots
 
 
+class FlowError(Exception):
+    """画面认出来了，但上面的内容和流程要的不一样，比如换完盒子名字不对、口袋里没有要的东西。
+
+    screenshot 是抛错时现截的一张图。
+    """
+
+    def __init__(self, message: str, screenshot: Screenshot) -> None:
+        super().__init__(message)
+        self.screenshot = screenshot
+
+
 class WaitTimeoutError(ScreenError, TimeoutError):
     """等了很久画面没有等到。"""
 

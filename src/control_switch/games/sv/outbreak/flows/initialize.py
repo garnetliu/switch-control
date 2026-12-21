@@ -3,7 +3,7 @@
 import logging
 import time
 
-from control_switch.clients import SaveBlockNotFoundError, Switch
+from control_switch.clients import FlowError, SaveBlockNotFoundError, Switch
 from control_switch.flows import Flow, RestartToTitle, ReturnToGame
 from control_switch.games.sv.flows import BackToMainMenu, OpenMainMenu, SaveGame
 from control_switch.games.sv.screens import Overworld
@@ -57,10 +57,12 @@ class Initialize(Flow[OutbreakSession, Switch, str]):
         return "sandwich" if self._sw.sandwich_expired(self._switch.name, play_time) else "check"
 
     def _check_game(self) -> None:
-        """前台不是朱紫抛 RuntimeError。"""
+        """前台不是朱紫抛 FlowError。"""
         title_id = self._memory.title_id().strip().upper()
         if title_id not in self._sw.config.title_ids:
-            raise RuntimeError(f"前台不是朱紫（Title ID {title_id or '没有游戏在运行'}）")
+            raise FlowError(
+                f"前台不是朱紫（Title ID {title_id or '没有游戏在运行'}）", self._grab()
+            )
 
     def _blocks(self) -> SaveBlocks:
         return SaveBlocks.locate(self._memory, self._sw.pkhex, self._sw.config.block_pointer)
