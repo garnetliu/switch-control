@@ -153,4 +153,5 @@ class MakeSandwich(Flow[Session[BaseConfig], Switch, None]):
         self.press_until(lambda: self._press("A"), SandwichPickHint())
         reached = self.press_until(lambda: self._press("A"), SandwichResult(), Picnic())
         if isinstance(reached, SandwichResult):
+            logging.info(f"三明治的食力：{reached.powers()}")
             self.press_until(lambda: self._press("A"), Picnic())

@@ -1,5 +1,7 @@
 """SandwichResult：三明治吃完的结果画面。"""
 
+from itertools import product
+
 from control_switch.clients import Screenshot
 from control_switch.screens import Screen
 from control_switch.types import Rect
@@ -12,12 +14,78 @@ class SandwichResult(Screen):
     """
 
     description = "三明治的结果"
-    # 第一行食力的名字
-    FIRST_POWER: Rect = ((0.645, 0.04), (0.76, 0.085))
+    # 右上角的三行食力：每行左边是名字（「蛋蛋力」「团战力：电」），右边是等级（「Lv.2」），行距 70 像素（1080p 上）。
+    # 等级只框「Lv.」后面的数字：数字在 x=1871～1888，「Lv.」的点到 x=1866 为止
+    ROW_TOP = 0.04
+    ROW_HEIGHT = 0.045
+    ROW_STEP = 70 / 1080
+    ROWS = 3
+    NAME_X = (0.645, 0.83)
+    LEVEL_X = (1869 / 1920, 1898 / 1920)
+    # 第一行食力的名字，认这个画面用
+    FIRST_POWER: Rect = ((NAME_X[0], ROW_TOP), (NAME_X[1], ROW_TOP + ROW_HEIGHT))
+    # 食力和属性的名字取自神奇宝贝百科「三明治」页面；蛋蛋力不带属性，其余写成「食力：属性」
+    UNTYPED_POWERS = ("蛋蛋力",)
+    TYPED_POWERS = (
+        "称号力",
+        "团战力",
+        "掉物力",
+        "小小力",
+        "遭遇力",
+        "捕获力",
+        "经验力",
+        "大大力",
+        "闪耀力",
+    )
+    TYPES = (
+        "一般",
+        "火",
+        "水",
+        "电",
+        "草",
+        "冰",
+        "格斗",
+        "毒",
+        "地面",
+        "飞行",
+        "超能力",
+        "虫",
+        "岩石",
+        "幽灵",
+        "龙",
+        "恶",
+        "钢",
+        "妖精",
+    )
+    POWER_TEXTS = UNTYPED_POWERS + tuple(map("：".join, product(TYPED_POWERS, TYPES)))
     # 插好签子之后一直按 A 跳过展示的动画，每按一下多久没出来就再按；吃的动画不能跳过，这时按 A 没反应
     interval = 1.0
     # 插好签子到结果画面最多几秒：不跳过展示要 46 秒
     timeout = 90.0
 
     def _check(self, screenshot: Screenshot) -> bool:
-        return screenshot.has_text(self.FIRST_POWER, "力", label="得到的食力")
+        text = screenshot.read_text(self.FIRST_POWER, label="得到的食力")
+        return self._match_text(text, self.POWER_TEXTS) is not None
+
+    def powers(self) -> tuple[tuple[str, int], ...]:
+        """得到的食力，从上往下每行是（名字，等级）；名字认不出、等级读不出数字的行不算。"""
+        powers: list[tuple[str, int]] = []
+        for index in range(self.ROWS):
+            name = self.screenshot.read_text(
+                self._row(index, self.NAME_X), label=f"第 {index} 个食力"
+            )
+            power = self._match_text(name, self.POWER_TEXTS)
+            if power is None:
+                continue
+            level = self.screenshot.read_text(
+                self._row(index, self.LEVEL_X), label=f"第 {index} 个食力的等级"
+            )
+            digits = "".join(char for char in level if char.isdigit())
+            if not digits:
+                continue
+            powers.append((power, int(digits)))
+        return tuple(powers)
+
+    def _row(self, index: int, x: tuple[float, float]) -> Rect:
+        top = self.ROW_TOP + self.ROW_STEP * index
+        return (x[0], top), (x[1], top + self.ROW_HEIGHT)
