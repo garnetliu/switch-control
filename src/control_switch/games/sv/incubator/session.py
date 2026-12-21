@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any
 
-from control_switch.clients import Discord, EnvError, RunFileError
+from control_switch.clients import RunFileError
 from control_switch.config import RUN_FILE
 from control_switch.session import Session
 
@@ -12,15 +12,9 @@ from .types import Judgement
 
 
 class IncubatorSession(Session[IncubatorConfig]):
-    """孵蛋刷闪这次运行的状态：main.toml 里写的要孵的个体、性格、特性（见 take），孵出闪光时发通知的 Discord。
+    """孵蛋刷闪这次运行的状态：main.toml 里写的要孵的个体、性格、特性（见 take）。
     每台机器孵到哪里了记在各自的 IncubatorSwitch 上。
     """
-
-    def __init__(self, *, directory: Path):
-        super().__init__(directory=directory)
-        if self.config.discord_webhook_url is None:
-            raise EnvError(".env 里要写 DISCORD_WEBHOOK_URL（孵出闪光时发通知的 Discord 频道）")
-        self.discord = Discord(self.config.discord_webhook_url)
 
     def _create_config(self) -> IncubatorConfig:
         return IncubatorConfig()

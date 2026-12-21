@@ -151,7 +151,7 @@ class Script[SessionT: Session[BaseConfig], SwitchT: Switch](ABC):
 
     @contextmanager
     def _handle_errors(self, switch: str) -> Iterator[None]:
-        """里面出错就记下这台失败了、叫停所有机器，错误不再往外抛；被叫停记一行 info。"""
+        """里面出错就记下这台失败了、叫停所有机器、往 Discord 发通知，错误不再往外抛；被叫停记一行 info。"""
         try:
             yield
         except (CancelledError, threading.BrokenBarrierError):
@@ -160,20 +160,25 @@ class Script[SessionT: Session[BaseConfig], SwitchT: Switch](ABC):
             # 画面不对：记一行原因、存图，不打印 traceback
             logging.error(f"画面不对：{error}")
             self._fail(switch, f"画面不对：{error}")
-            self._save_failed_screenshots(switch, error)
+            last = self._save_failed_screenshots(switch, error)
+            self._notify_failure(switch, error, None if last is None else last.read_bytes())
         except (SwitchesError, MachineBusyError, DeviceOpenError) as error:
             # 报错里已经写了是哪台
             logging.error(str(error))
             self._fail(switch, "打不开")
+            self._notify_failure(switch, error)
         except MissingDeviceError as error:
             logging.error(str(error))
             self._fail(switch, "缺设备")
+            self._notify_failure(switch, error)
         except GameNotRunningError as error:
             logging.error(str(error))
             self._fail(switch, "没有打开游戏")
+            self._notify_failure(switch, error)
         except Exception as error:
             logging.exception("出错")
             self._fail(switch, f"出错：{error}")
+            self._notify_failure(switch, error)
 
     def _fail(self, switch: str, reason: str) -> None:
         """记下这台失败了，叫停所有机器。"""
@@ -193,10 +198,25 @@ class Script[SessionT: Session[BaseConfig], SwitchT: Switch](ABC):
             logging.exception("关设备出错")
             self._failed.append(switch.name)
 
-    def _save_failed_screenshots(self, switch: str, error: ScreenError) -> None:
-        """把那次等待或检查里收到的图存进这次运行的目录下的 <机器名>/failed/<时间>-<等的画面>/。"""
+    def _notify_failure(self, switch: str, error: Exception, image: bytes | None = None) -> None:
+        """往 Discord 发这台出错了，image 是跟着发的图（JPEG 字节）。发不出去只记日志。"""
+        try:
+            self.sw.discord.send(
+                f"{switch} 出错，已叫停所有机器\n{type(error).__name__}: {error}",
+                everyone=True,
+                image=image,
+            )
+        except Exception:
+            logging.exception("出错的通知发不出去")
+
+    def _save_failed_screenshots(self, switch: str, error: ScreenError) -> Path | None:
+        """把那次等待或检查里收到的图存进这次运行的目录下的 <机器名>/failed/<时间>-<等的画面>/。
+
+        返回画着检查过的区域的最后一张，没有图是 None。
+        """
         screenshots = error.screenshots
         if not screenshots:
-            return
+            return None
         failed = self.sw.save_screenshots(switch, "failed", error.expected, screenshots)
         logging.error(f"画面不对，收到的 {len(screenshots)} 张图存在 {failed}")
+        return max(failed.glob("*.jpg"))

@@ -11,6 +11,7 @@ from typing import Any
 
 from control_switch.clients import (
     CancelledError,
+    Discord,
     RunFileError,
     Screenshot,
 )
@@ -18,7 +19,7 @@ from control_switch.config import RUN_FILE, BaseConfig
 
 
 class Session[ConfigT: BaseConfig](ABC):
-    """一次运行的状态：配置、这次运行的目录、main.toml 里的设置（script、team、脚本自己的项）、叫停的信号。
+    """一次运行的状态：配置、这次运行的目录、main.toml 里的设置（script、team、脚本自己的项）、发通知的 Discord、叫停的信号。
 
     等画面在 Flow 里，每台机器的流程用自己的设备等。
     怎么运行（开线程、开关设备、出错叫停）由 games 里的 Script 管，这里不管。
@@ -30,6 +31,8 @@ class Session[ConfigT: BaseConfig](ABC):
         self._config = self._create_config()
         self.directory = directory
         self._load_settings()
+        # 发通知的 Discord 频道，.env 里没写 DISCORD_WEBHOOK_URL 就不发
+        self.discord = Discord(self._config.discord_webhook_url)
         # 叫停所有机器的信号：设备的每次调用、等画面时的每次停顿都看它
         self.cancelled = threading.Event()
         self._cancel_lock = threading.Lock()
@@ -108,7 +111,7 @@ class Session[ConfigT: BaseConfig](ABC):
     ) -> Path:
         """把一组截图按顺序存进这次运行的目录下的 <机器名>/<kind>/<时间>-<label>/，返回这个文件夹。
 
-        第一张画上检查过的区域，其余存原图：框和说明会盖住检查的地方，存原图才能拿来重新算。
+        最后一张画上检查过的区域，其余存原图：框和说明会盖住检查的地方，存原图才能拿来重新算。
         label 里的 / 换成全角的 ／，不然会被当成多一层目录。
         """
         label = label.replace("/", "／")
@@ -116,7 +119,7 @@ class Session[ConfigT: BaseConfig](ABC):
         for index, screenshot in enumerate(screenshots, start=1):
             taken = datetime.fromtimestamp(screenshot.time)
             path = folder / f"{index:03d}-{taken:%H%M%S-%f}.jpg"
-            if index == 1:
+            if index == len(screenshots):
                 screenshot.save_with_marks(path)
             else:
                 screenshot.save(path)

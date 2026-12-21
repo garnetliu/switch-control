@@ -7,7 +7,7 @@ import uuid
 
 
 class Discord:
-    """用频道的 Webhook 发文字消息，可以带一张图。发不出去重试，都失败抛 RuntimeError。"""
+    """用频道的 Webhook 发文字消息，可以带一张图。发不出去重试，都失败抛 RuntimeError。没有 Webhook 地址时不发。"""
 
     # 发不出去时每次重试前等几秒
     RETRY_DELAYS = (5, 15, 30)
@@ -16,7 +16,7 @@ class Discord:
     # Discord 一条消息最多 2000 个字
     MAX_LENGTH = 2000
 
-    def __init__(self, webhook_url: str):
+    def __init__(self, webhook_url: str | None):
         self._url = webhook_url
 
     def send(self, text: str, *, everyone: bool = False, image: bytes | None = None) -> None:
@@ -24,6 +24,8 @@ class Discord:
 
         image：JPEG 字节，作为附件跟消息一起发。
         """
+        if self._url is None:
+            return
         if everyone:
             text = f"@everyone {text}"
         payload = json.dumps({"content": text[: self.MAX_LENGTH]}).encode()

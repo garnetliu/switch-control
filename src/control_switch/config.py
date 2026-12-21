@@ -30,7 +30,7 @@ class BaseConfig:
     # ---- 外部服务 ----
     # PKHeX 服务的地址，服务用 docker/pkhex-reader 启动。.env 里不写是 None，用到 PKHeX 的脚本启动时报 EnvError
     pkhex_api_url = os.environ.get("PKHEX_API_URL") or None
-    # Discord 频道的 Webhook 地址。.env 里不写是 None，要发通知的脚本启动时报 EnvError
+    # Discord 频道的 Webhook 地址，出错时和刷到闪光时发通知。.env 里不写是 None，不发
     discord_webhook_url = os.environ.get("DISCORD_WEBHOOK_URL") or None
 
     # ---- 等画面 ----

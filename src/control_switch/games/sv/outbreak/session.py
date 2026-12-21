@@ -7,7 +7,7 @@ from pathlib import Path
 
 import tomlkit
 
-from control_switch.clients import Discord, EnvError, Pkhex, RunFileError
+from control_switch.clients import EnvError, Pkhex, RunFileError
 from control_switch.config import RUN_FILE
 from control_switch.session import Session
 
@@ -16,7 +16,7 @@ from .types import Region, SandwichRecipe
 
 
 class OutbreakSession(Session[OutbreakConfig]):
-    """大量出现刷闪这次运行的状态：刷哪张地图、做哪个三明治（main.toml）、PKHeX、Discord、每台机器吃三明治的记录。
+    """大量出现刷闪这次运行的状态：刷哪张地图、做哪个三明治（main.toml）、PKHeX、每台机器吃三明治的记录。
 
     main.toml 里除了 script 和 team，还写刷哪张地图、做哪个三明治（见 take），
     脚本自己在 [sandwich] 里记每台机器吃三明治时的游戏时间（秒）。
@@ -36,9 +36,6 @@ class OutbreakSession(Session[OutbreakConfig]):
                 ".env 里要写 PKHEX_API_URL（PKHeX 服务的地址），例如 http://127.0.0.1:8787"
             )
         self.pkhex = Pkhex(self.config.pkhex_api_url)
-        if self.config.discord_webhook_url is None:
-            raise EnvError(".env 里要写 DISCORD_WEBHOOK_URL（刷到闪光时发通知的 Discord 频道）")
-        self.discord = Discord(self.config.discord_webhook_url)
         # 几台机器的线程都会改 main.toml 里的 [sandwich]
         self._run_file_lock = threading.Lock()
 
