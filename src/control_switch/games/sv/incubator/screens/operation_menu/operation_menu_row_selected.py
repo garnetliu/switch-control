@@ -8,8 +8,6 @@ from .operation_menu import OperationMenu
 class OperationMenuRowSelected(OperationMenu):
     """操作菜单选中的是第 row 行。"""
 
-    # 菜单的光标没有动画，按下去下一张图就动了
-    stable_for = 0.0
     # 两下方向键之间
     interval = 0.5
 

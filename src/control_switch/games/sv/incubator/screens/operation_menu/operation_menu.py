@@ -25,8 +25,6 @@ class OperationMenu(Screen):
     # 6 行的菜单到不了这里，是盒子的格子，占比不到 0.01。超过 WHITE_MIN 就是 7 行
     LAST_ROW: Rect = ((0.20, 0.54), (0.95, 0.57))
     WHITE_MIN = 0.1
-    # 菜单打开时有一小段动画，停稳了再读
-    stable_for = 0.4
 
     def __init__(self, col: int):
         super().__init__()

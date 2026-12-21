@@ -13,8 +13,6 @@ class BagPocket(Screen):
     TITLE_TEXTS = ("道具",)
     # 右边选中的那个道具的名字
     ITEM: Rect = ((0.585, 0.495), (0.80, 0.55))
-    # 换口袋、换选中的道具都有一小段动画，停稳了再读
-    stable_for = 0.4
     # 按左右换口袋有一小段动画，隔 1 秒才补按
     interval = 1.0
 

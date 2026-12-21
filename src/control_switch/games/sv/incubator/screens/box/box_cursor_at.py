@@ -9,8 +9,6 @@ from .box import Box
 class BoxCursorAt(Box):
     """盒子画面上光标在 target 上，只看一张图。"""
 
-    stable_for = 0.0
-
     def __init__(self, target: Cursor):
         super().__init__()
         self._target = target

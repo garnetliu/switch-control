@@ -11,7 +11,6 @@ class BoxCursorMoved(Box):
     last 是 None 时找得到就算。"""
 
     description = "盒子的光标移动"
-    stable_for = 0.0
 
     def __init__(self, last: Cursor | None):
         super().__init__()

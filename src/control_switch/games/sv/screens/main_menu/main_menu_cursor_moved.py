@@ -10,7 +10,6 @@ class MainMenuCursorMoved(MainMenu):
     """主菜单，光标不在 last 上，只看一张图（连看几张会赶上补按，多走一格）。"""
 
     description = "主菜单的光标移动"
-    stable_for = 0.0
     # 按一下十字键之后多看一会儿再补按：截图慢一拍时补按会多走一格
     interval = 0.6
 

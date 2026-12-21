@@ -13,35 +13,30 @@ from ...types import Cursor, Eggs
 
 
 class Box(Screen):
-    """盒子画面：最下面整条黄线，左上角的 X 图标和「整理」，右下角的 B 图标和「返回」都在。
+    """盒子画面：最下面整条黄线，左上角的 X 图标和「整理」都在。
+    右下角的 B 图标和「返回」不看：放生之后对话框刚关掉时，它们还没出来。
 
     光标在哪、拿没拿着宝可梦、在哪个模式，这几样都不变（右下的「X 切换模式」会变，不看）。
-    打开盒子时画面先半透明地闪一下、黑屏，才真正出来，所以要稳定一会才算。
+    打开盒子时画面先半透明地闪一下、黑屏，才真正出来。
     给流程读认出盒子画面的那张图上的东西：盒子名、光标位置、格子有没有宝可梦、蛋。
     相邻两格横向隔 0.0656、纵向隔 0.1167，队伍每一行和盒子每一行一样高。
     """
 
     description = "盒子画面"
-    stable_for = 0.4
     # 按 L、R 换盒子之后多看一会儿再补按：盒子名换完要一段动画，补按早了会多换一个
     interval = 1.0
     # 最下面的黄线：y=1076～1079、整条宽（1920×1080 上），整条都是黄色
     LINE: Rect = ((0.0, 1076 / 1080), (1.0, 1.0))
     LINE_MIN = 0.9
-    # 左上角的 X 图标和右下角的 B 图标：模板是圆形图标本身，圆外面透明不比；找的范围比图标每边宽 6 像素
+    # 左上角的 X 图标：模板是圆形图标本身，圆外面透明不比；找的范围比图标每边宽 6 像素
     CLOSE_ICON = Template(Path(__file__).with_name("box_close_x.png"))
     CLOSE_AREA: Rect = ((17 / 1920, 13 / 1080), (61 / 1920, 57 / 1080))
-    BACK_ICON = Template(Path(__file__).with_name("box_back_b.png"))
-    BACK_AREA: Rect = ((1791 / 1920, 1017 / 1080), (1833 / 1920, 1059 / 1080))
-    # 盒子画面上两个图标是 0.986～0.992，别的画面最高 0.932
+    # 盒子画面上 X 图标是 0.986～0.992，别的画面最高 0.932
     ICON_MIN_SCORE = 0.96
-    # 左上角的「整理」、右下角的「返回」
+    # 左上角的「整理」
     ORGANIZE: Rect = ((170 / 1920, 15 / 1080), (243 / 1920, 55 / 1080))
     # 左上角：这个位置会出现的字，遇到新的直接加进来
     ORGANIZE_TEXTS = ("整理",)
-    BACK: Rect = ((1828 / 1920, 1018 / 1080), (1895 / 1920, 1058 / 1080))
-    # 右下角：这个位置会出现的字，遇到新的直接加进来
-    BACK_TEXTS = ("返回",)
     # 盒子名那一栏
     NAME: Rect = ((0.34, 0.11), (0.56, 0.165))
     # 光标是一个空心的倒三角箭头（从 1080p 截图上裁下来的缩成 720p），透明的地方不比
@@ -63,13 +58,9 @@ class Box(Screen):
             > self.LINE_MIN
             and screenshot.similarity(self.CLOSE_AREA, self.CLOSE_ICON, label="左上的 X 图标")
             > self.ICON_MIN_SCORE
-            and screenshot.similarity(self.BACK_AREA, self.BACK_ICON, label="右下的 B 图标")
-            > self.ICON_MIN_SCORE
             and self._match_text(
                 screenshot.read_text(self.ORGANIZE, label="整理"), self.ORGANIZE_TEXTS
             )
-            is not None
-            and self._match_text(screenshot.read_text(self.BACK, label="返回"), self.BACK_TEXTS)
             is not None
         )
 
