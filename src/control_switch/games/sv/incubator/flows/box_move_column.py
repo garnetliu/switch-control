@@ -28,10 +28,9 @@ class BoxMoveColumn(Flow[IncubatorSession, IncubatorSwitch, None]):
         bottom = config.party_rows - 1 if source.place == "party" else config.box_rows - 1
         BoxMoveCursor(self._sw, self._switch, source).run()
         BoxHold(self._sw, self._switch, "MINUS").run()
-        self.press_until(
-            lambda: controller.click("DDOWN", 0),
-            BoxCursorAt(Cursor(source.place, bottom, source.col)),
-        )
+        BoxMoveCursor(
+            self._sw, self._switch, Cursor(source.place, bottom, source.col), selecting=True
+        ).run()
         controller.click("A", 0)
         # 拿起一整列后光标会从最下面跳回这一列最上面，跳之前就读位置会按错的起点算路线
         self.wait_for(BoxCursorAt(source))

@@ -5,25 +5,39 @@ from control_switch.flows import Flow
 from control_switch.types import Button
 
 from ..clients import IncubatorSwitch
-from ..screens import Box, BoxCursorMoved
+from ..screens import BoxCursorMoved
 from ..session import IncubatorSession
 from ..types import Cursor
 
 
 class BoxMoveCursor(Flow[IncubatorSession, IncubatorSwitch, None]):
-    """把光标移到 target。先等光标停稳读出起点（上一步刚按完键光标可能还在动），
+    """把光标移到 target。先等光标的箭头出来，读出起点，
     每按一下方向键都看光标动了没有，没动就再按，动了按新的位置决定下一下按什么。
     最多按光标能停的位置数那么多下，还没到抛 FlowError。
+
+    selecting：在选择模式里（按过减号正在框选）。这时光标出不了格子，从第一行往上、最后一行往下都不动，
+    所以上下左右都直接朝目标走，不绕一圈。
     """
 
-    def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch, target: Cursor):
+    def __init__(
+        self,
+        sw: IncubatorSession,
+        switch: IncubatorSwitch,
+        target: Cursor,
+        *,
+        selecting: bool = False,
+    ):
         super().__init__(sw, switch)
         self._target = target
+        self._selecting = selecting
 
     def run(self) -> None:
         config = self._sw.config
         controller = self._switch.controller
-        current = self.detect(Box(), required=True).cursor()
+        # 上一步刚按完键（放生、放下）时箭头可能还没出来，等它出来再读起点
+        start = BoxCursorMoved(None)
+        self.wait_for(start)
+        current = start.cursor()
         # 光标能停的位置：队伍、盒子格子、盒子名和「一览」「搜寻」
         max_presses = config.party_rows + config.box_rows * config.box_columns + 3
         for _ in range(max_presses):
@@ -54,7 +68,7 @@ class BoxMoveCursor(Flow[IncubatorSession, IncubatorSwitch, None]):
         """从 current 往目标下一下该按哪个方向键，照 PokemonAutomation 的 BoxDetector::move_cursor：
 
         在队伍里时，目标也在队伍就上下按，不然先出队伍：目标列小于 3 往右，否则往左；
-        不在队伍里就先上下移到目标那一行，再左右移到目标那一列，都按 7 格循环走近的那边。
+        不在队伍里就先上下移到目标那一行，再左右移到目标那一列，都按 7 格循环走近的那边；选择模式里直接朝目标走。
         从盒子名、「一览」、「搜寻」出来落到哪一列会随之前光标所在的列变，所以每按一下都按实际位置重新决定。
         """
         current_x, current_y = self._coordinates(current)
@@ -63,6 +77,10 @@ class BoxMoveCursor(Flow[IncubatorSession, IncubatorSwitch, None]):
             if target_x == -1:
                 return "DUP" if target_y < current_y else "DDOWN"
             return "DRIGHT" if target_x < 3 else "DLEFT"
+        if self._selecting:
+            if current_y != target_y:
+                return "DUP" if target_y < current_y else "DDOWN"
+            return "DLEFT" if target_x < current_x else "DRIGHT"
         if current_y != target_y:
             return "DUP" if (current_y - target_y) % 7 <= 3 else "DDOWN"
         return "DLEFT" if (current_x - target_x) % 7 <= 3 else "DRIGHT"
