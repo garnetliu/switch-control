@@ -20,6 +20,8 @@ from rapidocr_onnxruntime import RapidOCR
 
 from control_switch.types import Circle, Hsv, Mark, Picture, Point, Rect
 
+from .template import Template
+
 
 class Screenshot:
     """一张截图：什么时候截的、截图本身（BGR 数组），加上在它上面检查过的区域和各种检查。
@@ -42,34 +44,24 @@ class Screenshot:
 
     def __init__(self, picture: Picture, taken: float | None = None):
         """picture: 截图的 JPEG 或 PNG 字节，或者 BGR 数组（采集卡读到的帧）。字节解码失败抛 ValueError。
-        带透明通道的 PNG（图标模板）：透明通道存进 mask，比的时候只比不透明的像素。
 
         taken: 截图的时间（time.time()），不给就是现在。
         """
         # Switch 的截图本身没有黑边，不去黑边：整屏很暗的画面（比如战败时黑屏上只有一条对话框）
         # 去黑边会把画面内容裁掉，按比例找的范围就全错位了
-        self.bgr: np.ndarray
-        # 不透明的像素是 255、透明的是 0；没有透明通道是 None
-        self.mask: np.ndarray | None
-        self.bgr, self.mask = (
-            self._decode(picture) if isinstance(picture, bytes) else (picture, None)
-        )
+        self.bgr: np.ndarray = self._decode(picture) if isinstance(picture, bytes) else picture
         self.time = time.time() if taken is None else taken
         # 这张图上检查过的区域和检查的说明，出错存图时画出来
         self.marks: list[Mark] = []
 
     @staticmethod
-    def _decode(data: bytes) -> tuple[np.ndarray, np.ndarray | None]:
-        """解码成 BGR 数组和透明通道（没有是 None）。"""
+    def _decode(data: bytes) -> np.ndarray:
+        """解码成 BGR 数组。"""
         # 空字节 cv2.imdecode 会抛 cv2.error，不是 None
-        image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED) if data else None
+        image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) if data else None
         if image is None:
             raise ValueError("无法解码图片")
-        if image.ndim == 2:
-            return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR), None
-        if image.shape[2] == 4:
-            return np.ascontiguousarray(image[:, :, :3]), image[:, :, 3]
-        return image, None
+        return image
 
     @staticmethod
     @cache
@@ -265,42 +257,14 @@ class Screenshot:
         low, high = cls._LINE_THRESHOLDS
         return cv2.Canny(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY), low, high)
 
-    def similarity(self, rect: Rect, template: "Screenshot", *, label: str) -> float:
-        """rect 这块和 template 有多像，0 到 1：template 是从别的截图的 rect 这块裁下来的图。
+    def similarity(self, area: Rect, template: Template, *, label: str) -> float:
+        """template 在 area 里最像的位置有多像，0 到 1（OpenCV 的 matchTemplate，1 - TM_SQDIFF_NORMED）。
 
-        在 rect 外面再放宽占画面高度 SEARCH_MARGIN 的范围里挪着比（OpenCV 的 matchTemplate，TM_SQDIFF_NORMED），
-        取最像的那个位置，画面差一两个像素也认得出。template 和 rect 的像素大小不一样时先缩放成一样。
+        template 是从 720p 截图上裁下来的小图，在 area 里挪着找；这张图不是 720 行时按高度等比缩放。
         淡入、放大出现的画面，动画没放完时颜色、大小都和 template 对不上，分数低。
-        template 有透明通道时只比不透明的像素，背景会变的图标用这个。
+        template 有透明通道时只比不透明的像素，背景会变的图标用这个。area 比 template 小时返回 0。
         """
-        margin = 6 / 720
-        self._mark(rect, label)
-        height, width = self.bgr.shape[:2]
-        (left, top), (right, bottom) = rect
-        x0, y0, x1, y1 = (
-            round(left * width),
-            round(top * height),
-            round(right * width),
-            round(bottom * height),
-        )
-        pattern, mask = template.bgr, template.mask
-        if pattern.shape[:2] != (y1 - y0, x1 - x0):
-            pattern = cv2.resize(pattern, (x1 - x0, y1 - y0))
-            if mask is not None:
-                mask = cv2.resize(mask, (x1 - x0, y1 - y0), interpolation=cv2.INTER_NEAREST)
-        pad = round(margin * height)
-        area = self.bgr[max(0, y0 - pad) : y1 + pad, max(0, x0 - pad) : x1 + pad]
-        scores = cv2.matchTemplate(area, pattern, cv2.TM_SQDIFF_NORMED, mask=mask)
-        # 带透明通道时，挪到全黑的地方分母是 0，算出来不是数，当作一点都不像
-        return 1 - float(np.nan_to_num(scores, nan=1.0, posinf=1.0).min())
-
-    def template_score(self, rect: Rect, template: "Screenshot", *, label: str) -> float:
-        """template 在 rect 里最像的位置有多像，-1 到 1（OpenCV 的 matchTemplate，TM_CCOEFF_NORMED）。
-
-        template 是从 720p 截图上裁下来的小图，比 rect 小，在 rect 里挪着找；这张图不是 720 行时按高度等比缩放。
-        template 有透明通道时只比不透明的像素。整块颜色一样的地方算不出来，当作 0。
-        """
-        area = self._area(rect, label)
+        region = self._area(area, label)
         pattern, mask = template.bgr, template.mask
         scale = self.bgr.shape[0] / 720
         if scale != 1:
@@ -308,17 +272,18 @@ class Screenshot:
             pattern = cv2.resize(pattern, size, interpolation=cv2.INTER_AREA)
             if mask is not None:
                 mask = cv2.resize(mask, size, interpolation=cv2.INTER_NEAREST)
-        if area.shape[0] < pattern.shape[0] or area.shape[1] < pattern.shape[1]:
+        if region.shape[0] < pattern.shape[0] or region.shape[1] < pattern.shape[1]:
             return 0.0
-        scores = cv2.matchTemplate(area, pattern, cv2.TM_CCOEFF_NORMED, mask=mask)
-        return float(np.nan_to_num(scores, nan=0.0, posinf=0.0, neginf=0.0).max())
+        scores = cv2.matchTemplate(region, pattern, cv2.TM_SQDIFF_NORMED, mask=mask)
+        # 带透明通道时，挪到全黑的地方分母是 0，算出来不是数，当作一点都不像
+        return 1 - float(np.nan_to_num(scores, nan=1.0, posinf=1.0).min())
 
     def find_shape(
         self,
         area: Rect,
         lower: Hsv,
         upper: Hsv,
-        shape: "Screenshot",
+        shape: Template,
         *,
         size: tuple[float, float],
         max_difference: float,

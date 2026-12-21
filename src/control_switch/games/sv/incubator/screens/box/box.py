@@ -4,7 +4,7 @@ import unicodedata
 from functools import cache
 from pathlib import Path
 
-from control_switch.clients import Screenshot
+from control_switch.clients import Screenshot, Template
 from control_switch.screens import Screen
 from control_switch.types import Rect
 
@@ -29,27 +29,28 @@ class Box(Screen):
     LINE: Rect = ((0.0, 1076 / 1080), (1.0, 1.0))
     LINE_MIN = 0.9
     # 左上角的 X 图标和右下角的 B 图标：模板是圆形图标本身，圆外面透明不比；找的范围比图标每边宽 6 像素
-    CLOSE_ICON = Path(__file__).with_name("box_close_x.png")
+    CLOSE_ICON = Template(Path(__file__).with_name("box_close_x.png"))
     CLOSE_AREA: Rect = ((17 / 1920, 13 / 1080), (61 / 1920, 57 / 1080))
-    BACK_ICON = Path(__file__).with_name("box_back_b.png")
+    BACK_ICON = Template(Path(__file__).with_name("box_back_b.png"))
     BACK_AREA: Rect = ((1791 / 1920, 1017 / 1080), (1833 / 1920, 1059 / 1080))
-    # 盒子画面上两个图标是 0.94～0.96，别的画面最高 0.36
-    ICON_MIN_SCORE = 0.8
+    # 盒子画面上两个图标是 0.986～0.992，别的画面最高 0.932
+    ICON_MIN_SCORE = 0.96
     # 左上角的「整理」、右下角的「返回」
     ORGANIZE: Rect = ((170 / 1920, 15 / 1080), (243 / 1920, 55 / 1080))
     BACK: Rect = ((1828 / 1920, 1018 / 1080), (1895 / 1920, 1058 / 1080))
     # 盒子名那一栏
     NAME: Rect = ((0.34, 0.11), (0.56, 0.165))
     # 光标是一个空心的倒三角箭头（从 1080p 截图上裁下来的缩成 720p），透明的地方不比
-    ARROW = Path(__file__).with_name("cursor_arrow.png")
-    ARROW_MIN_SCORE = 0.8
+    ARROW = Template(Path(__file__).with_name("cursor_arrow.png"))
+    # 光标所在的位置是 0.994～0.998，别的位置最高 0.909
+    ARROW_MIN_SCORE = 0.96
     # 格子里有宝可梦或蛋：格子下半截（见 _slot）颜色的标准差。空格是一片纯色，光标停着变黄也是纯色，
     # 不超过 9；有宝可梦或蛋的至少 77
     SLOT_SPREAD_MIN = 30.0
     # 整只蛋（从 1080p 截图上裁下来的缩成 720p），背景透明不比；最下面超出格子范围的几行去掉了
-    EGG = Path(__file__).with_name("egg.png")
-    # 蛋 0.95 左右，光标停着变黄的蛋 0.89；宝可梦和空格不到 0.32
-    EGG_MIN_SCORE = 0.8
+    EGG = Template(Path(__file__).with_name("egg.png"))
+    # 蛋 0.992 左右，光标停着变黄的蛋 0.986；宝可梦和空格最高 0.938
+    EGG_MIN_SCORE = 0.96
 
     def _check(self, screenshot: Screenshot) -> bool:
         # 文字识别最慢，放最后
@@ -57,13 +58,9 @@ class Box(Screen):
             screenshot.has_color(
                 self.LINE, (20, 150, 180), (35, 255, 255), self.LINE_MIN, label="最下面的黄线"
             )
-            and screenshot.template_score(
-                self.CLOSE_AREA, self._template(self.CLOSE_ICON), label="左上的 X 图标"
-            )
+            and screenshot.similarity(self.CLOSE_AREA, self.CLOSE_ICON, label="左上的 X 图标")
             > self.ICON_MIN_SCORE
-            and screenshot.template_score(
-                self.BACK_AREA, self._template(self.BACK_ICON), label="右下的 B 图标"
-            )
+            and screenshot.similarity(self.BACK_AREA, self.BACK_ICON, label="右下的 B 图标")
             > self.ICON_MIN_SCORE
             and "整理" in screenshot.read_text(self.ORGANIZE, label="整理")
             and "返回" in screenshot.read_text(self.BACK, label="返回")
@@ -104,7 +101,6 @@ class Box(Screen):
         盒子和队伍的每一格（见 _slot）里找整只蛋的模板，超过 EGG_MIN_SCORE 的是蛋。
         """
         config = IncubatorConfig
-        egg = self._template(self.EGG)
         cells = [
             Cursor("slots", row, col)
             for row in range(config.box_rows)
@@ -113,7 +109,7 @@ class Box(Screen):
         eggs = [
             cell
             for cell in cells
-            if self.screenshot.template_score(self._slot(cell), egg, label="蛋")
+            if self.screenshot.similarity(self._slot(cell), self.EGG, label="蛋")
             > self.EGG_MIN_SCORE
         ]
         slots = tuple((cell.row, cell.col) for cell in eggs if cell.place == "slots")
@@ -126,10 +122,9 @@ class Box(Screen):
 
     def _cursor(self, screenshot: Screenshot) -> Cursor | None:
         """screenshot 上光标在哪：每个能停的位置框里找箭头的模板，取最像并且超过 ARROW_MIN_SCORE 的，找不到是 None。"""
-        arrow = self._template(self.ARROW)
         best: tuple[float, Cursor] | None = None
         for cursor, rect in self._places():
-            score = screenshot.template_score(rect, arrow, label="盒子光标")
+            score = screenshot.similarity(rect, self.ARROW, label="盒子光标")
             if score >= self.ARROW_MIN_SCORE and (best is None or score > best[0]):
                 best = (score, cursor)
         return None if best is None else best[1]
@@ -150,11 +145,6 @@ class Box(Screen):
             raise ValueError(f"{cursor} 不是队伍或盒子的格子")
         down = 126 * cursor.row
         return ((left, (256 + down) / 1080), (left + 96 / 1920, (316 + down) / 1080))
-
-    @staticmethod
-    @cache
-    def _template(path: Path) -> Screenshot:
-        return Screenshot(path.read_bytes())
 
     @staticmethod
     @cache

@@ -2,12 +2,12 @@
 
 from pathlib import Path
 
-from control_switch.clients import Screenshot
+from control_switch.clients import Screenshot, Template
+from control_switch.screens import Screen
+from control_switch.types import Rect
 
-from ..template_screen import TemplateScreen
 
-
-class FreeMode(TemplateScreen):
+class FreeMode(Screen):
     """左上角是篮子图标和「自由模式」，右上角「自由发挥吧！」左边是绿色的刀叉圆形图标。
 
     两个图标是背景透明的模板，只比图标本身：后面的底色跟着野餐的桌布变。
@@ -16,13 +16,12 @@ class FreeMode(TemplateScreen):
     """
 
     description = "自由模式"
-    TEMPLATES = (
-        (Path(__file__).with_name("title_icon.png"), ((24 / 1280, 9 / 720), (57 / 1280, 42 / 720))),
-        (
-            Path(__file__).with_name("banner_icon.png"),
-            ((982 / 1280, 27 / 720), (1032 / 1280, 77 / 720)),
-        ),
-    )
+    # 两个图标，每边比图标放宽 6 像素找（720p）
+    TITLE_ICON = Template(Path(__file__).with_name("title_icon.png"))
+    TITLE_ICON_AREA: Rect = ((18 / 1280, 3 / 720), (63 / 1280, 48 / 720))
+    BANNER_ICON = Template(Path(__file__).with_name("banner_icon.png"))
+    BANNER_ICON_AREA: Rect = ((976 / 1280, 21 / 720), (1038 / 1280, 83 / 720))
+    MIN_SIMILARITY = 0.93
     interval = 2.0
 
     # 左上角「自由模式」这几个字
@@ -31,8 +30,14 @@ class FreeMode(TemplateScreen):
     LIST_TITLE = ((95 / 1280, 72 / 720), (260 / 1280, 106 / 720))
 
     def _check(self, screenshot: Screenshot) -> bool:
-        return super()._check(screenshot) and screenshot.has_text(
-            self.TITLE, "自由模式", label="左上角的标题"
+        return (
+            screenshot.similarity(self.TITLE_ICON_AREA, self.TITLE_ICON, label="左上角的篮子图标")
+            >= self.MIN_SIMILARITY
+            and screenshot.similarity(
+                self.BANNER_ICON_AREA, self.BANNER_ICON, label="右上角的刀叉图标"
+            )
+            >= self.MIN_SIMILARITY
+            and screenshot.has_text(self.TITLE, "自由模式", label="左上角的标题")
         )
 
     def _list_is(self, screenshot: Screenshot, name: str) -> bool:

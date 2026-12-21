@@ -24,7 +24,7 @@ class BoxTabSelected(Screen):
     @staticmethod
     def _line(index: int) -> Rect:
         left = 0.049 + 0.122 * index
-        return ((left, 0.052), (left + 0.117, 0.072))
+        return (left, 0.052), (left + 0.117, 0.072)
 
     def _check(self, screenshot: Screenshot) -> bool:
         for index in range(len(self.NAMES)):

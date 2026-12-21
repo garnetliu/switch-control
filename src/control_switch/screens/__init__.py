@@ -13,7 +13,6 @@ from .game_opening import GameOpening
 from .home_menu import HomeMenu, HomeMenuGameRunning, HomeMenuGone
 from .screen import Screen
 from .user_picker import UserPicker
-from .value_screen import ValueScreen
 
 __all__ = [
     "BlackScreen",
@@ -26,5 +25,4 @@ __all__ = [
     "HomeMenuGone",
     "Screen",
     "UserPicker",
-    "ValueScreen",
 ]

@@ -38,11 +38,10 @@ class PanelNature(Panel):
 
     def judgements(self) -> tuple[Judgement, ...]:
         """六项的判定词，顺序和 iv_target 一样：HP、攻击、防御、特攻、特防、速度。
-        有一项不是判定词抛 ScreenMismatchError。"""
+        有一项对不上判定词抛 ScreenMismatchError。"""
         words: list[Judgement] = []
         for index in self.ORDER:
-            text = self.screenshot.read_text(self.JUDGEMENTS[index], label=f"判定词{index}")
-            word = next((word for word in Judgement if word in text), None)
+            word = self._match_text(self.JUDGEMENTS[index], Judgement, label=f"判定词{index}")
             if word is None:
                 raise self._unreadable(f"第 {index} 个判定词")
             words.append(word)

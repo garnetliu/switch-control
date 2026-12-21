@@ -31,6 +31,7 @@ from .log_window import LogWindow
 from .machine_lock import MachineLock
 from .pkhex import Gender, ParsedPokemon, Pkhex
 from .screenshot import Screenshot
+from .template import Template
 
 __all__ = [
     "Botbase",
@@ -61,5 +62,6 @@ __all__ = [
     "SerialPad",
     "Switch",
     "SwitchesError",
+    "Template",
     "WaitTimeoutError",
 ]

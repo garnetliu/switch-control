@@ -2,19 +2,18 @@
 
 from control_switch.clients import Screenshot
 
-from .bag_item import BagItem
+from .bag_pocket import BagPocket
 
 
-class BagItemChanged(BagItem):
-    """选中的道具名连着几张都是同一个、并且不是 last，value 是新的道具名。"""
+class BagItemChanged(BagPocket):
+    """name 口袋里选中的道具读得出来，并且不是 last。"""
 
-    description = "包包里换了选中的道具"
     interval = 0.5
 
-    def __init__(self, last: str):
-        super().__init__()
+    def __init__(self, name: str, last: str):
+        super().__init__(name)
         self._last = last
+        self.description = f"包包的「{name}」口袋换了选中的道具"
 
-    def _read(self, screenshot: Screenshot) -> str | None:
-        name = super()._read(screenshot)
-        return None if name == self._last else name
+    def _check(self, screenshot: Screenshot) -> bool:
+        return super()._check(screenshot) and self._item(screenshot) not in ("", self._last)

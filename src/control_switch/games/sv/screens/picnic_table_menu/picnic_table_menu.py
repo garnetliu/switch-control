@@ -2,20 +2,26 @@
 
 from pathlib import Path
 
-from ..template_screen import TemplateScreen
+from control_switch.clients import Screenshot, Template
+from control_switch.screens import Screen
+from control_switch.types import Rect
 
 
-class PicnicTableMenu(TemplateScreen):
+class PicnicTableMenu(Screen):
     """右边的菜单，「做料理」那一行是黄色的。
 
     一起出来的「是野餐组合！」那句对话还在打字时，按 A 只把字打完，菜单不动，要再按。
     """
 
     description = "桌子的菜单选着做料理"
-    TEMPLATES = (
-        (
-            Path(__file__).with_name("table_menu_cook.png"),
-            ((948 / 1280, 240 / 720), (1158 / 1280, 290 / 720)),
-        ),
-    )
+    # 做料理那一行：模板在截图上 ((948, 240), (1158, 290))（720p），每边放宽 6 像素找
+    COOK_ROW = Template(Path(__file__).with_name("table_menu_cook.png"))
+    COOK_ROW_AREA: Rect = ((942 / 1280, 234 / 720), (1164 / 1280, 296 / 720))
+    MIN_SIMILARITY = 0.93
     interval = 1.5
+
+    def _check(self, screenshot: Screenshot) -> bool:
+        return (
+            screenshot.similarity(self.COOK_ROW_AREA, self.COOK_ROW, label="做料理那一行")
+            >= self.MIN_SIMILARITY
+        )

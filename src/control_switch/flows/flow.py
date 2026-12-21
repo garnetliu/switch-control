@@ -8,7 +8,7 @@ from typing import Literal, overload
 
 from control_switch.clients import ScreenMismatchError, Screenshot, Switch, WaitTimeoutError
 from control_switch.config import BaseConfig
-from control_switch.screens import Screen, ValueScreen
+from control_switch.screens import Screen
 from control_switch.session import Session
 
 
@@ -75,12 +75,6 @@ class Flow[SessionT: Session[BaseConfig], SwitchT: Switch, T](ABC):
                     f"等了 {screens[0].timeout} 秒，没有等到：{expected}", expected, screenshots
                 )
             self._sw.pause(self._sw.config.capture_interval)
-
-    def read_value[ValueT](self, screen: ValueScreen[ValueT]) -> ValueT:
-        """等 screen 读出值（见 wait_for），返回读到的值。"""
-        self.wait_for(screen)
-        assert screen.value is not None
-        return screen.value
 
     def press_until[ScreenT: Screen](
         self, action: Callable[[], None], *screens: ScreenT, save: bool = False

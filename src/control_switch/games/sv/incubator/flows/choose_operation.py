@@ -1,10 +1,9 @@
 """ChooseOperation：盒子里打开操作菜单，选到某一行。"""
 
 from control_switch.flows import Flow
-from control_switch.games.sv.screens import Dialog
 
 from ..clients import IncubatorSwitch
-from ..screens import OperationMenuHasItem, OperationMenuRowSelected
+from ..screens import OperationMenu, OperationMenuRowSelected
 from ..session import IncubatorSession
 
 
@@ -21,8 +20,8 @@ class ChooseOperation(Flow[IncubatorSession, IncubatorSwitch, bool]):
 
     def run(self) -> bool:
         controller = self._switch.controller
-        self.press_until(lambda: controller.click("A", 0), Dialog())
-        has_item = self.read_value(OperationMenuHasItem())
+        menu = self.press_until(lambda: controller.click("A", 0), OperationMenu(self._col))
+        has_item = menu.has_item()
         self.press_until(
             lambda: controller.click("DDOWN", 0), OperationMenuRowSelected(self._col, self._row)
         )

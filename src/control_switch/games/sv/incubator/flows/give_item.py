@@ -4,7 +4,7 @@ from control_switch.flows import Flow
 from control_switch.games.sv.screens import Dialog
 
 from ..clients import IncubatorSwitch
-from ..screens import BagItem, BagItemChanged, BagPocket, BoxTabSelected, ItemGiven, ItemGivenGone
+from ..screens import BagItemChanged, BagPocket, BoxTabSelected, ItemGiven, ItemGivenGone
 from ..session import IncubatorSession
 from .switch_tab import SwitchTab
 
@@ -31,27 +31,23 @@ class GiveItem(Flow[IncubatorSession, IncubatorSwitch, None]):
         self.press_until(lambda: controller.click("A", 0), Dialog())
         # 光标默认在第 0 行「携带」
         self.press_until(lambda: controller.click("A", 0), BagPocket())
-        self.press_until(lambda: controller.click("DRIGHT", 0), BagPocket(self.POCKET))
-        self._find_item()
+        pocket = self.press_until(lambda: controller.click("DRIGHT", 0), BagPocket(self.POCKET))
+        self._find_item(pocket.item())
         # 第一下 A 出小菜单，第二下 A 选「携带」
         self.press_until(lambda: controller.click("A", 0), ItemGiven())
         self.press_until(lambda: controller.click("A", 0), ItemGivenGone())
         self.press_until(lambda: controller.click("B", 0), BoxTabSelected(1))
 
-    def _find_item(self) -> None:
-        """在口袋里往下找到 item；转了一圈回到第一个还没有，或者看了 LIMIT 个还没有，抛 RuntimeError。"""
+    def _find_item(self, first: str) -> None:
+        """从选中的 first 开始在口袋里往下找到 item；转了一圈回到 first 还没有，或者看了 LIMIT 个还没有，抛 RuntimeError。"""
         controller = self._switch.controller
-        first = self.read_value(BagItem())
         current = first
         for _ in range(self.LIMIT):
             if self._item in current:
                 return
-            changed = self.press_until(
-                lambda: controller.click("DDOWN", 0), BagItemChanged(current)
-            )
-            # 等到了就读到了值
-            assert changed.value is not None
-            current = changed.value
+            current = self.press_until(
+                lambda: controller.click("DDOWN", 0), BagItemChanged(self.POCKET, current)
+            ).item()
             if current == first:
                 raise RuntimeError(f"包包的「{self.POCKET}」口袋里没有{self._item}")
         raise RuntimeError(f"包包的「{self.POCKET}」口袋里看了 {self.LIMIT} 个也没找到{self._item}")

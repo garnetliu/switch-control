@@ -1,9 +1,8 @@
 """SandwichHand：做三明治时画面上的手。"""
 
-from functools import cache
 from pathlib import Path
 
-from control_switch.clients import Screenshot
+from control_switch.clients import Screenshot, Template
 from control_switch.screens import Screen
 from control_switch.types import Point, Rect
 
@@ -22,6 +21,9 @@ class SandwichHand(Screen):
     FREE_SIZE = (0.0035, 0.0074)
     GRABBING_SIZE = (0.0031, 0.0067)
     MAX_DIFFERENCE = 0.1
+    # 手的形状：黑底白图
+    FREE_SHAPE = Template(Path(__file__).with_name("hand_free.png"))
+    GRABBING_SHAPE = Template(Path(__file__).with_name("hand_grabbing.png"))
     timeout = 10.0
     # 选好签子按 A 之后约 7 秒才出现手
     interval = 10.0
@@ -33,19 +35,13 @@ class SandwichHand(Screen):
         # 最近一次找到的手的中心
         self.position: Point | None = None
 
-    @staticmethod
-    @cache
-    def _shape(grabbing: bool) -> Screenshot:
-        name = "hand_grabbing.png" if grabbing else "hand_free.png"
-        return Screenshot(Path(__file__).with_name(name).read_bytes())
-
     def locate(self, screenshot: Screenshot) -> Point | None:
         """手的中心（比例坐标），找不到返回 None。"""
         return screenshot.find_shape(
             self.AREA,
             (0, 0, 230),
             (180, 30, 255),
-            self._shape(self.grabbing),
+            self.GRABBING_SHAPE if self.grabbing else self.FREE_SHAPE,
             size=self.GRABBING_SIZE if self.grabbing else self.FREE_SIZE,
             max_difference=self.MAX_DIFFERENCE,
             label=self.description,
