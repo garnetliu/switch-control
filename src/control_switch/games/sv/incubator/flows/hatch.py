@@ -23,7 +23,7 @@ class Hatch(Flow[IncubatorSession, IncubatorSwitch, str]):
 
     从 switch.hatch_column 列开始，把放蛋的盒子里这一列的蛋装进队伍，退回野外转圈孵完，开盒子把孵出来的放回这一列，
     hatch_column 加 1，再装下一列。放蛋的盒子是拿满的，每一列都是 box_rows 个蛋。
-    最后一批孵完之后、开盒子之前下坐骑。每一列都孵完、队伍里的都放回盒子之后 hatch_column 改回 0，返回 release，
+    每一列都孵完、队伍里的都放回盒子之后 hatch_column 改回 0，返回 release，
     这时停在放蛋的盒子里。
 
     进来时队伍里装着第 hatch_column 列（上次孵到一半停的）：队伍里还有蛋（eggs_in_party）先孵完再放回去；
@@ -34,8 +34,6 @@ class Hatch(Flow[IncubatorSession, IncubatorSwitch, str]):
     CAMERA_WAIT = 1.0
     # 孵出来时右摇杆往左推几秒把镜头转一下（照 PokemonAutomation 的 handle_egg_hatching）
     HATCH_CAMERA_HOLD = 0.76
-    # 下坐骑的动画几秒
-    DISMOUNT_WAIT = 0.8
 
     def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch):
         super().__init__(sw, switch)
@@ -55,9 +53,6 @@ class Hatch(Flow[IncubatorSession, IncubatorSwitch, str]):
         elif self.detect(Box(), required=True).occupied(Cursor("party", 1, 0)):
             logging.info(f"队伍里是孵出来还没放回去的，放回盒子第 {switch.hatch_column} 列")
             self._put_back()
-            if switch.hatch_column == config.box_columns:
-                # 放回去的是最后一列，不用再孵：只退回野外下坐骑
-                self._hatch_party(0, last=True)
         while switch.hatch_column < config.box_columns:
             logging.info(f"把盒子第 {switch.hatch_column} 列的蛋装进队伍")
             BoxMoveColumn(
@@ -76,13 +71,12 @@ class Hatch(Flow[IncubatorSession, IncubatorSwitch, str]):
         return "release"
 
     def _hatch_column(self) -> None:
-        """把队伍里的蛋孵完，放回放蛋的盒子第 hatch_column 列。这是最后一列时孵完下坐骑。"""
+        """把队伍里的蛋孵完，放回放蛋的盒子第 hatch_column 列。"""
         switch = self._switch
         logging.info(
             f"队伍里还有 {switch.eggs_in_party} 个蛋，孵完放回盒子第 {switch.hatch_column} 列"
         )
-        last = switch.hatch_column == self._sw.config.box_columns - 1
-        self._hatch_party(switch.eggs_in_party, last=last)
+        self._hatch_party(switch.eggs_in_party)
         self._put_back()
 
     def _put_back(self) -> None:
@@ -96,14 +90,8 @@ class Hatch(Flow[IncubatorSession, IncubatorSwitch, str]):
         ).run()
         switch.hatch_column += 1
 
-    def _hatch_party(self, eggs: int, *, last: bool) -> None:
-        """从盒子退回野外，把队伍里的 eggs 个蛋一个一个孵出来，再打开盒子（停在放蛋的盒子）。
-
-        last 是 True 时，孵完之后、开盒子之前按 PLUS 下坐骑（后面放生、开野餐都是走路的），eggs 是 0 也要下。
-        eggs 是 0 而且 last 是 False 就什么都不做。
-        """
-        if eggs == 0 and not last:
-            return
+    def _hatch_party(self, eggs: int) -> None:
+        """从盒子退回野外，把队伍里的 eggs 个蛋一个一个孵出来，再打开盒子（停在放蛋的盒子）。"""
         switch = self._switch
         controller = self._switch.controller
         BackToOverworld(self._sw, self._switch).run()
@@ -116,9 +104,6 @@ class Hatch(Flow[IncubatorSession, IncubatorSwitch, str]):
             controller.stick("RIGHT", -controller.STICK_MAX, 0, self.HATCH_CAMERA_HOLD)
             self.press_until(lambda: controller.click("A", 0), Overworld())
             switch.eggs -= 1
-        if last:
-            logging.info("都孵完了，下坐骑")
-            controller.click("PLUS", self.DISMOUNT_WAIT)
         switch.eggs_in_party = 0
         # 盒子打开时停在上次离开的那个盒子，就是放蛋的盒子
         OpenBox(self._sw, self._switch).run()

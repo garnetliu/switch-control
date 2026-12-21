@@ -4,7 +4,7 @@ import logging
 
 from control_switch.clients import FlowError, Screenshot
 from control_switch.flows import Flow, RestartGame
-from control_switch.games.sv.flows import BackToMainMenu, SaveGame
+from control_switch.games.sv.flows import BackToOverworld, OpenMainMenu, SaveGame
 from control_switch.games.sv.screens import Overworld
 
 from ..clients import IncubatorSwitch
@@ -22,16 +22,20 @@ from .swap_team import SwapTeam
 
 
 class Release(Flow[IncubatorSession, IncubatorSwitch, str]):
-    """孵蛋队伍孵完之后，在盒子画面里开始：
+    """孵蛋队伍孵完之后，在盒子画面里开始，人骑着坐骑（孵蛋转圈骑上的，hatch 不下）：
 
-    1. 放蛋的盒子里一只都没有：换回野餐队伍，存档，去拿蛋。
+    1. 放蛋的盒子里一只都没有：换回野餐队伍，下坐骑，存档，去拿蛋。
     2. 亲代用 switch 里记的（initialize 读的，换亲代后更新）。亲代的特性、六项、性格没有全和目标一样，就读放蛋的盒子里每一只的全部，
        找比亲代好的（比 Mon.matched）；全一样了就不用再换亲代，每一只只看种类和闪光，是闪光才读全部。
     3. 闪光的都要留，发通知。
        - 没有要留的，也不用换亲代，这次运行存过档：重启游戏回到上次存档（换回野餐队伍之后存的），去拿蛋。
-       - 否则（包括这次运行还没存过档）：要换亲代就换，要留的放到留东西的盒子，其余的都放生，换回野餐队伍，存档，去拿蛋。
+       - 否则（包括这次运行还没存过档）：要换亲代就换，要留的放到留东西的盒子，其余的都放生，换回野餐队伍，下坐骑，存档，去拿蛋。
+         重启回档时不用下坐骑：存档是下了坐骑之后存的。
     盒子里的蛋不读、不动。
     """
+
+    # 下坐骑的动画几秒
+    DISMOUNT_WAIT = 0.8
 
     def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch):
         super().__init__(sw, switch)
@@ -154,13 +158,16 @@ class Release(Flow[IncubatorSession, IncubatorSwitch, str]):
         self.wait_for(Overworld())
 
     def _finish(self) -> str:
-        """换回野餐队伍，翻到放蛋的盒子，退到主菜单存档，去拿蛋。
+        """换回野餐队伍，翻到放蛋的盒子，退到野外下坐骑（开野餐要走路），打开主菜单存档，去拿蛋。
 
         野餐收的蛋放进最后看的那个盒子；换队伍停在锚点盒子，不翻回去蛋会放进锚点盒子。
         """
         SwapTeam(self._sw, self._switch).run()
         BoxGoto(self._sw, self._switch, self._switch.boxes.egg).run()
-        BackToMainMenu(self._sw, self._switch).run()
+        BackToOverworld(self._sw, self._switch).run()
+        logging.info("下坐骑")
+        self._switch.controller.click("PLUS", self.DISMOUNT_WAIT)
+        OpenMainMenu(self._sw, self._switch).run()
         SaveGame(self._sw, self._switch).run()
         self._switch.saved = True
         return TeamType.FETCH.value
