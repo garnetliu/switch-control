@@ -69,3 +69,16 @@ class Mon(NamedTuple):
     #   性格和 nature_target 一样或者没设置 nature_target 是 1，不一样是 0，
     #   iv_target 里是「最棒」的对上几项）
     matched: tuple[int, int, int, int] | None = None
+
+    # 评定页六项的名字，顺序和 judgements 一样
+    STATS = ("HP", "攻击", "防御", "特攻", "特防", "速度")
+
+    def __str__(self) -> str:
+        """日志里的写法：和默认的一样，只是判定词写成「HP 最棒 / 攻击 最棒 / ……」；只读了种类和闪光时判定词是空的。"""
+        judgements = " / ".join(
+            f"{stat} {judgement}" for stat, judgement in zip(self.STATS, self.judgements, strict=False)
+        )
+        return (
+            f"Mon(name={self.name!r}, shiny={self.shiny}, ability={self.ability!r}, "
+            f"nature={self.nature!r}, judgements=({judgements}), matched={self.matched})"
+        )
