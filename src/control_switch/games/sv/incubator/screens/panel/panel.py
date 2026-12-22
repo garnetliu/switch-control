@@ -4,6 +4,8 @@ from control_switch.clients import Screenshot
 from control_switch.screens import Screen
 from control_switch.types import Rect
 
+from ...config import IncubatorConfig
+
 
 class Panel(Screen):
     """光标在宝可梦或蛋上时，盒子画面右边出来的面板；光标在空格上时没有。三种模式、按加号切的几种显示都一样。
@@ -57,9 +59,12 @@ class Panel(Screen):
         return self.screenshot.color_spread(self.STAR, label="闪光星星") > self.SPREAD_MIN
 
     def species(self) -> str:
-        """种类名，一直是游戏的语言；只有特性页、性格页上有，读不出来抛 ScreenMismatchError。"""
-        species = self.screenshot.read_text(self.SPECIES, label="种类名")
-        if not species:
+        """种类名，一直是游戏的语言，从全部宝可梦的名字里挑最像的，OCR 读错字也能挑对；
+        只有特性页、性格页上有，读不出来抛 ScreenMismatchError。"""
+        species = self.screenshot.read_choice(
+            self.SPECIES, IncubatorConfig.pokemon_names, label="种类名"
+        )
+        if species is None:
             raise self._unreadable("种类名")
         return species
 

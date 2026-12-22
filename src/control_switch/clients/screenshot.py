@@ -7,18 +7,18 @@
 """
 
 import time
-from functools import cache
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from rapidocr_onnxruntime import RapidOCR
 
 from control_switch.types import Circle, Hsv, Mark, Picture, Point, Rect
 
 from .template import Template
+from .text_reader import TextReader
 
 
 class Screenshot:
@@ -61,13 +61,6 @@ class Screenshot:
             raise ValueError("无法解码图片")
         return image
 
-    @staticmethod
-    @cache
-    def _shared_ocr() -> RapidOCR:
-        """整个程序共用一个识别器，第一次读文字时才创建：创建一次要 0.11 秒，还要加载模型，
-        不能每张截图都创建；只判断颜色、黑屏的地方用不到它。"""
-        return RapidOCR()
-
     @classmethod
     def _label_font(cls, size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
         for path in cls._LABEL_FONTS:
@@ -94,21 +87,15 @@ class Screenshot:
     # ---- 文字 ----
 
     def read_text(self, rect: Rect, *, label: str) -> str:
-        """识别区域内的一行文字，没有文字返回空字符串。
+        """识别区域内的一行文字，没有文字返回空字符串，空的区域也能直接用来判断「有没有字」。
 
-        区域里要正好是一行字：只识别、不先检测文字在哪里，比检测加识别快几十倍
-        （真机截图上 0.01 秒对 0.5 秒）。识别结果的置信度低于 0.5 时当作没有字，
-        所以空的区域也能直接用来判断「有没有字」。
+        区域里要正好是一行字（见 TextReader）。
         """
-        min_text_score = 0.5
-        result, _ = self._shared_ocr()(
-            self._area(rect, label), use_det=False, use_cls=False, use_rec=True
-        )
-        if not result:
-            return ""
-        text = str(result[0][0])
-        score = float(result[0][1])
-        return text.strip() if score >= min_text_score else ""
+        return TextReader.shared().read(self._area(rect, label))
+
+    def read_choice(self, rect: Rect, choices: Sequence[str], *, label: str) -> str | None:
+        """区域内的一行字是 choices 里的哪一项，读错字也能挑对，读不出字时返回 None（见 TextReader.choose）。"""
+        return TextReader.shared().choose(self._area(rect, label), choices)
 
     # ---- 颜色 ----
 
