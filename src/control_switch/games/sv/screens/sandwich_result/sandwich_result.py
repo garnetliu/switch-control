@@ -1,8 +1,9 @@
 """SandwichResult：三明治吃完的结果画面。"""
 
 from itertools import product
+from pathlib import Path
 
-from control_switch.clients import Screenshot
+from control_switch.clients import Screenshot, Template
 from control_switch.screens import Screen
 from control_switch.types import Rect
 
@@ -11,6 +12,9 @@ class SandwichResult(Screen):
     """右上角列着得到的食力，第一行写着「某某力：属性」，底下是星星和三明治的名字。
 
     星星的个数会变，不按星星认。画面停着等按 A，按了约 1.6 秒回到野餐。
+    三行食力一定有，从上往下一行一行淡入，每行最前面的白色双箭头图标比字晚出来；
+    第三行的图标和同一个文件夹里的模板（只有白色箭头，其余透明）比到 MIN_SCORE 才算，这时三行的字都在。
+    图标完整出来时 0.99 左右，正在淡入时最高 0.6，别的画面上这个位置最高 0.79。
     """
 
     description = "三明治的结果"
@@ -22,8 +26,10 @@ class SandwichResult(Screen):
     ROWS = 3
     NAME_X = (0.645, 0.83)
     LEVEL_X = (1869 / 1920, 1898 / 1920)
-    # 第一行食力的名字，认这个画面用
-    FIRST_POWER: Rect = ((NAME_X[0], ROW_TOP), (NAME_X[1], ROW_TOP + ROW_HEIGHT))
+    # 每行最前面的图标：箭头在 x=1211～1226，左右各留一点
+    ICON_X = (1195 / 1920, 1245 / 1920)
+    ICON = Template(Path(__file__).with_name("power_icon.png"))
+    MIN_SCORE = 0.9
     # 食力和属性的名字取自神奇宝贝百科「三明治」页面；蛋蛋力不带属性，其余写成「食力：属性」
     UNTYPED_POWERS = ("蛋蛋力",)
     TYPED_POWERS = (
@@ -64,8 +70,9 @@ class SandwichResult(Screen):
     timeout = 90.0
 
     def _check(self, screenshot: Screenshot) -> bool:
-        text = screenshot.read_text(self.FIRST_POWER, label="得到的食力")
-        return self._match_text(text, self.POWER_TEXTS) is not None
+        last = self._row(self.ROWS - 1, self.ICON_X)
+        score = screenshot.similarity(last, self.ICON, label=f"第 {self.ROWS - 1} 个食力的图标")
+        return score >= self.MIN_SCORE
 
     def powers(self) -> tuple[tuple[str, int], ...]:
         """得到的食力，从上往下每行是（名字，等级）；名字认不出、等级读不出数字的行不算。"""
