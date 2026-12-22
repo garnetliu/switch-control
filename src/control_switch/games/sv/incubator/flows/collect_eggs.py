@@ -1,75 +1,46 @@
-"""CollectEggs：从桌子前走到篮子前，隔一段时间收一次蛋。"""
+"""CollectEggs：站在篮子前，隔一段时间收一次蛋。"""
 
 import logging
 import time
+from functools import partial
 
-from control_switch.clients import FlowError, WaitTimeoutError
-from control_switch.flows import Flow
-from control_switch.games.sv.screens import Dialog, DialogPrompt
-from control_switch.types import Button
+from control_switch.flows import Flow, MenuMoveCursor
+from control_switch.games.sv.screens import DialogGone
 
-from ..clients import BasketNotFoundError, IncubatorSwitch
-from ..screens import BasketQuiet, PicnicChatHintGone
+from ..clients import IncubatorSwitch
+from ..screens import (
+    BasketDonated,
+    BasketEggChoice,
+    BasketNothing,
+    BasketTaken,
+)
 from ..session import IncubatorSession
+from .clear_mons_in_front import ClearMonsInFront
 
 
 class CollectEggs(Flow[IncubatorSession, IncubatorSwitch, int]):
-    """从桌子正前方走到篮子前，隔一会儿查一次篮子，收够 need 个或者过了 fetch_limit 秒为止，返回一共收到的蛋数。
+    """隔一会儿查一次篮子，收够 need 个或者过了 fetch_limit 秒为止，返回一共收到的蛋数。
+    要从 GoToBasket 走到篮子前、对话开着的时候开始。
 
-    照 PokemonAutomation 的 collect_eggs_after_sandwich、check_basket_to_collect_eggs。
     每 CHECK_SECONDS 秒查一次（不能超过 180，不然 Switch 会休眠）；剩下的蛋比平均每次收到的还少时按比例缩短，
-    最少 MIN_CHECK_SECONDS 秒。collected 是之前（找不到篮子重来之前）已经收到的。
+    最少 MIN_CHECK_SECONDS 秒。
     """
 
-    # 走到篮子前的路线：(按键, 按完等几秒) 或 (左摇杆 x, y, 推几秒, 推完等几秒)。
-    # 先收起坐骑，绕过桌子，转向篮子，靠近，中间按 L 转镜头
-    ROUTE: tuple[tuple[Button, float] | tuple[float, float, float, float], ...] = (
-        ("PLUS", 0.84),
-        (0.0, 1.0, 0.32, 0.48),
-        (-1.0, 0.0, 0.08, 0.48),
-        ("L", 0.48),
-        (0.0, 1.0, 0.32, 0.48),
-        (1.0, 0.0, 0.08, 0.48),
-        ("L", 0.48),
-        (0.0, 1.0, 0.64, 0.48),
-        (1.0, 0.0, 0.08, 0.48),
-        ("L", 0.48),
-        (0.0, 1.0, 0.32, 0.48),
-        (1.0, 0.0, 0.08, 0.48),
-        ("L", 0.48),
-        (0.0, 1.0, 0.8, 0.48),
-        (0.0, -1.0, 0.2, 0.48),
-        (0.0, 1.0, 0.08, 0.48),
-        ("L", 0.48),
-    )
     CHECK_SECONDS = 100
     MIN_CHECK_SECONDS = 30
     # 等篮子时隔几秒按一下 L，不让 Switch 休眠
     KEEP_AWAKE_SECONDS = 30.0
-    # 和篮子说一次话最多几秒
-    TALK_LIMIT = 300.0
-    # 连着几次没有对话框就当找不到篮子
-    MAX_QUIET = 10
-    # 对话按完、选择框按完各等几秒
-    DIALOG_WAIT = 0.24
-    PROMPT_WAIT = 0.64
-    # 认不出画面时右摇杆往左推几秒转一下视角
-    TURN_SECONDS = 0.24
-    # 面前的宝可梦最多吹几次口哨
-    MAX_WHISTLES = 40
 
-    def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch, need: int, collected: int):
+    def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch, need: int):
         super().__init__(sw, switch)
         self._need = need
-        self._collected = collected
+        self._collected = 0
 
     def run(self) -> int:
-        self._walk_to_basket()
         start = time.monotonic()
         checks = 0
         while True:
-            self._clear_mons_in_front()
-            self._check_basket()
+            self._talk()
             checks += 1
             if self._collected >= self._need:
                 logging.info(f"收够了 {self._need} 个蛋")
@@ -88,96 +59,33 @@ class CollectEggs(Flow[IncubatorSession, IncubatorSwitch, int]):
                 f"收到 {self._collected} 个蛋，平均每次 {average:.1f} 个，等 {seconds} 秒再查"
             )
             self._wait(seconds)
+            ClearMonsInFront(self._sw, self._switch).run()
 
-    def _walk_to_basket(self) -> None:
-        controller = self._switch.controller
-        full = controller.STICK_MAX
-        for step in self.ROUTE:
-            if len(step) == 2:
-                button, wait = step
-                controller.click(button, wait)
-            else:
-                x, y, hold, wait = step
-                controller.stick("LEFT", round(x * full), round(y * full), hold)
-                self._sw.pause(wait)
+    def _talk(self) -> None:
+        """和篮子说一次话，收下的蛋加进 _collected，收够了之后再有蛋就捐给学院。
 
-    def _clear_mons_in_front(self) -> None:
-        """篮子前有宝可梦挡着时，吹口哨（R）等它们让开，每次最多等 PicnicChatHintGone.timeout 秒。"""
-        for _ in range(self.MAX_WHISTLES):
-            try:
-                self.wait_for(PicnicChatHintGone())
-                return
-            except WaitTimeoutError:
-                logging.info("有宝可梦挡在前面，吹口哨")
-                self._switch.controller.click("R", 0)
-        raise FlowError(f"吹了 {self.MAX_WHISTLES} 次口哨，前面的宝可梦还是没让开", self._grab())
-
-    def _look(self) -> str:
-        """篮子前现在是什么画面：none 没有对话框、prompt 选择框、dialog 普通对话；看了 BasketQuiet.timeout 秒认不出是 unknown。"""
-        try:
-            state = self.wait_for(
-                (BasketQuiet(), lambda: "none"),
-                (DialogPrompt(), lambda: "prompt"),
-                (Dialog(), lambda: "dialog"),
-            )
-        except WaitTimeoutError:
-            return "unknown"
-        assert state is not None
-        return state
-
-    def _check_basket(self) -> None:
-        """和篮子说话收蛋，收到的加进 _collected。
-
-        没有对话框：还没说过话就按 A 去说话，说过了就结束；连着 MAX_QUIET 次都没有对话框抛 BasketNotFoundError。
-        普通对话按 B；选择框蛋没收够按 A 收下，收够了按 B 拒绝、之后再出现的确认选择框按 A；认不出画面就转一下视角。
+        一直按 A（对话已经开着就接着往下翻），直到问要不要领走蛋，或者篮子里什么都没有了：
+        问领走、还没收够就选「是」，看到「已领走蛋。」才算收下一个；收够了就选「否」，再按 A 捐给学院（箭头默认在「是」）；
+        处理完接着往下翻，等下一个蛋或者什么都没有了。什么都没有了就按 A 到对话框关掉。
         """
-        controller = self._switch.controller
-        checked = False
-        quiet = 0
-        last_prompt: Button | None = None
-        pending_refuse = False
-        start = time.monotonic()
-        while True:
-            if time.monotonic() - start > self.TALK_LIMIT:
-                raise FlowError(f"{self.TALK_LIMIT:.0f} 秒了还在收篮子里的蛋", self._grab())
-            state = self._look()
-            if state != "none":
-                quiet = 0
-            if state == "none":
-                quiet += 1
-                last_prompt = None
-                if quiet >= self.MAX_QUIET:
-                    raise BasketNotFoundError(self._collected)
-                if checked:
-                    logging.info("和篮子说完话了")
-                    return
-                logging.info("去和篮子说话")
-                controller.click("A", self.DIALOG_WAIT)
-            elif state == "dialog":
-                last_prompt = None
-                controller.click("B", self.DIALOG_WAIT)
-                checked = True
-            elif state == "prompt":
-                if last_prompt is not None:
-                    logging.warning("连着出了两次选择框，重复上一次按的键")
-                    controller.click(last_prompt, self.PROMPT_WAIT)
-                elif pending_refuse:
-                    logging.info("确认不要这个蛋")
-                    controller.click("A", self.PROMPT_WAIT)
-                    pending_refuse = False
-                elif self._collected < self._need:
-                    self._collected += 1
-                    logging.info(f"收下一个蛋 {self._collected}/{self._need}")
-                    controller.click("A", self.PROMPT_WAIT)
-                    last_prompt = "A"
-                else:
-                    logging.info("蛋已经够了，不要这个蛋")
-                    controller.click("B", self.PROMPT_WAIT)
-                    last_prompt = "B"
-                    pending_refuse = True
+        press_a = partial(self._switch.controller.click, "A", 0)
+        logging.info("去和篮子说话")
+        egg, nothing = BasketEggChoice(), BasketNothing()
+        reached = self.press_until(press_a, egg, nothing)
+        while reached is egg:
+            if self._collected < self._need:
+                MenuMoveCursor(self._sw, self._switch, egg, egg.YES).run()
+                self.press_until(press_a, BasketTaken())
+                self._collected += 1
+                logging.info(f"收下一个蛋 {self._collected}/{self._need}")
             else:
-                logging.warning("没认出画面，转一下视角再看")
-                controller.stick("RIGHT", -controller.STICK_MAX, 0, self.TURN_SECONDS)
+                logging.info("蛋已经够了，捐给学院")
+                MenuMoveCursor(self._sw, self._switch, egg, egg.NO).run()
+                # 选「否」后问捐不捐给学院，箭头默认在「是」，一直按 A 到捐掉
+                self.press_until(press_a, BasketDonated())
+            reached = self.press_until(press_a, egg, nothing)
+        self.press_until(press_a, DialogGone())
+        logging.info("和篮子说完话了")
 
     def _wait(self, seconds: int) -> None:
         """等 seconds 秒，期间每隔 KEEP_AWAKE_SECONDS 秒按一下 L，不让 Switch 休眠。"""
