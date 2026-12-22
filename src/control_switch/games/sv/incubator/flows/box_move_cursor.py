@@ -1,5 +1,6 @@
 """BoxMoveCursor：盒子画面里把光标移到某一格。"""
 
+import logging
 from functools import partial
 
 from control_switch.clients import FlowError
@@ -35,7 +36,6 @@ class BoxMoveCursor(Flow[IncubatorSession, IncubatorSwitch, None]):
 
     def run(self) -> None:
         config = self._sw.config
-        controller = self._switch.controller
         # 上一步刚按完键（放生、放下）时箭头可能还没出来，等它出来再读起点
         start = Box()
         self.wait_for(start)
@@ -46,13 +46,18 @@ class BoxMoveCursor(Flow[IncubatorSession, IncubatorSwitch, None]):
             if current == self._target:
                 return
             button = self._next_button(current)
-            moved = self.press_until(partial(controller.click, button, 0), BoxCursorMoved(current))
+            moved = self.press_until(partial(self._press, button, current), BoxCursorMoved(current))
             current = moved.cursor()
         if current != self._target:
             raise FlowError(
                 f"光标按了 {max_presses} 下，还是没到 {self._target}，现在在 {current}",
                 self._grab(),
             )
+
+    def _press(self, button: Button, current: Cursor) -> None:
+        """按一下方向键，每按一下记一行日志：同一个位置连着几行就是补按了。"""
+        logging.info(f"光标在 {current}，按 {button}")
+        self._switch.controller.click(button, 0)
 
     @staticmethod
     def _coordinates(cursor: Cursor) -> tuple[int, int]:
