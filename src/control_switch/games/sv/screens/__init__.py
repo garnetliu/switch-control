@@ -1,6 +1,13 @@
 """朱紫几个脚本共用的画面，一个文件一个画面类。区域是比例坐标，720p 和 1080p 通用。"""
 
-from .dialog import Dialog, DialogGone, DialogNextPage, DialogPrompt
+from .dialog import (
+    Dialog,
+    DialogGone,
+    DialogNextPage,
+    DialogPrompt,
+    DialogText,
+    RidingPicnicDialog,
+)
 from .free_mode import (
     FreeMode,
     FreeModeChosen,
@@ -24,6 +31,7 @@ __all__ = [
     "DialogGone",
     "DialogNextPage",
     "DialogPrompt",
+    "DialogText",
     "FreeMode",
     "FreeModeChosen",
     "FreeModeCondiments",
@@ -38,6 +46,7 @@ __all__ = [
     "Picnic",
     "PicnicTableMenu",
     "RecipeList",
+    "RidingPicnicDialog",
     "SandwichBreadHint",
     "SandwichHand",
     "SandwichResult",

@@ -4,7 +4,7 @@ import logging
 
 from control_switch.clients import FlowError, Screenshot
 from control_switch.flows import Flow, RestartGame
-from control_switch.games.sv.flows import BackToOverworld, OpenMainMenu, SaveGame
+from control_switch.games.sv.flows import BackToOverworld, Dismount, OpenMainMenu, SaveGame
 from control_switch.games.sv.screens import Overworld
 
 from ..clients import IncubatorSwitch
@@ -33,9 +33,6 @@ class Release(Flow[IncubatorSession, IncubatorSwitch, str]):
          重启回档时不用下坐骑：存档是下了坐骑之后存的。
     盒子里的蛋不读、不动。
     """
-
-    # 下坐骑的动画几秒
-    DISMOUNT_WAIT = 0.8
 
     def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch):
         super().__init__(sw, switch)
@@ -165,8 +162,7 @@ class Release(Flow[IncubatorSession, IncubatorSwitch, str]):
         SwapTeam(self._sw, self._switch).run()
         BoxGoto(self._sw, self._switch, self._switch.boxes.egg).run()
         BackToOverworld(self._sw, self._switch).run()
-        logging.info("下坐骑")
-        self._switch.controller.click("PLUS", self.DISMOUNT_WAIT)
+        Dismount(self._sw, self._switch).run()
         OpenMainMenu(self._sw, self._switch).run()
         SaveGame(self._sw, self._switch).run()
         self._switch.saved = True
