@@ -76,7 +76,8 @@ class Mon(NamedTuple):
     def __str__(self) -> str:
         """日志里的写法：和默认的一样，只是判定词写成「HP 最棒 / 攻击 最棒 / ……」；只读了种类和闪光时判定词是空的。"""
         judgements = " / ".join(
-            f"{stat} {judgement}" for stat, judgement in zip(self.STATS, self.judgements, strict=False)
+            f"{stat} {judgement}"
+            for stat, judgement in zip(self.STATS, self.judgements, strict=False)
         )
         return (
             f"Mon(name={self.name!r}, shiny={self.shiny}, ability={self.ability!r}, "
