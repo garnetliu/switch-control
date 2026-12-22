@@ -5,7 +5,7 @@ import os
 import signal
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
@@ -78,6 +78,19 @@ class Script[SessionT: Session[BaseConfig], SwitchT: Switch](ABC):
     @abstractmethod
     def run_machine(self, switch: SwitchT) -> None:
         """在一台机器上跑这个脚本，在这台机器自己的线程里调。设备由 run() 打开和关掉。"""
+
+    def _run_steps(self, steps: Mapping[str, Callable[[], str | None]]) -> None:
+        """从 FIRST_STEP 开始一步一步跑。steps 是步骤名 → 跑这一步，返回下一步的名字，返回 None 就是跑完了。
+
+        返回的步骤不在 steps 里抛 LookupError。
+        """
+        step: str | None = self.FIRST_STEP
+        while step is not None:
+            if step not in steps:
+                raise LookupError(f"没有 {step} 这一步")
+            logging.info(f"开始 {step}")
+            step = steps[step]()
+        logging.info("跑完了")
 
     def run(self) -> None:
         """每台机器开一条线程，等所有线程结束（设备都关掉了）。终端只打印主线程写的日志，每台机器的日志只写进它自己的文件。

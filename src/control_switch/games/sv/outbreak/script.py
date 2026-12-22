@@ -1,8 +1,5 @@
 """OutbreakScript：大量出现刷闪怎么运行。"""
 
-import logging
-from collections.abc import Callable
-
 from control_switch.clients import Switch
 from control_switch.games.script import Script
 
@@ -28,16 +25,10 @@ class OutbreakScript(Script[OutbreakSession, Switch]):
         return Switch
 
     def run_machine(self, switch: Switch) -> None:
-        # 步骤名 → 跑这一步，返回下一步的名字，跑完了返回 None
-        steps: dict[str, Callable[[], str | None]] = {
-            "initialize": lambda: Initialize(self.sw, switch).run(),
-            "sandwich": lambda: Sandwich(self.sw, switch).run(),
-            "check": lambda: Check(self.sw, switch).run(),
-        }
-        step: str | None = self.FIRST_STEP
-        while step is not None:
-            if step not in steps:
-                raise LookupError(f"没有 {step} 这一步")
-            logging.info(f"开始 {step}")
-            step = steps[step]()
-        logging.info("跑完了")
+        self._run_steps(
+            {
+                "initialize": lambda: Initialize(self.sw, switch).run(),
+                "sandwich": lambda: Sandwich(self.sw, switch).run(),
+                "check": lambda: Check(self.sw, switch).run(),
+            }
+        )

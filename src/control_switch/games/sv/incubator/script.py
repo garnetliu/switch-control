@@ -1,8 +1,5 @@
 """IncubatorScript：孵蛋刷闪怎么运行。"""
 
-import logging
-from collections.abc import Callable
-
 from control_switch.games.script import Script
 
 from .clients import IncubatorSwitch
@@ -28,17 +25,11 @@ class IncubatorScript(Script[IncubatorSession, IncubatorSwitch]):
         return IncubatorSwitch
 
     def run_machine(self, switch: IncubatorSwitch) -> None:
-        # 步骤名 → 跑这一步，返回下一步的名字，跑完了返回 None
-        steps: dict[str, Callable[[], str | None]] = {
-            "initialize": lambda: Initialize(self.sw, switch).run(),
-            "fetch": lambda: Fetch(self.sw, switch).run(),
-            "hatch": lambda: Hatch(self.sw, switch).run(),
-            "release": lambda: Release(self.sw, switch).run(),
-        }
-        step: str | None = self.FIRST_STEP
-        while step is not None:
-            if step not in steps:
-                raise LookupError(f"没有 {step} 这一步")
-            logging.info(f"开始 {step}")
-            step = steps[step]()
-        logging.info("跑完了")
+        self._run_steps(
+            {
+                "initialize": lambda: Initialize(self.sw, switch).run(),
+                "fetch": lambda: Fetch(self.sw, switch).run(),
+                "hatch": lambda: Hatch(self.sw, switch).run(),
+                "release": lambda: Release(self.sw, switch).run(),
+            }
+        )
