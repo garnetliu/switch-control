@@ -1,5 +1,7 @@
 """BoxMoveColumn：盒子里把一整列搬到别处。"""
 
+from functools import partial
+
 from control_switch.flows import Flow
 
 from ..clients import IncubatorSwitch
@@ -31,8 +33,8 @@ class BoxMoveColumn(Flow[IncubatorSession, IncubatorSwitch, None]):
         BoxMoveCursor(
             self._sw, self._switch, Cursor(source.place, bottom, source.col), selecting=True
         ).run()
-        controller.click("A", 0)
-        # 拿起一整列后光标会从最下面跳回这一列最上面，跳之前就读位置会按错的起点算路线
-        self.wait_for(BoxCursorAt(source))
+        # 拿起一整列后光标会从最下面跳回这一列最上面，跳之前就读位置会按错的起点算路线。
+        # A 偶尔会被吞，等不到就再按；按下后约 0.35 秒就跳回，比盒子画面补按的间隔短，不会多按一下把这列放下
+        self.press_until(partial(controller.click, "A", 0), BoxCursorAt(source))
         BoxMoveCursor(self._sw, self._switch, self._target).run()
         BoxDrop(self._sw, self._switch).run()
