@@ -1,8 +1,10 @@
 """Menu：只能上下移箭头的菜单。"""
 
 from abc import abstractmethod
+from pathlib import Path
 
-from control_switch.clients import Screenshot
+from control_switch.clients import Screenshot, Template
+from control_switch.types import Rect
 
 from ..screen import Screen
 
@@ -10,15 +12,28 @@ from ..screen import Screen
 class Menu(Screen):
     """只能上下移箭头的菜单，最多 ITEMS 项，从上往下数第 0 项开始；首尾相接，最上面再按上到最下面。
 
-    每一项在画面上的位置和怎么认箭头写在子类的 _selected 里，_check 也由子类写。
+    选中的那一项左边有个尖朝右的箭头，在每一项的框里比箭头的模板。每一项的框由子类的 _arrow_areas 给，_check 也由子类写。
     """
 
     # 一共几项
     ITEMS: int
+    # 空心的三角箭头，透明的地方不比
+    ARROW = Template(Path(__file__).with_name("menu_arrow.png"))
+    # 选中的那一项 0.98～0.995，别的位置和别的画面最高 0.919
+    ARROW_MIN_SCORE = 0.96
 
     @abstractmethod
+    def _arrow_areas(self) -> tuple[Rect, ...]:
+        """每一项找箭头的框，从第 0 项开始。相邻两项的框可以重叠，但是不能装下另一项的整个箭头。"""
+
     def _selected(self, screenshot: Screenshot) -> int | None:
-        """箭头在第几项，找不到是 None。"""
+        """箭头在第几项：取最像并且达到 ARROW_MIN_SCORE 的那一项，找不到是 None。"""
+        scores = [
+            screenshot.similarity(area, self.ARROW, label=f"{self.description}的箭头")
+            for area in self._arrow_areas()
+        ]
+        best = max(scores)
+        return scores.index(best) if best >= self.ARROW_MIN_SCORE else None
 
     def items(self) -> int:
         """认出这个菜单的那张图上一共几项。默认是 ITEMS，项数会变的菜单在子类里改。"""
