@@ -23,6 +23,7 @@ from ..screens import (
     SandwichHand,
     SandwichResult,
 )
+from .walk_to_table import WalkToTable
 
 
 class MakeSandwich(Flow[Session[BaseConfig], Switch, None]):
@@ -40,8 +41,6 @@ class MakeSandwich(Flow[Session[BaseConfig], Switch, None]):
     照 PokemonAutomation 的 run_sandwich_maker，只做一种馅料、一个盘子（正中间）。
     """
 
-    # 从野餐开始的位置往前走几秒到桌子前
-    WALK_SECONDS = 0.24
     # 中间那个盘子（盘子下面的标签）、三片馅料放在面包上的位置
     PLATE: Rect = ((0.455, 0.130), (0.545, 0.160))
     TARGETS: tuple[Rect, ...] = (
@@ -82,8 +81,7 @@ class MakeSandwich(Flow[Session[BaseConfig], Switch, None]):
 
     def _choose_ingredients(self) -> None:
         """从野餐走到桌子前，进自由模式挑好馅料、调味料、签子，按 A 开始做，等到张开的手出来。"""
-        controller = self._switch.controller
-        controller.stick("LEFT", 0, controller.STICK_MAX, self.WALK_SECONDS)
+        WalkToTable(self._sw, self._switch).run()
         self.press_until(lambda: self._press("A"), PicnicTableMenu())
         self.press_until(lambda: self._press("A"), RecipeList())
         self.press_until(lambda: self._press("X"), FreeModeFillings())

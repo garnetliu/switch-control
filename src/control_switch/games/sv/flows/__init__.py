@@ -12,6 +12,7 @@ from .open_main_menu import OpenMainMenu
 from .open_map import OpenMap
 from .open_picnic import OpenPicnic
 from .save_game import SaveGame
+from .walk_to_table import WalkToTable
 
 __all__ = [
     "BackToMainMenu",
@@ -26,4 +27,5 @@ __all__ = [
     "OpenMap",
     "OpenPicnic",
     "SaveGame",
+    "WalkToTable",
 ]
