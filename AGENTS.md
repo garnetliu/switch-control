@@ -35,7 +35,7 @@
 | 叫法 | 电脑名 | Tailscale IP | 用户 | 项目目录 |
 |---|---|---|---|---|
 | intel | EVANGELION-01（Intel i9 MacBook） | 100.93.61.7 | garnetliu | `~/projects/switch-control` |
-| M1 | 57-PC-NB-0075（Apple M1） | 100.94.189.3 | garnet | `~/projects/control-switch`（目录名和另外两台不一样） |
+| M1 | 57-PC-NB-0075（Apple M1） | 100.94.189.3 | garnet | `~/projects/switch-control` |
 | mini | 57block的Mac mini M2（M2 Pro） | 100.100.56.35 | garnet | `~/projects/switch-control` |
 
 连接：
