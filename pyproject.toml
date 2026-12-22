@@ -89,6 +89,7 @@ containers = [
     "control_switch.games.restart_game",
     "control_switch.games.sv.outbreak",
     "control_switch.games.sv.incubator",
+    "control_switch.games.swsh.max_lair",
 ]
 # 括号里的层，有的脚本没有
 layers = [

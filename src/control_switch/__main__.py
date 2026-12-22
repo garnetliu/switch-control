@@ -18,13 +18,20 @@ from control_switch.clients import (
     SwitchesError,
 )
 from control_switch.config import RUN_FILE, RUNS_ROOT
-from control_switch.games import IncubatorScript, OutbreakScript, RestartGameScript, Script
+from control_switch.games import (
+    IncubatorScript,
+    MaxLairScript,
+    OutbreakScript,
+    RestartGameScript,
+    Script,
+)
 
 # 脚本名 → 这个脚本
 _SCRIPTS: dict[str, type[Script[Any, Any]]] = {
     RestartGameScript.NAME: RestartGameScript,
     OutbreakScript.NAME: OutbreakScript,
     IncubatorScript.NAME: IncubatorScript,
+    MaxLairScript.NAME: MaxLairScript,
 }
 
 

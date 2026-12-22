@@ -7,5 +7,6 @@ from .restart_game import RestartGameScript
 from .script import Script
 from .sv.incubator import IncubatorScript
 from .sv.outbreak import OutbreakScript
+from .swsh.max_lair import MaxLairScript
 
-__all__ = ["IncubatorScript", "OutbreakScript", "RestartGameScript", "Script"]
+__all__ = ["IncubatorScript", "MaxLairScript", "OutbreakScript", "RestartGameScript", "Script"]
