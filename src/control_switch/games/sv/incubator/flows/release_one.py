@@ -18,8 +18,6 @@ class ReleaseOne(Flow[IncubatorSession, IncubatorSwitch, None]):
 
     # 操作菜单里「放生」是第几行
     RELEASE_ROW = 4
-    # 确认框里「是」是第几项
-    YES = 0
 
     def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch, col: int, name: str):
         super().__init__(sw, switch)
@@ -30,7 +28,8 @@ class ReleaseOne(Flow[IncubatorSession, IncubatorSwitch, None]):
         controller = self._switch.controller
         ChooseOperation(self._sw, self._switch, self._col, self.RELEASE_ROW).run()
         self.press_until(lambda: controller.click("A", 0), DialogPrompt())
-        MenuMoveCursor(self._sw, self._switch, ReleaseConfirm(), self.YES).run()
+        confirm = ReleaseConfirm()
+        MenuMoveCursor(self._sw, self._switch, confirm, confirm.YES).run()
         self.press_until(lambda: controller.click("A", 0), ReleaseMessage())
         self.press_until(lambda: controller.click("A", 0), DialogGone())
         logging.info(f"放生了{self._name}")

@@ -17,8 +17,8 @@ class Dialog(Screen):
     BODY: Rect = ((0.279, 0.75), (0.721, 0.88))
     BODY_MIN = 0.8
     # 对话的第一行、第二行，读字用
-    FIRST_LINE: Rect = ((0.28, 0.75), (0.72, 0.81))
-    SECOND_LINE: Rect = ((0.28, 0.81), (0.72, 0.88))
+    FIRST_LINE: Rect = ((0.28, 0.75), (0.573, 0.81))
+    SECOND_LINE: Rect = ((0.28, 0.81), (0.573, 0.88))
 
     def _check(self, screenshot: Screenshot) -> bool:
         return (
@@ -32,17 +32,3 @@ class Dialog(Screen):
         """对话框的 line 这一行读出来对得上 texts 里的一个。"""
         text = screenshot.read_text(line, label=f"{self.description}的字")
         return self._match_text(text, texts) is not None
-
-    def _has_choice_arrow(self, screenshot: Screenshot) -> bool:
-        """对话框上方的选择框（「是 / 否」）里有选中用的渐变箭头：黄绿色和青色的像素都够多。"""
-        area: Rect = ((0.7156, 0.5435), (0.762, 0.7194))
-        (left, top), (right, bottom) = area
-        size = (right - left) * (bottom - top)
-        # 黄绿色、青色的像素数占整张截图的比例，黄绿色超过 0.0002、青色超过 0.0001 才算有箭头
-        label = "选择框箭头"
-        return (
-            screenshot.color_ratio(area, (30, 150, 200), (48, 255, 255), label=label) * size
-            > 0.0002
-            and screenshot.color_ratio(area, (75, 100, 150), (105, 255, 255), label=label) * size
-            > 0.0001
-        )
