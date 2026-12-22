@@ -8,8 +8,8 @@ from control_switch.clients import Screenshot, Template
 from control_switch.screens import Screen
 from control_switch.types import Rect
 
-from ...config import IncubatorConfig
-from ...types import Cursor, Eggs
+from ....config import IncubatorConfig
+from ....types import Cursor, Eggs
 
 
 class Box(Screen):

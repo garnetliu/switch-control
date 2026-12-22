@@ -6,7 +6,7 @@ from pathlib import Path
 from control_switch.clients import Screenshot, Template
 from control_switch.types import Rect
 
-from ..screen import Screen
+from ...screen import Screen
 
 
 class Menu(Screen):
