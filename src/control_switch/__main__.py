@@ -11,6 +11,7 @@ from control_switch.clients import (
     CancelledError,
     DeviceOpenError,
     EnvError,
+    LogWindow,
     MachineBusyError,
     RunFileError,
     ScreenError,
@@ -60,6 +61,8 @@ def _run(name: str) -> None:
         raise SystemExit(f"没有「{name}」这次运行，先建：make take script=<脚本> name={name}")
     directory = run_files[0].parent
     script_class = _script_class(directory.parent.name)
+    # 转进 tmux 里跑，主程序和每台机器的日志在同一个终端里分格子看；已经在里面、没装 tmux 时照常往下跑
+    LogWindow.run_inside(name, [sys.executable, "-m", "control_switch", "run", name])
     try:
         script_class(directory=directory).run()
     except (

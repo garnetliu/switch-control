@@ -1,10 +1,11 @@
-"""LogWindow：用 tmux 给每台机器分一格，实时显示它的日志文件。"""
+"""LogWindow：主程序跑在 tmux 里，给每台机器分一格，实时显示它的日志文件。"""
 
 import logging
+import os
 import shlex
 import shutil
 import subprocess
-import threading
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -13,48 +14,72 @@ from typing import Self
 
 
 class LogWindow:
-    """with LogWindow(name) as window 在主线程开；每台机器在自己的线程里 with window.pane(title, path)，
-    分出一格跑 tail -F path，格子里先打出 title，机器跑完关掉这一格。
-    格子每多一格、少一格都重新排（_arrange）：一台占满，两台左右各一半，三台起用平铺，每排最多两台。
+    """先在 __main__ 里调 LogWindow.run_inside 把主程序转进 tmux；
+    再 with LogWindow(name) as window 在主线程开，每台机器在自己的线程里 with window.pane(title, path)，
+    在主程序所在的窗口里分出一格跑 tail -F path，格子里先打出 title，机器跑完关掉这一格。
 
-    格子在单独的 tmux 服务（-L SOCKET）里一个叫 name 的后台会话里，终端里打出连上去看的命令；
-    怎么退出查看写在会话底部的状态栏左边。tmux 建会话时一定要有一格，先放一个空格占位，
-    第一台机器的格子分出来后关掉它。机器都跑完、格子都关了 tmux 会自己结束会话，脚本结束时会话还在才关。
-    没装 tmux 时只记一条警告，日志照样写进文件。tmux 操作失败只记一条警告，不影响脚本运行。
+    不在 run_inside 开的会话里时 pane 什么都不做，日志照样写进文件，没装 tmux 时记一条警告。
+    排法：主程序一格在最上面，高 MAIN_HEIGHT 行，机器的格子在下面横着排开（tmux 的 main-horizontal）。
+    怎么退出查看写在状态栏左边。tmux 操作失败只记一条警告，不影响脚本运行。
     """
 
-    # 后台会话所在的 tmux 服务的名字（tmux -L），和自己开的 tmux 分开
+    # 日志窗口用的 tmux 服务的名字（tmux -L），和自己开的 tmux 分开
     SOCKET = "control-switch"
-    # 后台会话的窗口大小（列、行）：默认的 80×24 分不了几格；连上去之后会跟着终端变
-    DETACHED_SIZE = ("240", "60")
+    # 转进 tmux 时设上，会话里的主程序看到它就知道自己已经在会话里了
+    INSIDE_ENV = "CONTROL_SWITCH_LOG_WINDOW"
+    # 主程序那一格的行数
+    MAIN_HEIGHT = "10"
 
     def __init__(self, name: str) -> None:
         self._name = name
-        # 后台会话建好了没有；没建好时 pane 什么都不做
-        self._created = False
-        # 占位的空格的 id，关掉之后是 None；几台机器的线程同时分格子，用锁保证只关一次
-        self._placeholder: str | None = None
-        self._placeholder_lock = threading.Lock()
+        # 主程序那一格的 id；不在 run_inside 开的会话里时是 None
+        self._main = os.environ.get("TMUX_PANE") if self._inside() else None
+
+    @classmethod
+    def run_inside(cls, name: str, argv: list[str]) -> None:
+        """把这次运行转进 SOCKET 上一个叫 name 的 tmux 会话里跑 argv，终端连上去看。
+
+        没装 tmux、或者已经在会话里时直接返回，照常在当前终端里跑。
+        name 会话已经在跑时直接连上去，不再开第二个。否则新开会话，在当前目录下跑 argv，
+        跑完（包括按 Ctrl+C 停下）那一格停着等按回车，免得最后的报错一闪就没了；去掉 TMUX，在自己开的 tmux 里启动也能进去。
+        不是从终端启动的（标准输入不是终端）时会话开在后台，打出连上去的命令后退出。
+        除了直接返回，都用 tmux 换掉当前进程或者退出，不会返回。
+        """
+        if shutil.which("tmux") is None or cls._inside():
+            return
+        environment = {key: value for key, value in os.environ.items() if key != "TMUX"}
+        attach = cls._command("attach", "-t", f"={name}")
+        if cls._tmux("has-session", "-t", f"={name}", warn=False) is not None:
+            # 换掉进程前要 flush，不然这行还在缓冲里就没了
+            print(f"「{name}」已经在跑，连上去看", flush=True)
+            os.execvpe(attach[0], attach, environment)
+        # 外面这层 shell 收到 Ctrl+C 不退出（trap 一个空的处理，不是忽略：忽略会传给 argv，主程序就停不下来了），
+        # 主程序停了之后才能停在「按回车关掉」
+        command = f"trap : INT; {shlex.join(argv)}; printf '\\n脚本结束了，按回车关掉'; read _"
+        detached = not sys.stdin.isatty()
+        new_session = [
+            "new-session", *(["-d"] if detached else []),
+            "-s", name, "-c", os.getcwd(), "-e", f"{cls.INSIDE_ENV}=1", command,
+        ]  # fmt: skip
+        if not detached:
+            full = cls._command(*new_session)
+            os.execvpe(full[0], full, environment)
+        if cls._tmux(*new_session, environment=environment) is None:
+            raise SystemExit(1)
+        print(f"在后台跑，连上去看：{shlex.join(attach)}")
+        raise SystemExit(0)
 
     def __enter__(self) -> Self:
         if shutil.which("tmux") is None:
-            logging.warning("没装 tmux，每台机器的日志只写进文件；要分窗口看日志，先跑 brew install tmux 装上")
+            logging.warning(
+                "没装 tmux，每台机器的日志只写进文件；要分窗口看日志，先跑 brew install tmux 装上"
+            )
+        if self._main is None:
             return self
-        # -P -F：打出占位格的 id
-        self._placeholder = self._tmux(
-            "new-session", "-d", "-s", self._name, "-P", "-F", "#{pane_id}",
-            "-x", self.DETACHED_SIZE[0], "-y", self.DETACHED_SIZE[1],
-            "exec tail -f /dev/null",
-        )  # fmt: skip
-        self._created = self._placeholder is not None
-        if not self._created:
-            return self
-        hint = f" {self._name}：按 Ctrl+B 再按 D 退出查看 "
-        self._tmux("set-option", "-t", self._name, "status-left-length", "100")
-        self._tmux("set-option", "-t", self._name, "status-left", hint)
-        logging.info(
-            f"每台机器的日志在另一个终端里运行这条命令看：tmux -L {self.SOCKET} attach -t {self._name}"
-        )
+        hint = f" {self._name}：按 Ctrl+B 再按 D 退出查看，脚本在后台接着跑 "
+        self._tmux("set-option", "-t", self._main, "status-left-length", "100")
+        self._tmux("set-option", "-t", self._main, "status-left", hint)
+        self._tmux("set-window-option", "-t", self._main, "main-pane-height", self.MAIN_HEIGHT)
         return self
 
     def __exit__(
@@ -63,28 +88,19 @@ class LogWindow:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        if self._created:
-            if self._tmux("has-session", "-t", self._name, warn=False) is not None:
-                self._tmux("kill-session", "-t", self._name)
-            self._created = False
+        """机器的格子由 pane 自己关，主程序那一格等它结束后按回车关，这里不用做什么。"""
 
     @contextmanager
     def pane(self, title: str, path: Path) -> Iterator[None]:
-        """分出一格显示 path，退出时关掉这一格。没地方分时什么都不做。"""
-        if not self._created:
+        """分出一格显示 path，退出时关掉这一格。不在会话里时什么都不做。"""
+        if self._main is None:
             yield
             return
         command = (
             f"printf '== %s ==\\n' {shlex.quote(title)}; exec tail -F {shlex.quote(str(path))}"
         )
-        # -d：分出来之后光标不移过去；-P -F：打出新格子的 id
-        pane = self._tmux(
-            "split-window", "-d", "-t", f"{self._name}:", "-P", "-F", "#{pane_id}", command
-        )
-        with self._placeholder_lock:
-            if pane is not None and self._placeholder is not None:
-                self._tmux("kill-pane", "-t", self._placeholder)
-                self._placeholder = None
+        # -d：分出来之后光标不移过去，留在主程序那一格；-P -F：打出新格子的 id
+        pane = self._tmux("split-window", "-d", "-t", self._main, "-P", "-F", "#{pane_id}", command)
         self._arrange()
         try:
             yield
@@ -95,19 +111,28 @@ class LogWindow:
                 self._arrange()
 
     def _arrange(self) -> None:
-        """按现在的格子数重新排：两格左右并排；别的用平铺（tmux 的平铺每排最多两格，只是两格时排成上下）。
-        最后一格关掉之后会话已经没了，什么都不做。"""
-        panes = self._tmux("list-panes", "-t", f"{self._name}:", warn=False)
-        if panes is None:
-            return
-        layout = "even-horizontal" if len(panes.splitlines()) == 2 else "tiled"
-        self._tmux("select-layout", "-t", f"{self._name}:", layout)
+        """主程序一格在最上面，机器的格子在下面横着排开。"""
+        if self._main is not None:
+            self._tmux("select-layout", "-t", self._main, "main-horizontal")
 
-    def _tmux(self, *args: str, warn: bool = True) -> str | None:
-        """在 SOCKET 这个 tmux 服务上跑一条 tmux 命令，返回输出；失败返回 None，warn 时记一条警告。"""
+    @classmethod
+    def _inside(cls) -> bool:
+        """主程序是不是在 run_inside 开的会话里。"""
+        return os.environ.get(cls.INSIDE_ENV) == "1"
+
+    @classmethod
+    def _command(cls, *args: str) -> list[str]:
+        """在 SOCKET 这个 tmux 服务上跑的一条 tmux 命令。"""
+        return ["tmux", "-L", cls.SOCKET, *args]
+
+    @classmethod
+    def _tmux(
+        cls, *args: str, warn: bool = True, environment: dict[str, str] | None = None
+    ) -> str | None:
+        """跑一条 tmux 命令（_command），返回输出；失败返回 None，warn 时记一条警告。"""
         try:
             result = subprocess.run(
-                ["tmux", "-L", self.SOCKET, *args], capture_output=True, text=True, check=True
+                cls._command(*args), capture_output=True, text=True, check=True, env=environment
             )
         except (OSError, subprocess.CalledProcessError) as error:
             if not warn:
