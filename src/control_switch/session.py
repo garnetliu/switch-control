@@ -9,6 +9,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import tomlkit
+
 from control_switch.clients import (
     CancelledError,
     Discord,
@@ -30,6 +32,8 @@ class Session[ConfigT: BaseConfig](ABC):
         """self.config 由 _create_config 建。directory 是这次运行的目录 runs/<脚本>/<名字>/，读它的 main.toml。"""
         self._config = self._create_config()
         self.directory = directory
+        # 几台机器的线程都会改 main.toml 里的记录
+        self._run_file_lock = threading.Lock()
         self._load_settings()
         # 发通知的 Discord 频道，.env 里没写 DISCORD_WEBHOOK_URL 就不发
         self.discord = Discord(self._config.discord_webhook_url)
@@ -92,6 +96,39 @@ class Session[ConfigT: BaseConfig](ABC):
             raise RunFileError(f"{path} 的 team 里有重复的机器名：{team}，每台只能写一次")
         self.script = script
         self.team = tuple(team)
+
+    def _read_records(self, table: str) -> dict[str, Any]:
+        """main.toml 的 [table] 里的记录：名字 → 值。没有这张表是空的，写的不是表抛 RunFileError。"""
+        with self._run_file_lock:
+            records = self._read_run_file().get(table, {})
+        if not isinstance(records, dict):
+            raise RunFileError(
+                f"{self.directory / RUN_FILE} 的 {table} 要写成 [{table}] 这样的表，现在是 {records!r}"
+            )
+        return records
+
+    def _write_record(self, table: str, key: str, value: Any) -> None:
+        """在 main.toml 的 [table] 里把 key 记成 value，没有这张表就建。每台机器各记一份的，key 写机器名。"""
+        path = self.directory / RUN_FILE
+        with self._run_file_lock:
+            document = tomlkit.parse(path.read_text(encoding="utf-8"))
+            if table not in document:
+                document[table] = tomlkit.table()
+            records = document[table]
+            assert isinstance(records, dict)
+            records[key] = value
+            path.write_text(tomlkit.dumps(document), encoding="utf-8")
+
+    def _clear_record(self, table: str, key: str) -> None:
+        """删掉 main.toml 的 [table] 里 key 这一项，没有就什么都不做。"""
+        path = self.directory / RUN_FILE
+        with self._run_file_lock:
+            document = tomlkit.parse(path.read_text(encoding="utf-8"))
+            records = document.get(table)
+            if not isinstance(records, dict) or key not in records:
+                return
+            del records[key]
+            path.write_text(tomlkit.dumps(document), encoding="utf-8")
 
     def cancel(self, reason: str) -> None:
         """叫停所有机器：每台在下一次调用设备、或者等画面的停顿里抛 CancelledError。几条线程同时调只记第一个原因。"""

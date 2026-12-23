@@ -40,6 +40,9 @@ class Screenshot:
     # 取线条（Canny）的低、高门槛，压得低：两块颜色只差一点的交界也要取到
     _LINE_THRESHOLDS = (10, 30)
 
+    # capsule_overlap 里红、绿、蓝都不低于它的像素算白
+    _WHITE_MIN = 225
+
     def __init__(self, picture: Picture, taken: float | None = None):
         """picture: 截图的 JPEG 或 PNG 字节，或者 BGR 数组（采集卡读到的帧）。字节解码失败抛 ValueError。
 
@@ -177,6 +180,40 @@ class Screenshot:
             overlap_y = max(0.0, min(y + h, want[3]) - max(y, want[1]))
             inter = overlap_x * overlap_y
             best = max(best, inter / (w * h + want_area - inter))
+        return best
+
+    def capsule_overlap(self, rect: Rect, *, label: str) -> float:
+        """画面上和 rect 里的长条最对得上的白色块，两者的重合度（交集面积除以并集面积，0 到 1）。
+
+        长条占满 rect，左右两头是半圆。红、绿、蓝都不低于 _WHITE_MIN 的像素算白，用 OpenCV 的 findContours
+        取出每一块的外轮廓，里面填满再比，所以白色块里的字不影响。白色块和旁边的白色连在一起时对不上。
+        """
+        self._mark(rect, label)
+        height, width = self.bgr.shape[:2]
+        (left, top), (right, bottom) = rect
+        x0, y0, x1, y1 = (
+            round(left * width),
+            round(top * height),
+            round(right * width),
+            round(bottom * height),
+        )
+        radius = (y1 - y0) // 2
+        middle = (y0 + y1) // 2
+        capsule = np.zeros((height, width), np.uint8)
+        cv2.rectangle(capsule, (x0 + radius, y0), (x1 - radius, y1), 255, cv2.FILLED)
+        for x in (x0 + radius, x1 - radius):
+            cv2.circle(capsule, (x, middle), radius, 255, cv2.FILLED)
+        white = cv2.inRange(self.bgr, (self._WHITE_MIN,) * 3, (255, 255, 255))
+        contours, _ = cv2.findContours(white, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        best = 0.0
+        for contour in contours:
+            # 比长条小一半以上的不可能对得上，不用比
+            if cv2.contourArea(contour) < cv2.countNonZero(capsule) / 2:
+                continue
+            block = np.zeros_like(capsule)
+            cv2.drawContours(block, [contour], -1, 255, cv2.FILLED)
+            inter = cv2.countNonZero(cv2.bitwise_and(block, capsule))
+            best = max(best, inter / cv2.countNonZero(cv2.bitwise_or(block, capsule)))
         return best
 
     def line_ratio(

@@ -2,10 +2,7 @@
 
 import json
 import logging
-import threading
 from pathlib import Path
-
-import tomlkit
 
 from control_switch.clients import EnvError, Pkhex, RunFileError
 from control_switch.config import RUN_FILE
@@ -36,8 +33,6 @@ class OutbreakSession(Session[OutbreakConfig]):
                 ".env 里要写 PKHEX_API_URL（PKHeX 服务的地址），例如 http://127.0.0.1:8787"
             )
         self.pkhex = Pkhex(self.config.pkhex_api_url)
-        # 几台机器的线程都会改 main.toml 里的 [sandwich]
-        self._run_file_lock = threading.Lock()
 
     def _create_config(self) -> OutbreakConfig:
         return OutbreakConfig()
@@ -60,13 +55,13 @@ class OutbreakSession(Session[OutbreakConfig]):
         path = self.directory / RUN_FILE
         regions = {region.name.lower(): region for region in Region}
         region = settings.get("region")
-        if region not in regions:
+        if not isinstance(region, str) or region not in regions:
             raise RunFileError(f"{path} 的 region 写的是 {region!r}，只能是 {'、'.join(regions)}")
         self.region = regions[region]
         power = settings.get("sandwich_power")
         kind = settings.get("sandwich_type")
         recipes = json.loads(self._RECIPES.read_text(encoding="utf-8"))
-        powers = sorted({recipe["effects"][-1] for recipe in recipes})
+        powers: list[str] = sorted({recipe["effects"][-1] for recipe in recipes})
         types = list(dict.fromkeys(recipe["type"] for recipe in recipes))
         if power not in powers:
             raise RunFileError(
@@ -88,8 +83,7 @@ class OutbreakSession(Session[OutbreakConfig]):
 
     def sandwich_expired(self, switch: str, play_time: int) -> bool:
         """这台机器没有吃三明治的记录，或者到游戏时间 play_time（秒）已经吃了超过 sandwich_seconds 秒。"""
-        with self._run_file_lock:
-            eaten = self._read_run_file().get(self._SANDWICH, {}).get(switch)
+        eaten = self._read_records(self._SANDWICH).get(switch)
         if not isinstance(eaten, int) or isinstance(eaten, bool):
             logging.info("没有吃三明治的记录")
             return True
@@ -100,23 +94,8 @@ class OutbreakSession(Session[OutbreakConfig]):
 
     def record_sandwich(self, switch: str, play_time: int) -> None:
         """记下这台机器吃三明治时的游戏时间（秒）。"""
-        path = self.directory / RUN_FILE
-        with self._run_file_lock:
-            document = tomlkit.parse(path.read_text(encoding="utf-8"))
-            if self._SANDWICH not in document:
-                document[self._SANDWICH] = tomlkit.table()
-            sandwich = document[self._SANDWICH]
-            assert isinstance(sandwich, dict)
-            sandwich[switch] = play_time
-            path.write_text(tomlkit.dumps(document), encoding="utf-8")
+        self._write_record(self._SANDWICH, switch, play_time)
 
     def clear_sandwich(self, switch: str) -> None:
         """删掉这台机器吃三明治的记录：重启游戏后三明治的效果没了。"""
-        path = self.directory / RUN_FILE
-        with self._run_file_lock:
-            document = tomlkit.parse(path.read_text(encoding="utf-8"))
-            sandwich = document.get(self._SANDWICH)
-            if not isinstance(sandwich, dict) or switch not in sandwich:
-                return
-            del sandwich[switch]
-            path.write_text(tomlkit.dumps(document), encoding="utf-8")
+        self._clear_record(self._SANDWICH, switch)
