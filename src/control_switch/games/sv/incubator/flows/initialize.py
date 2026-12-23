@@ -3,7 +3,7 @@
 import logging
 
 from control_switch.clients import FlowError
-from control_switch.flows import Flow
+from control_switch.flows import Flow, ReturnToGame
 from control_switch.games.sv.flows import BackToMainMenu
 
 from ..clients import IncubatorSwitch
@@ -20,7 +20,7 @@ from .read_species import ReadSpecies
 
 
 class Initialize(Flow[IncubatorSession, IncubatorSwitch, str]):
-    """退到主菜单打开盒子，看队伍是什么队伍、找到三个盒子、读亲代、数放蛋的盒子和队伍里的蛋，记在 switch 上；
+    """回到游戏里，退到主菜单打开盒子，看队伍是什么队伍、找到三个盒子、读亲代、数放蛋的盒子和队伍里的蛋，记在 switch 上；
     孵蛋队伍还要记现在要孵哪一列（hatch_column）。
 
     队伍是什么就去做什么：拿蛋队伍去 fetch，孵蛋队伍去 hatch；孵蛋队伍但没有蛋了，去 release。
@@ -37,6 +37,7 @@ class Initialize(Flow[IncubatorSession, IncubatorSwitch, str]):
 
     def run(self) -> str:
         switch = self._switch
+        ReturnToGame(self._sw, self._switch).run()
         BackToMainMenu(self._sw, self._switch).run()
         current = OpenBox(self._sw, self._switch).run()
         switch.team = self._read_team()
