@@ -11,14 +11,7 @@ from control_switch.clients import (
     WaitTimeoutError,
 )
 from control_switch.config import BaseConfig
-from control_switch.screens import (
-    CloseSoftwareDialog,
-    CloseSoftwareDialogGone,
-    HomeMenu,
-    HomeMenuGameRunning,
-    HomeMenuGone,
-    Screen,
-)
+from control_switch.screens import HomeMenuGameRunning, HomeMenuGone
 from control_switch.session import Session
 
 from .flow import Flow
@@ -36,29 +29,15 @@ class ReturnToGame(Flow[Session[BaseConfig], Switch, None]):
 
     def run(self) -> None:
         logging.info("检查按键：按 HOME")
-        # 看一眼现在停在哪：是确认框，还是别的（HOME 菜单或者游戏里，OpenHome 自己分）
-        if self.detect(CloseSoftwareDialog()) is not None:
-            with self._button_check("关掉确认框"):
-                self._press_home_until(CloseSoftwareDialogGone())
-            # 确认框淡出的那几帧既不是确认框也不是 HOME 菜单，等 HOME 菜单出来
-            self.wait_for(HomeMenu())
-        else:
-            with self._button_check("进 HOME 菜单"):
-                OpenHome(self._sw, self._switch).run()
+        with self._button_check("进 HOME 菜单"):
+            OpenHome(self._sw, self._switch).run()
         try:
             self.detect(HomeMenuGameRunning(), required=True)
         except ScreenMismatchError as error:
             raise GameNotRunningError("没有打开游戏，先打开游戏再跑") from error
         with self._button_check("回游戏"):
-            self._press_home_until(HomeMenuGone())
+            self.press_until(lambda: self._switch.controller.click("HOME", 0), HomeMenuGone())
         logging.info("按键检查通过")
-
-    def _press_home_until(self, screen: Screen) -> None:
-        """按 HOME，直到等到 screen。补按间隔和超时见 screen。"""
-        self.press_until(
-            lambda: self._switch.controller.click("HOME", 0),
-            screen,
-        )
 
     @staticmethod
     @contextmanager
