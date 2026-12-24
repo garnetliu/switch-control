@@ -5,6 +5,7 @@ import threading
 import time
 import tomllib
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ import tomlkit
 from control_switch.clients import (
     CancelledError,
     Discord,
+    Log,
     RunFileError,
     Screenshot,
 )
@@ -40,6 +42,7 @@ class Session[ConfigT: BaseConfig](ABC):
         # 叫停所有机器的信号：设备的每次调用、等画面时的每次停顿都看它
         self.cancelled = threading.Event()
         self._cancel_lock = threading.Lock()
+        self.log = Log(directory)
 
     @property
     def config(self) -> ConfigT:
@@ -109,26 +112,44 @@ class Session[ConfigT: BaseConfig](ABC):
 
     def _write_record(self, table: str, key: str, value: Any) -> None:
         """在 main.toml 的 [table] 里把 key 记成 value，没有这张表就建。每台机器各记一份的，key 写机器名。"""
-        path = self.directory / RUN_FILE
-        with self._run_file_lock:
-            document = tomlkit.parse(path.read_text(encoding="utf-8"))
-            if table not in document:
-                document[table] = tomlkit.table()
-            records = document[table]
-            assert isinstance(records, dict)
-            records[key] = value
-            path.write_text(tomlkit.dumps(document), encoding="utf-8")
+        self._update_table(table, {key: value})
 
     def _clear_record(self, table: str, key: str) -> None:
         """删掉 main.toml 的 [table] 里 key 这一项，没有就什么都不做。"""
+        self._update_table(table, {key: None})
+
+    def _update_table(self, table: str, values: Mapping[str, Any]) -> None:
+        """在 main.toml 的 [table] 里改 values 里的项，值是 None 的删掉，其余的项和注释不动。
+
+        没有这张表就建；表里套着的表用点隔开，例如 machines.living。
+        """
         path = self.directory / RUN_FILE
         with self._run_file_lock:
             document = tomlkit.parse(path.read_text(encoding="utf-8"))
-            records = document.get(table)
-            if not isinstance(records, dict) or key not in records:
-                return
-            del records[key]
+            records: Any = document
+            *parents, last = table.split(".")
+            for name in parents:
+                if name not in records:
+                    records[name] = tomlkit.table(is_super_table=True)
+                records = records[name]
+            if last not in records:
+                records[last] = tomlkit.table()
+            records = records[last]
+            for key, value in values.items():
+                if value is None:
+                    records.pop(key, None)
+                else:
+                    records[key] = value
             path.write_text(tomlkit.dumps(document), encoding="utf-8")
+
+    def _delete_table(self, table: str) -> None:
+        """删掉 main.toml 的 [table]，没有就什么都不做。"""
+        path = self.directory / RUN_FILE
+        with self._run_file_lock:
+            document = tomlkit.parse(path.read_text(encoding="utf-8"))
+            if table in document:
+                del document[table]
+                path.write_text(tomlkit.dumps(document), encoding="utf-8")
 
     def cancel(self, reason: str) -> None:
         """叫停所有机器：每台在下一次调用设备、或者等画面的停顿里抛 CancelledError。几条线程同时调只记第一个原因。"""

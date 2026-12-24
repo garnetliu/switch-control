@@ -25,6 +25,10 @@ class MaxLairScript(Script[MaxLairSession, Switch]):
         return Switch
 
     def run_machine(self, switch: Switch) -> None:
+        # 都记好了再开始：Reader 看它决定由哪台读
+        if switch.memory is not None:
+            self.sw.shared.hacked.add(switch.name)
+        self.sw.shared.all_ready.wait()
         self._run_steps(
             {
                 "initialize": lambda: Initialize(self.sw, switch).run(),

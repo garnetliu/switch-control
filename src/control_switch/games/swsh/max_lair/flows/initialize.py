@@ -1,63 +1,88 @@
-"""Initialize：开始打之前，看上次有没有没打完的一局，没有就确认站在研究员面前。"""
+"""Initialize：开始打之前，看停在哪个画面，决定从哪一步开始。"""
 
 import logging
 
-from control_switch.clients import Switch
+from control_switch.clients import FlowError, Switch, WaitTimeoutError
 from control_switch.flows import Flow, RestartGame, ReturnToGame
 from control_switch.games.swsh.screens import DialogWhiteGone
 
-from ..screens import BattleMenu, PokemonAppeared, ResearcherMenu
+from ..screens import (
+    BattleMenu,
+    InternetConnecting,
+    InternetMenu,
+    InternetMenuGone,
+    PokemonAppeared,
+    Researcher,
+    ResearcherMenu,
+    SelectPokemonMenu,
+)
 from ..session import MaxLairSession
-from .data import GameName
+from .game_name import GameName
 
 
 class Initialize(Flow[MaxLairSession, Switch, str]):
-    """回到游戏里，确认房主开着的是剑盾（不是的话 GameName 抛 FlowError），再决定从哪一步开始。
+    """回到游戏里，确认开着的是剑盾（GameName，不是的话抛 FlowError），再看停在哪个画面，决定从哪一步开始。
 
-    1. 上一局打赢了第三场、还没打赢首领：等到首领战，返回 battle。
-    2. 上一局打到了 select_pokemon，或者打赢了首领：返回记录的那一步。
-    3. 上一局停在别的地方：重启游戏，重新开始一局。这一局的记录留着，join 开始新的一局时换掉，
-       中途再停一次，下次启动还会重启。
-    4. 重新开始的，和没有上一局的：确认站在研究员面前、能对话，返回 join。
+    最后等所有机器都确认好，再一起返回。
     """
 
     # 打赢这么多场，只剩首领，就接着打
     RESUME_WINS = 3
-    # 打赢首领时一共赢了这么多场
-    ALL_WINS = 4
 
     def run(self) -> str:
         ReturnToGame(self._sw, self._switch).run()
         GameName(self._sw, self._switch).run()
-        unfinished = self._sw.shared.unfinished_round
-        if unfinished is not None:
-            if unfinished.step == "select_pokemon" or unfinished.wins == self.ALL_WINS:
-                logging.info(
-                    f"上一局没打完，打赢了 {unfinished.wins} 场，从 {unfinished.step} 接着打"
-                )
-                return unfinished.step
-            if unfinished.wins == self.RESUME_WINS:
-                logging.info("上一局没打完，打赢了 3 场，接着打首领")
-                return self._resume_battle()
-            logging.info(
-                f"上一局没打完，只打赢了 {unfinished.wins} 场，停在 {unfinished.step}，重启游戏重新开始"
+        step = self._find_step()
+        self._sw.shared.all_ready.wait()
+        return step
+
+    def _find_step(self) -> str:
+        """一直按 B，等到能接着做的画面，返回从哪一步开始。正在对话的、战斗里停在选招式或者选对象的，按 B 会退出来。
+
+        1. 站在研究员面前：开新的一局，返回 join。
+        2. 首领出现或者战斗菜单：看 main.toml 里的记录能不能接着打（_resume_battle）。
+        3. 选要带走的宝可梦：返回 select_pokemon。
+        4. 都等不到：有没打完的一局就重启游戏，重新开始，返回 join；没有的抛 WaitTimeoutError。
+        """
+        controller = self._switch.controller
+        try:
+            reached = self.press_until(
+                lambda: controller.click("B", 0),
+                Researcher(),
+                PokemonAppeared(),
+                BattleMenu(),
+                SelectPokemonMenu(),
             )
-            RestartGame(self._sw, self._switch).run()
+        except WaitTimeoutError:
+            if self._sw.shared.unfinished_round is None:
+                raise
+            return self._restart()
+        logging.info(f"现在的画面是{reached.description}")
+        if isinstance(reached, Researcher):
+            return self._start_join()
+        if isinstance(reached, SelectPokemonMenu):
+            return "select_pokemon"
+        return self._resume_battle()
+
+    def _start_join(self) -> str:
+        """确认站在研究员面前、能对话，要联网的连接互联网，返回 join。"""
         self._check_researcher()
+        self._connect_internet()
         return "join"
 
     def _resume_battle(self) -> str:
-        """一直按 B，等到首领出现或者战斗菜单出来，返回 battle。都等不到抛 WaitTimeoutError。
+        """正在战斗：main.toml 里记着打赢了第三场、只剩首领的，接着打，返回 battle；别的重启游戏，返回 join。"""
+        unfinished = self._sw.shared.unfinished_round
+        if unfinished is not None and unfinished.wins == self.RESUME_WINS:
+            logging.info("上一局没打完，打赢了 3 场，接着打首领")
+            return "battle"
+        return self._restart()
 
-        不管停在哪个画面：打赢第三场之后的画面有倒计时，停着的时候游戏自己会往下走。
-        停在招式列表上的，按 B 回到战斗菜单。
-        """
-        controller = self._switch.controller
-        reached = self.press_until(
-            lambda: controller.click("B", 0), PokemonAppeared(), BattleMenu()
-        )
-        logging.info(f"等到了{reached.description}，接着打首领")
-        return "battle"
+    def _restart(self) -> str:
+        """这一局不能接着打：重启游戏，重新开始一局，返回 join。这一局的记录留着，join 开始新的一局时换掉。"""
+        logging.info("这一局不能接着打，重启游戏重新开始")
+        RestartGame(self._sw, self._switch).run()
+        return self._start_join()
 
     def _check_researcher(self) -> None:
         """和研究员说话，到菜单出来再关掉。不在研究员面前等不到菜单，抛 WaitTimeoutError。
@@ -68,3 +93,21 @@ class Initialize(Flow[MaxLairSession, Switch, str]):
         self.press_until(lambda: controller.click("A", 0), ResearcherMenu())
         self.press_until(lambda: controller.click("B", 0), DialogWhiteGone())
         logging.info("在研究员面前，可以对话")
+
+    def _connect_internet(self) -> None:
+        """用互联网组队时才连接，本地连接的什么都不做。能读内存的机器（破解的）不能联网，抛 FlowError。
+
+        从研究员面前开始：按 Y 打开 Y 通信，还是本地连接的按 + 连接互联网，一直按 B 退出来。
+        只管按键，不检查连上了没有：没开通 Nintendo Switch Online 的会弹出提示，也按 B 关掉。
+        """
+        if self._sw.connection != "online":
+            return
+        if self._switch.memory is not None:
+            raise FlowError(f"{self._switch.name} 是破解的，不能连接互联网", self._grab())
+        click = self._switch.controller.click
+        internet_menu = self.press_until(lambda: click("Y", 0), InternetMenu())
+        if internet_menu.is_local():
+            self.press_until(lambda: click("PLUS", 0), InternetConnecting())
+        # 正在连接时按 B 没有反应，连完了才退得出来
+        self.press_until(lambda: click("B", 0), InternetMenuGone())
+        logging.info("按过连接互联网了，没有检查连上了没有")

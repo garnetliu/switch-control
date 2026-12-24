@@ -15,7 +15,6 @@ from control_switch.clients import (
     DeviceOpenError,
     FlowError,
     GameNotRunningError,
-    Log,
     LogWindow,
     MachineBusyError,
     MachineLock,
@@ -99,13 +98,12 @@ class Script[SessionT: Session[BaseConfig], SwitchT: Switch](ABC):
         有一台出错以 1 退出。
         """
         self._failed = []
-        with Log() as log, LogWindow(self.sw.directory.name) as window:
+        self.sw.log.setup()
+        with LogWindow(self.sw.directory.name) as window:
             # 写进锁文件，说明是谁占着
             owner = f"{self.sw.script} {self.sw.directory.name} {os.getpid()}"
             threads = [
-                threading.Thread(
-                    target=self._run_thread, args=(switch, owner, log, window), name=switch
-                )
+                threading.Thread(target=self._run_thread, args=(switch, owner, window), name=switch)
                 for switch in self.sw.team
             ]
             received: list[int] = []
@@ -130,15 +128,14 @@ class Script[SessionT: Session[BaseConfig], SwitchT: Switch](ABC):
         if self._failed:
             raise SystemExit(1)
 
-    def _run_thread(self, name: str, owner: str, log: Log, window: LogWindow) -> None:
+    def _run_thread(self, name: str, owner: str, window: LogWindow) -> None:
         """一台机器的线程：开日志和显示日志的 tmux 格子、拿锁、开设备、等所有机器都打开、run_machine，
-        最后关设备、放锁、关格子、关日志。
+        最后关设备、放锁、关格子。
 
         日志和失败时的截图都在这次运行的目录 runs/<脚本名>/<名字>/<机器名>/ 下：日志在 logs/，截图在 failed/。
         """
         with (
-            log.machine(self.sw.directory / name / "logs") as path,
-            window.pane(name, path),
+            window.pane(name, self.sw.log.new_file(name)),
             self._handle_errors(name),
         ):
             # 打开失败时 Switch 自己关掉打开了的、放开锁
