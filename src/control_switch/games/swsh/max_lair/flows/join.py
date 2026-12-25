@@ -116,7 +116,7 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
             (menu, lambda: self._select_boss(menu, wanted)),
             (SaveMenu(), lambda: self._no_boss_menu(wanted)),
         )
-        self._sw.run_file.save_chosen_boss(self._switch.name, boss or "")
+        self._sw.run_file.save_chosen_boss(self._switch.name, boss)
         # 选定、保存，按到黑屏就停：多按的 A 会在大厅里选中「大家一起挑战！」
         self._press_a(BlackScreen())
         self.wait_for(LobbyStart())

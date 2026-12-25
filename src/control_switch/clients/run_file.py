@@ -2,7 +2,7 @@
 
 import threading
 import tomllib
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -128,6 +128,18 @@ class RunFile:
                     records.pop(key, None)
                 else:
                     records[key] = value
+            self.path.write_text(tomlkit.dumps(document), encoding="utf-8")
+
+    def _replace_tables(self, table: str, rows: Iterable[Mapping[str, Any]]) -> None:
+        """把全部 [[table]] 换成 rows，每一项一段；rows 是空的就都删掉。"""
+        with self._lock:
+            document = tomlkit.parse(self.path.read_text(encoding="utf-8"))
+            document.pop(table, None)
+            tables = tomlkit.aot()
+            for row in rows:
+                tables.append(tomlkit.item(dict(row)))
+            if tables:
+                document[table] = tables
             self.path.write_text(tomlkit.dumps(document), encoding="utf-8")
 
     def _delete_table(self, table: str) -> None:

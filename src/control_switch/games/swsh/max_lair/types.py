@@ -10,6 +10,8 @@ Connection = Literal["local", "online"]
 CONNECTIONS: tuple[Connection, ...] = get_args(Connection)
 # 路线图的类型，数字是第 1 层两个节点各能走到第 2 层的几个
 MapType = Literal["2x2", "2x3", "3x2"]
+# 什么时候可以换宝可梦：catch 抓到一只之后，scientist 遇到研究员
+SwapEvent = Literal["catch", "scientist"]
 # 宝可梦的属性：数据文件里的写法 → 中文名
 TYPE_NAMES = {
     "normal": "一般", "fire": "火", "water": "水", "electric": "电", "grass": "草", "ice": "冰",
@@ -44,6 +46,18 @@ class Member:
 
 
 @dataclass(frozen=True)
+class ScientistGift:
+    """路上的研究员实际给出的一只，照画面上写的记，用来核对按 seed 算的。"""
+
+    # 在哪里，写法和 PokemonData.events 的位置一样，例如 "2-1"、"2-1>3-1"
+    place: str
+    # 换上哪只，中文名，不带样子；没认出来的是读到的字
+    pokemon: str
+    # 换给谁，训练家的名字，可能有读错的字
+    trainer: str
+
+
+@dataclass(frozen=True)
 class Round:
     """正在打的这一局，整个队伍一份。"""
 
@@ -61,6 +75,8 @@ class Round:
     faints: tuple[int, ...] = ()
     # 现在队伍里的四只，按位置排，还不知道是空的
     team: tuple[Member, ...] = ()
+    # 路上的研究员依次给了哪只
+    gifts: tuple[ScientistGift, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -77,7 +93,7 @@ class Node:
 
 @dataclass(frozen=True)
 class Teammate:
-    """自己不换时，换上的那个队友。"""
+    """机器都不换时，换上的那个队友。"""
 
     # 队伍里第几个位置，写法和 Member 的一样
     position: int
@@ -87,13 +103,15 @@ class Teammate:
 
 @dataclass(frozen=True)
 class Swap:
-    """选的路线上一次可以换宝可梦的地方：抓到一只之后，或者遇到研究员。"""
+    """路上一次可以换宝可梦的地方。"""
 
+    # 抓到一只之后，还是遇到研究员
+    event: SwapEvent
     # 在哪里，写法和 PokemonData.events 的位置一样，例如 "2-1"、"2-1>3-1"
     place: str
-    # 自己换的话换上哪只，中文名
+    # 能换上哪只，中文名，不知道是空的
     pokemon: str
-    # 自己不换的话哪个队友换，没有队友想换是 None
+    # 机器都不换的话哪个队友换，没有队友想换是 None
     if_skipped: Teammate | None = None
 
 
@@ -112,10 +130,6 @@ class Route:
     path: tuple[int, ...]
     # 路线图上三层的节点，每层从左到右
     nodes: tuple[tuple[Node, ...], ...]
-    # 依次抓到的、依次遇到的研究员。按 seed 算的才有，后面的是按前面算出来的换不换推的；
-    # 组队时的还没在真机上核对过
-    catches: tuple[Swap, ...] = ()
-    scientists: tuple[Swap, ...] = ()
 
 
 class Plan(NamedTuple):
@@ -129,6 +143,8 @@ class Plan(NamedTuple):
     starters: dict[str, float]
     # 开始时的队伍，按位置排，没有 seed 是空的
     team: tuple[Member, ...] = ()
+    # 路上依次可以换宝可梦的地方，没有 seed 是空的
+    swaps: tuple[Swap, ...] = ()
 
 
 @dataclass(frozen=True)

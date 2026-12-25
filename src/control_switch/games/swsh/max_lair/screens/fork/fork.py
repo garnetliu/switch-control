@@ -3,7 +3,7 @@
 from control_switch.games.swsh.screens import DialogBlackNarrow
 from control_switch.types import Rect
 
-from .type_icons import TypeIcons
+from ..type_icons import TypeIcons
 
 
 class Fork(DialogBlackNarrow, TypeIcons):

@@ -47,7 +47,7 @@ class StarterSeed(Reader[Plan], Starter):
         """画面上没有 seed，不算：上一局用了 keep path 的都是原来的，没有路线图的只知道房主选的首领。"""
         run_file = self._run_file
         boss = run_file.chosen_boss if run_file.route is None else run_file.round_boss
-        return Plan(boss, run_file.route, run_file.starters)
+        return Plan(boss, run_file.route, run_file.starters, swaps=run_file.swaps)
 
     def _seed(self, memory: Memory) -> int | None:
         """这一局的 seed，读不到是 None。"""

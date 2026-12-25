@@ -5,6 +5,7 @@ from dataclasses import replace
 from functools import cached_property
 from statistics import fmean
 
+from ...config import MaxLairConfig
 from ...types import Pokemon
 from ..pokemon_data import PokemonData
 from .damage import Damage
@@ -19,8 +20,8 @@ class Scorer:
 
     # 路线上第 1、2、3 个对手的分乘多少：越靠后抓到的越可能留到打首领
     _ROUTE_WEIGHTS = (1, 2, 3)
-    # 队伍里自己和三个队友的分乘多少
-    _TEAM_WEIGHTS = (1.0, 0.5, 0.5, 0.5)
+    # 电脑队友的分乘多少，机器的不打折
+    _NPC_WEIGHT = 0.5
     # 极巨化之后血量是原来的几倍，实测的
     _DYNAMAX_HP = 1.9
     # 对手打自己和打队友的机会
@@ -51,11 +52,42 @@ class Scorer:
             for weight, type_id in zip(self._ROUTE_WEIGHTS, types, strict=True)
         )
 
-    def team(self, team: Sequence[str]) -> float:
-        """全部满血的队伍的分，team 的第一只是自己的。"""
+    @cached_property
+    def average(self) -> float:
+        """全部租借宝可梦打首领的平均分。"""
+        return fmean(map(self.pokemon, self._data.rentals))
+
+    def best_machine(
+        self,
+        team: Sequence[str],
+        machines: int,
+        new: float,
+        teammate: tuple[int, str] | None,
+        hps: Sequence[float] | None = None,
+        lives: int = MaxLairConfig.lives,
+    ) -> int | None:
+        """能换上一只分是 new 的，哪台机器换队伍的分最高，返回队伍里第几只（从 0 开始）；都不如机器不换的返回 None。
+
+        team 前面 machines 只是机器的，后面是电脑队友的。
+        teammate 是机器都不换时，换的那个电脑队友：（队伍里第几只，换上哪只），没有是 None。
+        hps 是每只的血量比例，None 是全部满血，换上的都是满血；lives 是还能倒下几次。
+        """
+        kept = list(zip(map(self.pokemon, team), hps or [1.0] * len(team), strict=True))
+        skipped = list(kept)
+        if teammate is not None:
+            skipped[teammate[0]] = (self.pokemon(teammate[1]), 1.0)
+        scores = [
+            self._team([*kept[:machine], (new, 1.0), *kept[machine + 1 :]], machines, lives)
+            for machine in range(machines)
+        ]
+        best = max(scores)
+        return scores.index(best) if best > self._team(skipped, machines, lives) else None
+
+    def _team(self, team: Sequence[tuple[float, float]], machines: int, lives: int) -> float:
+        """队伍的分，team 是每只的（分，血量比例）。还能倒下的次数越少，血量不满扣得越多。"""
         return sum(
-            weight * self.pokemon(name)
-            for weight, name in zip(self._TEAM_WEIGHTS, team, strict=True)
+            score * (1.0 if index < machines else self._NPC_WEIGHT) * (hp + lives - 1) / lives
+            for index, (score, hp) in enumerate(team)
         )
 
     def _type(self, type_id: str) -> float:

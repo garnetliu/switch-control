@@ -1,13 +1,153 @@
 """Path：沿着路线走到下一场战斗。"""
 
+import logging
+from collections.abc import Callable
+from functools import partial
+
 from control_switch.flows import Flow
+from control_switch.screens import Screen
 
 from ..clients import MaxLairSwitch
+from ..screens import (
+    BackpackerMenu,
+    BackpackerMenuGone,
+    DialogBerry,
+    DialogBerryGone,
+    DialogScientistGift,
+    DialogScientistNoSwap,
+    ForkCursor,
+    ForkCursorGone,
+    PokemonAppeared,
+    ScientistMenu,
+    ScientistMenuGone,
+)
 from ..session import MaxLairSession
+from ..types import Route, ScientistGift
+from .decide_swap import DecideSwap
 
 
 class Path(Flow[MaxLairSession, MaxLairSwitch, str]):
-    """走岔路口，处理路上的研究员、背包客、树果，进入战斗时返回 battle。"""
+    """走岔路口，处理路上的研究员、背包客、树果，进入战斗时返回 battle。
+
+    从打赢了几场知道现在在第几层：打赢 0 场在起点，打赢 3 场在第 3 层，后面是首领，没有岔路口。
+    """
+
+    # 岔路口移箭头时，摇杆推多少秒
+    STICK_HOLD = 0.08
+
+    def __init__(self, sw: MaxLairSession, switch: MaxLairSwitch):
+        super().__init__(sw, switch)
+        run_file = sw.run_file
+        if run_file.route is None or run_file.round is None:
+            raise RuntimeError("还没有路线图，不能往前走")
+        self._route: Route = run_file.route
+        # 起点、三层、首领各在第几列
+        columns = (0, *self._route.path, 0)
+        # 现在在第几层第几列、要走到第几列
+        self._start = (run_file.round.wins, columns[run_file.round.wins])
+        self._target = columns[run_file.round.wins + 1]
+        # 选过岔路口了没有；最后一段没有岔路口，也是没选过
+        self._chosen = False
 
     def run(self) -> str:
-        raise NotImplementedError("path 还没写")
+        logging.info(f"path => 从第 {self._start[0]} 层第 {self._start[1] + 1} 列往前走")
+        step = "path"
+        while step == "path":
+            step = self.wait_for(*self._cases())
+        return step
+
+    def _cases(self) -> list[tuple[Screen, Callable[[], str]]]:
+        """路上等的画面和等到之后做什么，做完返回下一步：进入战斗的是 battle，别的是 path，接着往前走。"""
+        backpacker = BackpackerMenu()
+        cases: list[tuple[Screen, Callable[[], str]]] = [
+            (PokemonAppeared(), lambda: "battle"),
+            (backpacker, lambda: self._take_item(backpacker)),
+            (ScientistMenu(), self._answer_scientist),
+            (DialogBerry(), self._skip_berry),
+        ]
+        if not self._chosen and self._start[0] < len(self._route.path):
+            cursor = ForkCursor(self._route.map_type, self._start)
+            cases.append((cursor, lambda: self._choose_fork(cursor)))
+        return cases
+
+    # 岔路口
+
+    def _choose_fork(self, cursor: ForkCursor) -> str:
+        """把箭头移到要走的那条路，按 A。中途倒计时到了，游戏自己选，箭头就没有了，不再移。"""
+        self._chosen = True
+        controller = self._switch.controller
+        gone = ForkCursorGone(self._route.map_type, self._start)
+        while (current := cursor.column()) != self._target:
+            x = controller.STICK_MAX if self._target > current else -controller.STICK_MAX
+            cursor = ForkCursor(self._route.map_type, self._start, current)
+            push = partial(controller.stick, "LEFT", x, 0, self.STICK_HOLD)
+            if self.press_until(push, cursor, gone) is gone:
+                logging.warning("岔路口还没选好，倒计时就到了")
+                return "path"
+        self.press_until(lambda: controller.click("A", 0), gone)
+        logging.info(f"岔路口选了第 {self._start[0] + 1} 层第 {self._target + 1} 列")
+        return "path"
+
+    # 背包客
+
+    def _take_item(self, menu: BackpackerMenu) -> str:
+        """拿第一样道具。"""
+        logging.info(f"{self._place} 遇到了背包客，道具：{'、'.join(menu.items())}")
+        self.press_until(lambda: self._switch.controller.click("A", 0), BackpackerMenuGone())
+        return "path"
+
+    # 树果
+
+    def _skip_berry(self) -> str:
+        """按掉树果的对话。"""
+        logging.info(f"{self._place} 有树果")
+        self.press_until(lambda: self._switch.controller.click("A", 0), DialogBerryGone())
+        return "path"
+
+    # 研究员
+
+    def _answer_scientist(self) -> str:
+        """回答研究员换不换，换按 A，不换按 B；再等研究员说换给谁，或者没有人换。"""
+        swapping = DecideSwap(self._sw, self._switch, "scientist", self._place).run()
+        logging.info(f"{self._place} 遇到了研究员，{'换' if swapping else '不换'}")
+        button = "A" if swapping else "B"
+        self.press_until(lambda: self._switch.controller.click(button, 0), ScientistMenuGone())
+        gift = DialogScientistGift()
+        self.wait_for((gift, lambda: self._record_gift(gift, swapping)), DialogScientistNoSwap())
+        return "path"
+
+    def _record_gift(self, dialog: DialogScientistGift, swapping: bool) -> None:
+        """记下研究员实际给了哪只、给了谁。swapping 是这台机器换，再记进自己用过的宝可梦。"""
+        run_file = self._sw.run_file
+        shown = dialog.pokemon(self._sw.pokemon)
+        name = self._full_name(shown)
+        if run_file.is_host(self._switch.name):
+            trainer = dialog.trainer()
+            logging.info(f"{self._place} 的研究员把{shown}给了{trainer}")
+            run_file.add_gift(ScientistGift(self._place, shown, trainer))
+            run_file.save_swap(name)
+        if swapping:
+            run_file.add_used_pokemon(self._switch.name, name)
+
+    def _full_name(self, shown: str) -> str:
+        """画面上的名字 shown 不带样子；按 seed 算到过这只的，返回带样子的名字。"""
+        expected: set[str] = set()
+        for swap in self._sw.run_file.swaps:
+            expected.add(swap.pokemon)
+            if swap.if_skipped is not None:
+                expected.add(swap.if_skipped.pokemon)
+        return next(
+            (
+                pokemon.name
+                for pokemon in self._sw.pokemon.rentals.values()
+                if pokemon.card_name == shown and pokemon.name in expected
+            ),
+            shown,
+        )
+
+    @property
+    def _place(self) -> str:
+        """现在在哪里，写法和 PokemonData.events 的位置一样：选岔路口之前是节点，之后是走的那段路。"""
+        row, column = self._start
+        node = f"{row}-{column}"
+        return f"{node}>{row + 1}-{self._target}" if self._chosen else node

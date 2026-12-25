@@ -12,3 +12,5 @@ class MaxLairConfig(BaseConfig):
     min_balls = 10
     # 一个队伍几个人，人不够的由电脑队友补上
     players = 4
+    # 一局里整个队伍一共倒下几次就输
+    lives = 4

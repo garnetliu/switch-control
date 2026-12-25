@@ -53,6 +53,12 @@ class Flow[SessionT: Session[BaseConfig, RunFile], SwitchT: Switch, T](ABC):
             raise ScreenMismatchError(f"现在的画面不是：{expected}", expected, screenshots)
         return reached
 
+    @overload
+    def wait_for[R](self, *cases: tuple[Screen, Callable[[], R]]) -> R: ...
+
+    @overload
+    def wait_for[R](self, *cases: Screen | tuple[Screen, Callable[[], R]]) -> R | None: ...
+
     def wait_for[R](self, *cases: Screen | tuple[Screen, Callable[[], R]]) -> R | None:
         """一直截图，等 cases 里的画面；先等到哪个，有处理函数就调它，返回处理函数的结果。
 

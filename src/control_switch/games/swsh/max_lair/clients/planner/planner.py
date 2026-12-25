@@ -48,6 +48,7 @@ class Planner:
             path,
             self._data.events(lair.map_type, lair.layout),
             team,
+            machines,
         ).swaps(scorer)
         route = Route(
             seed=seed,
@@ -56,8 +57,6 @@ class Planner:
             boss_type=None,
             path=path,
             nodes=tuple(tuple(map(self._node, row)) for row in lair.encounters),
-            catches=tuple(self._swap(swap) for swap in swaps if swap.event == "catch"),
-            scientists=tuple(self._swap(swap) for swap in swaps if swap.event == "scientist"),
         )
         return Plan(
             boss="" if boss is None else self._name(boss),
@@ -67,6 +66,7 @@ class Planner:
                 Member(position, self._name(name), hp=1.0)
                 for position, name in enumerate(team, start=1)
             ),
+            swaps=tuple(map(self._swap, swaps)),
         )
 
     def score_starters(self, boss: str | None, name_ids: Sequence[str]) -> dict[str, float]:
@@ -88,6 +88,36 @@ class Planner:
                 [row[col] for row, col in zip(types, path, strict=True)]
             ),
         )
+
+    def swap_taker(
+        self, boss: str | None, team: Sequence[Member], machines: int, lives: int, swap: Swap
+    ) -> int:
+        """刚抓到的、研究员给的由谁换，返回队伍里第几个位置，从 1 开始，没有人换是 0。
+
+        每台机器换、机器都不换让想换的电脑队友换，哪种队伍打首领的分最高选哪种，一样高机器不换。
+        不知道能换上哪只的，按全部租借宝可梦的平均分算。
+        team 是现在队伍里的四只，前面 machines 只是机器的；lives 是还能倒下几次。
+        队伍里有不知道是谁的算不了，当成机器都不换。
+        """
+        by_name = {pokemon.name: name_id for name_id, pokemon in self._data.rentals.items()}
+        # 位置在机器里面的，那台机器不会自己换，不算
+        teammate = swap.if_skipped
+        if teammate is not None and teammate.position <= machines:
+            teammate = None
+        skipped = 0 if teammate is None else teammate.position
+        names = [member.pokemon for member in team]
+        if len(team) != MaxLairConfig.players or not set(names) <= by_name.keys():
+            return skipped
+        scorer = self._scorer(boss)
+        machine = scorer.best_machine(
+            [by_name[name] for name in names],
+            machines,
+            scorer.pokemon(by_name[swap.pokemon]) if swap.pokemon else scorer.average,
+            None if teammate is None else (teammate.position - 1, by_name[teammate.pokemon]),
+            [member.hp for member in team],
+            lives,
+        )
+        return skipped if machine is None else machine + 1
 
     def _legends(self, memory: Memory, game: Game | None) -> tuple[str, ...]:
         """这个存档还能遇到的首领，name_id。"""
@@ -127,7 +157,7 @@ class Planner:
         if swap.if_skipped is not None:
             position, name = swap.if_skipped
             teammate = Teammate(position, self._name(name))
-        return Swap(swap.place, self._name(swap.pokemon), teammate)
+        return Swap(swap.event, swap.place, self._name(swap.pokemon), teammate)
 
     def _name(self, name_id: str) -> str:
         """中文名。"""

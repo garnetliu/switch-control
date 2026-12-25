@@ -23,6 +23,7 @@ from ..types import (
     Record,
     Round,
     Route,
+    ScientistGift,
     Shiny,
     Swap,
     Teammate,
@@ -63,6 +64,8 @@ class MaxLairRunFile(RunFile):
     round: Round | None
     # 这一局的路线图和选的路线，还不知道是 None
     route: Route | None
+    # 路上依次可以换宝可梦的地方，按 seed 算的才有。后面的是按前面算出来的换不换推的；组队时的还没在真机上核对过
+    swaps: tuple[Swap, ...]
     # 租借宝可梦的中文名 → 打这一局的首领的分，每台机器选首发时看它。按 seed 算的一次有六只，没算的看到一只算一只
     starters: dict[str, float]
     # 战绩，一局都没开始过是 None
@@ -70,13 +73,15 @@ class MaxLairRunFile(RunFile):
 
     def __init__(self, directory: Path):
         super().__init__(directory)
-        # 下面三样只在这次运行里用，不写进文件
+        # 下面几样只在这次运行里用，不写进文件
         # 能读内存的机器（破解的），每台开始跑的时候自己记
         self.hacked: set[str] = set()
         # 等所有机器都到了再一起往下走，每台都要调一次 wait；叫停时打断，在等的线程抛 BrokenBarrierError
         self.all_ready = threading.Barrier(len(self.team))
         # 这一局组队用的密码，8 位数字，房主开房间时定
         self.link_code = ""
+        # 刚抓到的、研究员给的由队伍里第几个位置换，从 1 开始，没有人换是 0。每次都重新算
+        self.swap_taker = 0
 
     @property
     def round_boss(self) -> str:
@@ -91,6 +96,10 @@ class MaxLairRunFile(RunFile):
     def is_host(self, machine: str) -> bool:
         """machine 是不是房主：team 的第一台。"""
         return machine == self.team[0]
+
+    def position(self, machine: str) -> int:
+        """machine 在队伍里第几个位置，从 1 开始，1 是房主。"""
+        return self.team.index(machine) + 1
 
     def machine(self, name: str) -> MachineData:
         """机器 name 自己的数据，什么都没记过的是空的。"""
@@ -145,12 +154,15 @@ class MaxLairRunFile(RunFile):
         self._update_round(boss=plan.boss, team=plan.team)
         if plan.route is not None:
             self.save_route(plan.route)
+        self._save_swaps(plan.swaps)
         self.save_starters(plan.starters)
 
     def _clear_route(self) -> None:
-        """清掉路线图和首发的分。"""
+        """清掉路线图、路上可以换宝可梦的地方和首发的分。"""
         self.route = None
         self._delete_table("route")
+        self.swaps = ()
+        self._replace_tables("swaps", ())
         self.starters = {}
         self._delete_table("starters")
 
@@ -172,19 +184,43 @@ class MaxLairRunFile(RunFile):
         used = self.machine(machine).used_pokemon
         self.update_machine(machine, used_pokemon=(*used, name or "没认出来"))
 
+    def save_swap(self, name: str) -> None:
+        """swap_taker 那个位置换上了 name（中文名），满血。整个队伍一份，只由一台机器调。"""
+        assert self.round is not None
+        self._update_round(
+            team=tuple(
+                Member(member.position, name, hp=1.0)
+                if member.position == self.swap_taker
+                else member
+                for member in self.round.team
+            )
+        )
+
+    def add_gift(self, gift: ScientistGift) -> None:
+        """记下路上的研究员给了哪只。整个队伍看到的一样，只由一台机器调。"""
+        assert self.round is not None
+        self._update_round(gifts=(*self.round.gifts, gift))
+
     def save_route(self, route: Route) -> None:
         """记下这一局的路线图和选的路线，写进日志。"""
         self.route = route
-        values = asdict(route)
-        for key in ("catches", "scientists"):
-            values[key] = tuple(self._swap_table(swap) for swap in values[key])
-        self._update_table("route", values)
+        self._update_table("route", asdict(route))
         self._log_route(route)
 
+    def _save_swaps(self, swaps: tuple[Swap, ...]) -> None:
+        """记下路上依次可以换宝可梦的地方，研究员会给哪只写进日志。"""
+        self.swaps = swaps
+        self._replace_tables("swaps", map(self._swap_table, swaps))
+        scientists = [
+            f"{swap.pokemon}（{swap.place}）" for swap in swaps if swap.event == "scientist"
+        ]
+        if scientists:
+            logging.info(f"研究员依次会给：{'、'.join(scientists)}")
+
     @staticmethod
-    def _swap_table(swap: Mapping[str, Any]) -> dict[str, Any]:
+    def _swap_table(swap: Swap) -> dict[str, Any]:
         """一个 Swap 在文件里的写法：if_skipped 写成一行，是 None 的不写。"""
-        table = dict(swap)
+        table = asdict(swap)
         if (teammate := table.pop("if_skipped")) is not None:
             table["if_skipped"] = tomlkit.inline_table()
             table["if_skipped"].update(teammate)
@@ -209,9 +245,6 @@ class MaxLairRunFile(RunFile):
             names = [self._node_text(node) for node in row]
             names[column] = f"*{names[column]}"
             logging.info(f"第 {number} 层（* 是选的）：{'、'.join(names)}")
-        if route.scientists:
-            texts = [f"{scientist.pokemon}（{scientist.place}）" for scientist in route.scientists]
-            logging.info(f"研究员依次会给：{'、'.join(texts)}")
 
     @staticmethod
     def _node_text(node: Node) -> str:
@@ -238,9 +271,12 @@ class MaxLairRunFile(RunFile):
                 record["shinies"] = tuple(Shiny(**shiny) for shiny in record["shinies"])
             if "team" in round_:
                 round_["team"] = tuple(Member(**member) for member in round_["team"])
+            if "gifts" in round_:
+                round_["gifts"] = tuple(ScientistGift(**gift) for gift in round_["gifts"])
             self.unfinished_round = Round(**round_) if round_ else None
             self.round = self.unfinished_round
             self.route = self._load_route(route) if route else None
+            self.swaps = tuple(map(self._load_swap, settings.get("swaps", ())))
             self.record = Record(**record) if record else None
         except (KeyError, TypeError) as error:
             raise RunFileError(f"{self.path} 格式不对：{error}") from None
@@ -258,18 +294,16 @@ class MaxLairRunFile(RunFile):
             tuple(Node(**{**node, "types": tuple(node["types"])}) for node in row)
             for row in route["nodes"]
         )
-        swaps = {
-            key: tuple(
-                Swap(**{**swap, "if_skipped": Teammate(**swap["if_skipped"])})
-                if "if_skipped" in swap
-                else Swap(**swap)
-                for swap in route.get(key, ())
-            )
-            for key in ("catches", "scientists")
-        }
         # 是 None 的不写进文件：不知道 seed 时没有 seed 和 layout，按 seed 算的没有 boss_type
         missing = dict.fromkeys(("seed", "layout", "boss_type"))
-        return Route(**{**missing, **route, "nodes": nodes, **swaps})
+        return Route(**{**missing, **route, "nodes": nodes})
+
+    @staticmethod
+    def _load_swap(swap: Mapping[str, Any]) -> Swap:
+        """一段 [[swaps]]。"""
+        if "if_skipped" in swap:
+            swap = {**swap, "if_skipped": Teammate(**swap["if_skipped"])}
+        return Swap(**swap)
 
     def _load_machine(self, table: str, data: Any) -> MachineData:
         """[table] 里一台机器自己的数据，没写的用默认值。"""
