@@ -48,13 +48,16 @@ class Initialize(Flow[OutbreakSession, Switch, str]):
             low = self._low_knockouts(self._blocks())
             if low:
                 raise RuntimeError(f"改完存档还有 {len(low)} 个大量出现的击败数不够")
-            self._sw.clear_sandwich(self._switch.name)
+            self._sw.run_file.clear_sandwich(self._switch.name)
             logging.info("击败数改好了")
             return "sandwich"
         logging.info("击败数都够了")
         play_time = self._blocks().read(PLAY_TIME)
         logging.info(f"游戏时间 {play_time} 秒")
-        return "sandwich" if self._sw.sandwich_expired(self._switch.name, play_time) else "check"
+        expired = self._sw.run_file.sandwich_expired(
+            self._switch.name, play_time, self._sw.config.sandwich_seconds
+        )
+        return "sandwich" if expired else "check"
 
     def _check_game(self) -> None:
         """前台不是朱紫抛 FlowError。"""
@@ -73,7 +76,7 @@ class Initialize(Flow[OutbreakSession, Switch, str]):
         只读这一张地图：每读一个块都要在块表里找一次，很慢。
         """
         enough = self._sw.config.knockout_enough
-        region = self._sw.region
+        region = self._sw.run_file.region
         active = blocks.read(OUTBREAK_ACTIVE[region])
         logging.info(f"{region.label}正在发生 {active} 个大量出现")
         low: list[UInt32Block] = []
@@ -91,7 +94,7 @@ class Initialize(Flow[OutbreakSession, Switch, str]):
         """
         RestartToTitle(self._sw, self._switch).run()
         blocks = self._wait_save_loaded()
-        region = self._sw.region
+        region = self._sw.run_file.region
         for block in self._low_knockouts(blocks):
             blocks.write(block, self._sw.config.knockout_count)
             # write 写完读回来核对过，到这里就是改成了

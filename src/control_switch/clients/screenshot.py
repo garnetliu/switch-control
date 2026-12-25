@@ -253,7 +253,12 @@ class Screenshot:
         return 0.0 if found is None else found[0]
 
     def best_match(
-        self, area: Rect, template: Template, *, label: str
+        self,
+        area: Rect,
+        template: Template,
+        *,
+        label: str,
+        white: tuple[Hsv, Hsv] | None = None,
     ) -> tuple[float, Point] | None:
         """template 在 area 里最像的位置：返回 (有多像, template 中心的比例坐标)，有多像是 0 到 1
         （OpenCV 的 matchTemplate，1 - TM_SQDIFF_NORMED，用 minMaxLoc 取最像的位置）。area 比 template 小时返回 None。
@@ -261,9 +266,13 @@ class Screenshot:
         template 是从 720p 截图上裁下来的小图，在 area 里挪着找；这张图不是 720 行时按高度等比缩放。
         淡入、放大出现的画面，动画没放完时颜色、大小都和 template 对不上，分数低。
         template 有透明通道时只比不透明的像素，背景会变的图标用这个。
+        传了 white 就先把 area 变成黑白的再比：HSV 在 white 两个值之间的是白，其余是黑，template 也要是黑白的。
         """
         region = self._area(area, label)
         pattern, mask = template.bgr, template.mask
+        if white is not None:
+            region = cv2.inRange(cv2.cvtColor(region, cv2.COLOR_BGR2HSV), *white)
+            pattern = cv2.cvtColor(pattern, cv2.COLOR_BGR2GRAY)
         height, width = self.bgr.shape[:2]
         scale = height / 720
         if scale != 1:

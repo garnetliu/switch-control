@@ -4,7 +4,7 @@ import logging
 import math
 from collections.abc import Sequence
 
-from control_switch.clients import FlowError, Switch
+from control_switch.clients import FlowError, RunFile, Switch
 from control_switch.config import BaseConfig
 from control_switch.flows import Flow
 from control_switch.session import Session
@@ -26,7 +26,7 @@ from ..screens import (
 from .walk_to_table import WalkToTable
 
 
-class MakeSandwich(Flow[Session[BaseConfig], Switch, None]):
+class MakeSandwich(Flow[Session[BaseConfig, RunFile], Switch, None]):
     """野餐时走到桌子前，用自由模式挑一种馅料和几样调味料，用第一种签子做三明治，吃完回到野餐。要从 OpenPicnic 开好、桌子摆好的野餐开始。
 
     1. 往前走一点，按 A 打开桌子的菜单，选「做料理」进食谱模式，按 X 换成自由模式。
@@ -60,7 +60,7 @@ class MakeSandwich(Flow[Session[BaseConfig], Switch, None]):
 
     def __init__(
         self,
-        sw: Session[BaseConfig],
+        sw: Session[BaseConfig, RunFile],
         switch: Switch,
         filling: str,
         condiments: Sequence[str],

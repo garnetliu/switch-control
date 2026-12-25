@@ -6,11 +6,16 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any, ClassVar
 
+import cv2
+import numpy as np
+
+from control_switch.clients import Template
+
 from ..types import LairRow, MapType, Move, Pokemon
 
 
 class PokemonData:
-    """极巨大冒险的数据文件：租借宝可梦、首领、遭遇表、路上的事件。用到哪个文件才读哪个，只读一次。"""
+    """极巨大冒险的数据文件：租借宝可梦、首领、图标、遭遇表、路上的事件。用到哪个文件才读哪个，只读一次。"""
 
     _DIRECTORY = Path(__file__).resolve().parents[2] / "data"
     _LANGUAGE = "zh-Hans"
@@ -27,6 +32,10 @@ class PokemonData:
     _BATTLE_FORM_SPECIES = (877, 778, 845, 421)
     # 基格尔德在游戏里的编号，数据文件里写的是 50% 形态的编号
     _ZYGARDE = (718, "zygarde-50")
+    # 选首发的卡片上，图标是大图里的几倍（720p）
+    _ICON_SCALE = 4 / 3
+    # 透明度超过它的像素才算图标，放大之后边上半透明的不要
+    _MIN_ALPHA = 200
 
     @cached_property
     def rentals(self) -> Mapping[str, Pokemon]:
@@ -37,6 +46,31 @@ class PokemonData:
     def bosses(self) -> Mapping[str, Pokemon]:
         """首领：name_id → 宝可梦。"""
         return self._pokemon("boss_pokemon.json")
+
+    @cached_property
+    def icons(self) -> Mapping[str, tuple[Template, ...]]:
+        """租借宝可梦在卡片上的图标：name_id → 每种样子（普通、雌性、超极巨化）一张。"""
+        sheet = cv2.imread(
+            str(self._DIRECTORY / "pokemon_sprites/PokemonSprites.png"), cv2.IMREAD_UNCHANGED
+        )
+        if sheet is None:
+            raise FileNotFoundError("读不出 pokemon_sprites/PokemonSprites.png")
+        sprites = self._load("pokemon_sprites/PokemonSprites.json")
+        aliases = self._load("pokemon_sprites/slug_aliases.json")
+        height, width = sprites["spriteHeight"], sprites["spriteWidth"]
+        places = sprites["spriteLocations"]
+        icons: dict[str, tuple[Template, ...]] = {}
+        for name_id in self.rentals:
+            slug = aliases.get(name_id, name_id)
+            # 在 aliases 里的，name_id 本身就分了样子，雌性的是另一只
+            forms = [slug, f"{slug}-gmax", *([] if name_id in aliases else [f"{slug}-f"])]
+            icons[name_id] = tuple(
+                self._icon(sheet[top : top + height, left : left + width])
+                for top, left in (
+                    (places[form]["top"], places[form]["left"]) for form in forms if form in places
+                )
+            )
+        return icons
 
     @cached_property
     def rows(self) -> tuple[LairRow, ...]:
@@ -108,6 +142,14 @@ class PokemonData:
     def _events(self) -> Mapping[str, Mapping[str, Mapping[str, list[str]]]]:
         return self._load("lair_event_LUT.json")
 
+    @classmethod
+    def _icon(cls, cell: np.ndarray) -> Template:
+        """大图里的一格，放大到画面上的大小，裁掉四周透明的。"""
+        icon = cv2.resize(cell, None, fx=cls._ICON_SCALE, fy=cls._ICON_SCALE)
+        icon[:, :, 3] = np.where(icon[:, :, 3] > cls._MIN_ALPHA, 255, 0)
+        left, top, width, height = cv2.boundingRect(icon[:, :, 3])
+        return Template(icon[top : top + height, left : left + width])
+
     def _pokemon(self, file: str) -> dict[str, Pokemon]:
         return {name_id: self._create(raw) for name_id, raw in self._load(file).items()}
 
@@ -121,7 +163,6 @@ class PokemonData:
             species=raw["id_num"],
             ability=raw["ability_name_id"],
             card_name=name,
-            ability_name=raw["abilities"][self._LANGUAGE],
             type_ids=tuple(raw["type_ids"]),
             level=raw["level"],
             base_stats=self._numbers(raw["base_stats"]),

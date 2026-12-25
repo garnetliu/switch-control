@@ -1,6 +1,6 @@
 """BattleMenu：轮到自己时的战斗菜单。"""
 
-from control_switch.clients import Screenshot
+from control_switch.clients import Screenshot, TextMatcher
 from control_switch.games.swsh.screens import LargeDialogMenu
 from control_switch.types import Rect
 
@@ -20,5 +20,5 @@ class BattleMenu(LargeDialogMenu):
     def _check(self, screenshot: Screenshot) -> bool:
         if not super()._check(screenshot):
             return False
-        text = self._normalize(screenshot.read_text(self.FIRST_TEXT, label=self.description))
+        text = TextMatcher.normalize(screenshot.read_text(self.FIRST_TEXT, label=self.description))
         return any(item in text for item in self.FIRST_ITEM_TEXTS)

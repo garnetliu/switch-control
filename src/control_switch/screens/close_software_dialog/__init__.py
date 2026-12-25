@@ -2,6 +2,5 @@
 
 from .close_software_dialog import CloseSoftwareDialog
 from .close_software_dialog_close_selected import CloseSoftwareDialogCloseSelected
-from .close_software_dialog_gone import CloseSoftwareDialogGone
 
-__all__ = ["CloseSoftwareDialog", "CloseSoftwareDialogCloseSelected", "CloseSoftwareDialogGone"]
+__all__ = ["CloseSoftwareDialog", "CloseSoftwareDialogCloseSelected"]

@@ -29,7 +29,7 @@ class Sandwich(Flow[OutbreakSession, Switch, str]):
         self._memory = switch.memory
 
     def run(self) -> str:
-        recipe = self._sw.sandwich
+        recipe = self._sw.run_file.sandwich
         OpenPicnic(self._sw, self._switch).run()
         MakeSandwich(self._sw, self._switch, recipe.filling, recipe.condiments).run()
         ClosePicnic(self._sw, self._switch).run()
@@ -38,6 +38,6 @@ class Sandwich(Flow[OutbreakSession, Switch, str]):
         SaveGame(self._sw, self._switch).run()
         blocks = SaveBlocks.locate(self._memory, self._sw.pkhex, self._sw.config.block_pointer)
         play_time = blocks.read(PLAY_TIME)
-        self._sw.record_sandwich(self._switch.name, play_time)
+        self._sw.run_file.record_sandwich(self._switch.name, play_time)
         logging.info(f"三明治吃好了，游戏时间 {play_time} 秒")
         return "check"

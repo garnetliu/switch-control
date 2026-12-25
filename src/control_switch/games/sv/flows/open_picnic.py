@@ -2,7 +2,7 @@
 
 import logging
 
-from control_switch.clients import FlowError, Switch
+from control_switch.clients import FlowError, RunFile, Switch
 from control_switch.config import BaseConfig
 from control_switch.flows import Flow
 from control_switch.session import Session
@@ -14,7 +14,7 @@ from .main_menu_move_cursor import MainMenuMoveCursor
 from .open_main_menu import OpenMainMenu
 
 
-class OpenPicnic(Flow[Session[BaseConfig], Switch, None]):
+class OpenPicnic(Flow[Session[BaseConfig, RunFile], Switch, None]):
     """打开主菜单，光标挪到「野餐」按 A，等桌子摆好。要从野外或者主菜单开始。
 
     骑着坐骑时按「野餐」会回到野外，出「骑着坐骑宝可梦时无法野餐！」的对话：按 A 关掉，下坐骑，从打开主菜单重来。

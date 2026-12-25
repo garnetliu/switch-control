@@ -74,7 +74,9 @@ class Check(Flow[OutbreakSession, Switch, str | None]):
         if shinies:
             self._report(blocks, *shinies[0])
             return None
-        if self._sw.sandwich_expired(self._switch.name, blocks.read(PLAY_TIME)):
+        if self._sw.run_file.sandwich_expired(
+            self._switch.name, blocks.read(PLAY_TIME), self._sw.config.sandwich_seconds
+        ):
             return "sandwich"
         OpenPicnic(self._sw, self._switch).run()
         ClosePicnic(self._sw, self._switch).run()

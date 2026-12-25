@@ -2,10 +2,11 @@
 
 import logging
 
-from control_switch.clients import FlowError, Switch, WaitTimeoutError
+from control_switch.clients import FlowError, WaitTimeoutError
 from control_switch.flows import Flow, RestartGame, ReturnToGame
 from control_switch.games.swsh.screens import DialogWhiteGone
 
+from ..clients import MaxLairSwitch
 from ..screens import (
     BattleMenu,
     InternetConnecting,
@@ -20,7 +21,7 @@ from ..session import MaxLairSession
 from .game_name import GameName
 
 
-class Initialize(Flow[MaxLairSession, Switch, str]):
+class Initialize(Flow[MaxLairSession, MaxLairSwitch, str]):
     """回到游戏里，确认开着的是剑盾（GameName，不是的话抛 FlowError），再看停在哪个画面，决定从哪一步开始。
 
     最后等所有机器都确认好，再一起返回。
@@ -33,7 +34,7 @@ class Initialize(Flow[MaxLairSession, Switch, str]):
         ReturnToGame(self._sw, self._switch).run()
         GameName(self._sw, self._switch).run()
         step = self._find_step()
-        self._sw.shared.all_ready.wait()
+        self._sw.run_file.all_ready.wait()
         return step
 
     def _find_step(self) -> str:
@@ -54,7 +55,7 @@ class Initialize(Flow[MaxLairSession, Switch, str]):
                 SelectPokemonMenu(),
             )
         except WaitTimeoutError:
-            if self._sw.shared.unfinished_round is None:
+            if self._sw.run_file.unfinished_round is None:
                 raise
             return self._restart()
         logging.info(f"现在的画面是{reached.description}")
@@ -72,7 +73,7 @@ class Initialize(Flow[MaxLairSession, Switch, str]):
 
     def _resume_battle(self) -> str:
         """正在战斗：main.toml 里记着打赢了第三场、只剩首领的，接着打，返回 battle；别的重启游戏，返回 join。"""
-        unfinished = self._sw.shared.unfinished_round
+        unfinished = self._sw.run_file.unfinished_round
         if unfinished is not None and unfinished.wins == self.RESUME_WINS:
             logging.info("上一局没打完，打赢了 3 场，接着打首领")
             return "battle"
@@ -100,7 +101,7 @@ class Initialize(Flow[MaxLairSession, Switch, str]):
         从研究员面前开始：按 Y 打开 Y 通信，还是本地连接的按 + 连接互联网，一直按 B 退出来。
         只管按键，不检查连上了没有：没开通 Nintendo Switch Online 的会弹出提示，也按 B 关掉。
         """
-        if self._sw.connection != "online":
+        if self._sw.run_file.connection != "online":
             return
         if self._switch.memory is not None:
             raise FlowError(f"{self._switch.name} 是破解的，不能连接互联网", self._grab())

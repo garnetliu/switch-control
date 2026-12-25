@@ -2,7 +2,7 @@
 
 from functools import partial
 
-from control_switch.clients import FlowError, Switch
+from control_switch.clients import FlowError, RunFile, Switch
 from control_switch.config import BaseConfig
 from control_switch.flows import Flow
 from control_switch.session import Session
@@ -12,7 +12,7 @@ from ..screens import MainMenu, MainMenuCursorMoved
 from ..types import MainMenuCursor
 
 
-class MainMenuMoveCursor(Flow[Session[BaseConfig], Switch, None]):
+class MainMenuMoveCursor(Flow[Session[BaseConfig, RunFile], Switch, None]):
     """把主菜单的光标移到 target。要在主菜单里开始。
 
     每按一下方向键都看光标动了没有，没动就再按，动了按新的位置决定下一下按什么：
@@ -25,7 +25,7 @@ class MainMenuMoveCursor(Flow[Session[BaseConfig], Switch, None]):
     # 换一次边，再走半列
     MAX_PRESSES = 1 + ROWS // 2 + 1
 
-    def __init__(self, sw: Session[BaseConfig], switch: Switch, target: MainMenuCursor):
+    def __init__(self, sw: Session[BaseConfig, RunFile], switch: Switch, target: MainMenuCursor):
         super().__init__(sw, switch)
         self._target = target
 

@@ -2,7 +2,7 @@
 
 import logging
 
-from control_switch.clients import Switch
+from control_switch.clients import RunFile, Switch
 from control_switch.config import BaseConfig
 from control_switch.screens import BlackScreen
 from control_switch.session import Session
@@ -12,7 +12,7 @@ from .restart_to_title import RestartToTitle
 from .return_to_game import ReturnToGame
 
 
-class RestartGame(Flow[Session[BaseConfig], Switch, None]):
+class RestartGame(Flow[Session[BaseConfig, RunFile], Switch, None]):
     """关掉游戏再重新打开，直到开场画面变黑并停止按键。
 
     先回到游戏里：画面复位，没有打开游戏就抛 GameNotRunningError。

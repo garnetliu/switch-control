@@ -1,0 +1,287 @@
+"""MaxLairRunFile：极巨大冒险的 main.toml，也是所有机器共用的数据。"""
+
+import logging
+import threading
+import time
+from collections.abc import Mapping
+from dataclasses import asdict, fields, replace
+from pathlib import Path
+from typing import Any, ClassVar
+
+import tomlkit
+
+from control_switch.clients import RunFile, RunFileError
+
+from ..types import (
+    BALLS,
+    CONNECTIONS,
+    Connection,
+    MachineData,
+    Member,
+    Node,
+    Plan,
+    Record,
+    Round,
+    Route,
+    Shiny,
+    Swap,
+    Teammate,
+)
+from .pokemon_data import PokemonData
+
+
+class MaxLairRunFile(RunFile):
+    """极巨大冒险的 main.toml，也是所有机器共用的数据，一次运行只有一个。team 的第一台是房主。
+
+    脚本自己记的在 [round]、[route]、[starters]、[record]、[machines] 里，改它们用这里的方法，文件一起改；
+    [machines] 里的有几项用的人也可以自己填。
+    """
+
+    SETTINGS: ClassVar[str] = (
+        '# 用什么连接组队："local" 本地连接，"online" 互联网\n'
+        'connection = "local"\n'
+        '# 打哪只首领，写中文名，例如 "盖欧卡"，房主的研究员给选的里面没有它就打第一只；留着 "" 就是选「不指定」\n'
+        'boss = ""\n'
+        "\n"
+        "# 每台机器自己的数据，可以不填\n"
+        "# 一台机器写一段，把 xxxx 换成上面 team 里的机器名，例如 [machines.living]；有几台就复制几段\n"
+        "[machines.xxxx]\n"
+        "# 极矿石的数量，脚本读到了会改成读到的；小于 50 不用 keep path\n"
+        "ore = 100\n"
+        "# 抓 boss 用什么球，还有几个；脚本读到了会改成读到的，少于 10 个会提醒\n"
+        'boss_ball = "究极球"\n'
+        "boss_ball_count = 100\n"
+        "# 抓普通的宝可梦用什么球，还有几个\n"
+        'pokemon_ball = "究极球"\n'
+        "pokemon_ball_count = 100\n"
+    )
+
+    # 上次没打完的那一局，没有是 None。启动后不变：几台机器启动有快有慢，慢的那台看的时候，
+    # round 可能已经是新的一局
+    unfinished_round: Round | None
+    # 正在打的这一局
+    round: Round | None
+    # 这一局的路线图和选的路线，还不知道是 None
+    route: Route | None
+    # 租借宝可梦的中文名 → 打这一局的首领的分，每台机器选首发时看它。按 seed 算的一次有六只，没算的看到一只算一只
+    starters: dict[str, float]
+    # 战绩，一局都没开始过是 None
+    record: Record | None
+
+    def __init__(self, directory: Path):
+        super().__init__(directory)
+        # 下面三样只在这次运行里用，不写进文件
+        # 能读内存的机器（破解的），每台开始跑的时候自己记
+        self.hacked: set[str] = set()
+        # 等所有机器都到了再一起往下走，每台都要调一次 wait；叫停时打断，在等的线程抛 BrokenBarrierError
+        self.all_ready = threading.Barrier(len(self.team))
+        # 这一局组队用的密码，8 位数字，房主开房间时定
+        self.link_code = ""
+
+    @property
+    def round_boss(self) -> str:
+        """这一局实际打的首领，中文名，不知道是谁是空的。"""
+        return "" if self.round is None else self.round.boss
+
+    @property
+    def chosen_boss(self) -> str:
+        """这一局房主在菜单里选的首领，中文名，选了「不指定」是空的。"""
+        return "" if self.round is None else self.round.chosen_boss
+
+    def is_host(self, machine: str) -> bool:
+        """machine 是不是房主：team 的第一台。"""
+        return machine == self.team[0]
+
+    def machine(self, name: str) -> MachineData:
+        """机器 name 自己的数据，什么都没记过的是空的。"""
+        return self.machines.get(name, MachineData())
+
+    def clear_round(self, machine: str) -> None:
+        """开始新的一局时清掉上一局的数据。每台机器都调，machine 是哪台在调。
+
+        不清的：每台机器的极矿石、用什么球、球的数量。
+        """
+        # 要清的都是所有机器共用的，只由房主清一次，别的机器什么都不做
+        if not self.is_host(machine):
+            return
+        # 上一局用了 keep path 的留着，这一局接着用
+        if self.record is None or not self.record.keep_path:
+            self._clear_route()
+
+        for name in list(self.machines):
+            self.update_machine(name, used_pokemon=())
+        # 记下新的一局开始了：现在在 join 这一步，赢了 0 场，开始时间是现在
+        # 脚本中途停了，下次启动时 Initialize 看它决定接着打还是重新开始
+        # 首领先留着上一局的，save_plan 知道了这一局的，比过是不是同一只再换掉
+        new_round = Round(step="join", wins=0, started=time.time(), boss=self.round_boss)
+        self.round = new_round
+        self._update_table("round", asdict(new_round))
+
+    def save_chosen_boss(self, machine: str, boss: str) -> None:
+        """记下房主在菜单里选的首领，中文名，空的是「不指定」。每台机器都调，machine 是哪台在调。
+
+        只记房主选的，别的机器什么都不做。选的和上一局打的不是同一只，上一局用了 keep path 也不能接着用，清掉。
+        要在 clear_round 之后调。
+        """
+        if not self.is_host(machine):
+            return
+        self._update_round(chosen_boss=boss)
+        if self.record is not None and self.record.keep_path and boss != self.round_boss:
+            self.record = replace(self.record, keep_path=False)
+            self._update_table("record", {"keep_path": False})
+            self._clear_route()
+
+    def save_plan(self, plan: Plan | None) -> None:
+        """记下这一局实际打的首领、开始时的队伍、路线图、首发的分，None 是不由这台读，不改。
+
+        和上一局打的不是同一只，战绩从头记。要在 save_chosen_boss 之后调。
+        """
+        if plan is None:
+            return
+        if self.record is None or plan.boss != self.round_boss:
+            self.record = Record()
+            self._delete_table("record")
+            self._update_table("record", asdict(self.record))
+        self._update_round(boss=plan.boss, team=plan.team)
+        if plan.route is not None:
+            self.save_route(plan.route)
+        self.save_starters(plan.starters)
+
+    def _clear_route(self) -> None:
+        """清掉路线图和首发的分。"""
+        self.route = None
+        self._delete_table("route")
+        self.starters = {}
+        self._delete_table("starters")
+
+    def _update_round(self, **changes: Any) -> None:
+        """改这一局的数据，changes 是 Round 的字段。"""
+        assert self.round is not None
+        self.round = replace(self.round, **changes)
+        values = asdict(self.round)
+        self._update_table("round", {key: values[key] for key in changes})
+
+    def update_machine(self, machine: str, **changes: Any) -> None:
+        """改 machine 自己的数据，changes 是 MachineData 的字段，值是 None 的是没读到，不改。"""
+        changes = {key: value for key, value in changes.items() if value is not None}
+        self.machines[machine] = replace(self.machine(machine), **changes)
+        self._update_table(f"machines.{machine}", changes)
+
+    def add_used_pokemon(self, machine: str, name: str) -> None:
+        """machine 换上了 name（中文名），记在用过的宝可梦最后面；name 是空的是没认出来，也要记，才知道换了几次。"""
+        used = self.machine(machine).used_pokemon
+        self.update_machine(machine, used_pokemon=(*used, name or "没认出来"))
+
+    def save_route(self, route: Route) -> None:
+        """记下这一局的路线图和选的路线，写进日志。"""
+        self.route = route
+        values = asdict(route)
+        for key in ("catches", "scientists"):
+            values[key] = tuple(self._swap_table(swap) for swap in values[key])
+        self._update_table("route", values)
+        self._log_route(route)
+
+    @staticmethod
+    def _swap_table(swap: Mapping[str, Any]) -> dict[str, Any]:
+        """一个 Swap 在文件里的写法：if_skipped 写成一行，是 None 的不写。"""
+        table = dict(swap)
+        if (teammate := table.pop("if_skipped")) is not None:
+            table["if_skipped"] = tomlkit.inline_table()
+            table["if_skipped"].update(teammate)
+        return table
+
+    def save_starters(self, scores: Mapping[str, float]) -> None:
+        """记下首发的分，和已经有的放在一起，分高的在前。没有分的不改。"""
+        if not scores:
+            return
+        merged = {**self.starters, **scores}
+        self.starters = dict(sorted(merged.items(), key=lambda item: -item[1]))
+        # 整张表重写，才能按分排
+        self._delete_table("starters")
+        self._update_table("starters", self.starters)
+
+    def _log_route(self, route: Route) -> None:
+        """把路线图和选的路线写进日志。"""
+        boss = self.round_boss or "不知道是谁"
+        boss_type = f"（图上是{route.boss_type}）" if route.boss_type else ""
+        logging.info(f"首领{boss}{boss_type}，路线图 {route.map_type}")
+        for number, (row, column) in enumerate(zip(route.nodes, route.path, strict=True), start=1):
+            names = [self._node_text(node) for node in row]
+            names[column] = f"*{names[column]}"
+            logging.info(f"第 {number} 层（* 是选的）：{'、'.join(names)}")
+        if route.scientists:
+            texts = [f"{scientist.pokemon}（{scientist.place}）" for scientist in route.scientists]
+            logging.info(f"研究员依次会给：{'、'.join(texts)}")
+
+    @staticmethod
+    def _node_text(node: Node) -> str:
+        """节点在日志里的写法：颤弦蝾螈（电/毒，图上是毒）；不知道是哪只的只写图上的属性。"""
+        if not node.pokemon:
+            return node.shown_type or "没读到"
+        shown = f"，图上是{node.shown_type}" if len(node.types) > 1 else ""
+        return f"{node.pokemon}（{'/'.join(node.types)}{shown}）"
+
+    def _load(self, settings: Mapping[str, Any]) -> None:
+        super()._load(settings)
+        self.connection: Connection = self._choice(
+            "connection", settings.get("connection", "local"), CONNECTIONS
+        )
+        # 想打哪只首领，中文名，空的是选「不指定」
+        self.boss = self._text("boss", settings.get("boss", ""))
+        if self.boss:
+            self._choice("boss", self.boss, [boss.name for boss in PokemonData().bosses.values()])
+        round_, route, record = (
+            self._table(settings, table) for table in ("round", "route", "record")
+        )
+        try:
+            if "shinies" in record:
+                record["shinies"] = tuple(Shiny(**shiny) for shiny in record["shinies"])
+            if "team" in round_:
+                round_["team"] = tuple(Member(**member) for member in round_["team"])
+            self.unfinished_round = Round(**round_) if round_ else None
+            self.round = self.unfinished_round
+            self.route = self._load_route(route) if route else None
+            self.record = Record(**record) if record else None
+        except (KeyError, TypeError) as error:
+            raise RunFileError(f"{self.path} 格式不对：{error}") from None
+        self.starters = self._table(settings, "starters")
+        # 机器名 → 这台机器自己的数据
+        self.machines = {
+            machine: self._load_machine(f"machines.{machine}", data)
+            for machine, data in self._table(settings, "machines").items()
+        }
+
+    @staticmethod
+    def _load_route(route: Mapping[str, Any]) -> Route:
+        """[route] 里的路线图。"""
+        nodes = tuple(
+            tuple(Node(**{**node, "types": tuple(node["types"])}) for node in row)
+            for row in route["nodes"]
+        )
+        swaps = {
+            key: tuple(
+                Swap(**{**swap, "if_skipped": Teammate(**swap["if_skipped"])})
+                if "if_skipped" in swap
+                else Swap(**swap)
+                for swap in route.get(key, ())
+            )
+            for key in ("catches", "scientists")
+        }
+        # 是 None 的不写进文件：不知道 seed 时没有 seed 和 layout，按 seed 算的没有 boss_type
+        missing = dict.fromkeys(("seed", "layout", "boss_type"))
+        return Route(**{**missing, **route, "nodes": nodes, **swaps})
+
+    def _load_machine(self, table: str, data: Any) -> MachineData:
+        """[table] 里一台机器自己的数据，没写的用默认值。"""
+        known = [field.name for field in fields(MachineData)]
+        if not isinstance(data, dict) or not data.keys() <= set(known):
+            raise RunFileError(
+                f"{self.path} 的 [{table}] 里只能写 {'、'.join(known)}，现在是 {data!r}"
+            )
+        values = {**asdict(MachineData()), **data}
+        for key in ("ore", "boss_ball_count", "pokemon_ball_count"):
+            values[key] = self._count(f"{table}.{key}", values[key])
+        for key in ("boss_ball", "pokemon_ball"):
+            values[key] = self._choice(f"{table}.{key}", values[key], BALLS)
+        values["used_pokemon"] = tuple(values["used_pokemon"])
+        return MachineData(**values)

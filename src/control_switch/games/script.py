@@ -19,6 +19,7 @@ from control_switch.clients import (
     MachineBusyError,
     MachineLock,
     MissingDeviceError,
+    RunFile,
     ScreenError,
     Screenshot,
     Switch,
@@ -28,7 +29,7 @@ from control_switch.config import LOCKS_ROOT, BaseConfig
 from control_switch.session import Session
 
 
-class Script[SessionT: Session[BaseConfig], SwitchT: Switch](ABC):
+class Script[SessionT: Session[BaseConfig, RunFile], SwitchT: Switch](ABC):
     """一个脚本怎么运行：建这次运行的 Session，给 team 里每台机器开一条线程跑 run_machine。
 
     每个脚本继承 Script[自己的 Session, 自己的 Switch]，写上 NAME、REQUIRES、session_class()、switch_class()、run_machine()。
@@ -55,7 +56,7 @@ class Script[SessionT: Session[BaseConfig], SwitchT: Switch](ABC):
         """建这次运行的 Session（读 main.toml）。这里不建日志、不打开设备：都在 run() 里每台机器自己的线程里开、关。"""
         self.sw = self.session_class()(directory=directory)
         # 所有机器都打开设备之后才一起开始；叫停时打断，还在等的线程抛 BrokenBarrierError
-        self._all_opened = threading.Barrier(len(self.sw.team))
+        self._all_opened = threading.Barrier(len(self.sw.run_file.team))
         # 这次 run() 里失败了的机器
         self._failed: list[str] = []
 
@@ -72,7 +73,7 @@ class Script[SessionT: Session[BaseConfig], SwitchT: Switch](ABC):
     @classmethod
     def take(cls, directory: Path) -> None:
         """建一次运行 directory，写好 main.toml。"""
-        cls.session_class().take(directory, cls.NAME)
+        cls.session_class().run_file_class().take(directory, cls.NAME)
 
     @abstractmethod
     def run_machine(self, switch: SwitchT) -> None:
@@ -101,10 +102,10 @@ class Script[SessionT: Session[BaseConfig], SwitchT: Switch](ABC):
         self.sw.log.setup()
         with LogWindow(self.sw.directory.name) as window:
             # 写进锁文件，说明是谁占着
-            owner = f"{self.sw.script} {self.sw.directory.name} {os.getpid()}"
+            owner = f"{self.sw.run_file.script} {self.sw.directory.name} {os.getpid()}"
             threads = [
                 threading.Thread(target=self._run_thread, args=(switch, owner, window), name=switch)
-                for switch in self.sw.team
+                for switch in self.sw.run_file.team
             ]
             received: list[int] = []
 

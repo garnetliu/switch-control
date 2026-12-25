@@ -6,13 +6,19 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from typing import Literal, overload
 
-from control_switch.clients import ScreenMismatchError, Screenshot, Switch, WaitTimeoutError
+from control_switch.clients import (
+    RunFile,
+    ScreenMismatchError,
+    Screenshot,
+    Switch,
+    WaitTimeoutError,
+)
 from control_switch.config import BaseConfig
 from control_switch.screens import Screen
 from control_switch.session import Session
 
 
-class Flow[SessionT: Session[BaseConfig], SwitchT: Switch, T](ABC):
+class Flow[SessionT: Session[BaseConfig, RunFile], SwitchT: Switch, T](ABC):
     """一个跨画面的流程：构造时收 (sw, switch)，run() 执行。
 
     等画面（detect、wait_for、press_until）用这台机器的设备：每截一张图交给这次等的全部画面，

@@ -1,4 +1,4 @@
-"""外部服务（Discord、PKHeX）、日志、设备、截图和全部的错误类型。"""
+"""外部服务（Discord、PKHeX）、日志、main.toml、设备、截图、文字比对和全部的错误类型。"""
 
 from .device import (
     Botbase,
@@ -31,8 +31,10 @@ from .log import Log
 from .log_window import LogWindow
 from .machine_lock import MachineLock
 from .pkhex import Gender, ParsedPokemon, Pkhex
+from .run_file import RunFile
 from .screenshot import Screenshot
 from .template import Template
+from .text_matcher import TextMatcher
 
 __all__ = [
     "Botbase",
@@ -55,6 +57,7 @@ __all__ = [
     "MissingDeviceError",
     "ParsedPokemon",
     "Pkhex",
+    "RunFile",
     "RunFileError",
     "SaveBlockNotFoundError",
     "SaveBlockWriteError",
@@ -65,5 +68,6 @@ __all__ = [
     "Switch",
     "SwitchesError",
     "Template",
+    "TextMatcher",
     "WaitTimeoutError",
 ]

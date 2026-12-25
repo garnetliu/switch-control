@@ -2,7 +2,7 @@
 
 from functools import partial
 
-from control_switch.clients import FlowError, Switch
+from control_switch.clients import FlowError, RunFile, Switch
 from control_switch.config import BaseConfig
 from control_switch.screens import Menu, MenuCursorMoved
 from control_switch.session import Session
@@ -11,13 +11,13 @@ from control_switch.types import Button
 from .flow import Flow
 
 
-class MenuMoveCursor(Flow[Session[BaseConfig], Switch, None]):
+class MenuMoveCursor(Flow[Session[BaseConfig, RunFile], Switch, None]):
     """把 menu 的箭头移到第 target 项。先等菜单出来，读出箭头在第几项、菜单一共几项，
     菜单首尾相接，往近的那边按（一样近按上），每按一下都等箭头离开原来那一项，再按新的位置决定下一下。
     最多按菜单的项数那么多下，还没到抛 FlowError。
     """
 
-    def __init__(self, sw: Session[BaseConfig], switch: Switch, menu: Menu, target: int):
+    def __init__(self, sw: Session[BaseConfig, RunFile], switch: Switch, menu: Menu, target: int):
         super().__init__(sw, switch)
         self._menu = menu
         self._target = target

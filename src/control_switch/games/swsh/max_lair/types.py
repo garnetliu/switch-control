@@ -1,7 +1,7 @@
 """极巨大冒险用到的类型。"""
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Literal, NamedTuple, get_args
 
@@ -10,8 +10,12 @@ Connection = Literal["local", "online"]
 CONNECTIONS: tuple[Connection, ...] = get_args(Connection)
 # 路线图的类型，数字是第 1 层两个节点各能走到第 2 层的几个
 MapType = Literal["2x2", "2x3", "3x2"]
-# 路上要决定换不换的地方：抓到一只，或者遇到研究员
-SwapEvent = Literal["catch", "scientist"]
+# 宝可梦的属性：数据文件里的写法 → 中文名
+TYPE_NAMES = {
+    "normal": "一般", "fire": "火", "water": "水", "electric": "电", "grass": "草", "ice": "冰",
+    "fighting": "格斗", "poison": "毒", "ground": "地面", "flying": "飞行", "psychic": "超能力", "bug": "虫",
+    "rock": "岩石", "ghost": "幽灵", "dragon": "龙", "dark": "恶", "steel": "钢", "fairy": "妖精",
+}  # fmt: skip
 # 剑盾里能用的球
 BALLS = (
     "大师球", "高级球", "超级球", "精灵球", "狩猎球", "捕网球", "潜水球", "巢穴球", "重复球",
@@ -28,6 +32,18 @@ class Game(StrEnum):
 
 
 @dataclass(frozen=True)
+class Member:
+    """队伍里的一只。"""
+
+    # 队伍里第几个位置，从 1 开始，1 是房主
+    position: int
+    # 是哪只宝可梦，中文名
+    pokemon: str
+    # 血量比例，1.0 是满血
+    hp: float
+
+
+@dataclass(frozen=True)
 class Round:
     """正在打的这一局，整个队伍一份。"""
 
@@ -37,36 +53,82 @@ class Round:
     wins: int
     # 开始的时间（time.time()）
     started: float
+    # 房主在菜单里选的首领，中文名，空的是选了「不指定」
+    chosen_boss: str = ""
+    # 实际打的首领，中文名，空的是选了「不指定」、不知道是谁。这一局的还没定时是上一局的
+    boss: str = ""
     # 打完的每一场倒下了几次
     faints: tuple[int, ...] = ()
+    # 现在队伍里的四只，按位置排，还不知道是空的
+    team: tuple[Member, ...] = ()
+
+
+@dataclass(frozen=True)
+class Node:
+    """路线图上的一个节点。"""
+
+    # 图上显示的属性，中文名，只显示一个；看画面没读到的是空的
+    shown_type: str
+    # 是哪只宝可梦，中文名，看画面读的不知道，是空的
+    pokemon: str = ""
+    # 这只宝可梦的全部属性，中文名，一个或者两个，不知道是哪只时是空的
+    types: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Teammate:
+    """自己不换时，换上的那个队友。"""
+
+    # 队伍里第几个位置，写法和 Member 的一样
+    position: int
+    # 换上哪只，中文名
+    pokemon: str
+
+
+@dataclass(frozen=True)
+class Swap:
+    """选的路线上一次可以换宝可梦的地方：抓到一只之后，或者遇到研究员。"""
+
+    # 在哪里，写法和 PokemonData.events 的位置一样，例如 "2-1"、"2-1>3-1"
+    place: str
+    # 自己换的话换上哪只，中文名
+    pokemon: str
+    # 自己不换的话哪个队友换，没有队友想换是 None
+    if_skipped: Teammate | None = None
 
 
 @dataclass(frozen=True)
 class Route:
-    """这一局的路线图和选的路线，整个队伍一份。宝可梦都写中文名。
-
-    locked 是锁定了：重启游戏后还打这张图，下一局不清掉。
-    """
+    """这一局的路线图和选的路线，整个队伍一份。"""
 
     # 读不了内存时不知道 seed，是 None
     seed: int | None
-    # 首领
-    boss: str
     map_type: MapType
+    # 路上事件的布局编号，0 到 9，查 PokemonData.events 用；不知道 seed 时是 None
+    layout: int | None
+    # 路线图上首领的属性，看画面读的才有；按 seed 算的、没读到的是 None
+    boss_type: str | None
     # 三层各走第几列，从 0 开始
     path: tuple[int, ...]
-    # 路线图上三层的对手，每层从左到右
-    encounters: tuple[tuple[str, ...], ...]
-    # 租借的六只：选首发的画面上是前三只，后面的是有人选走之后补上的
-    rentals: tuple[str, ...]
-    locked: bool = False
-    # 锁定以来每一局赢没赢
-    results: tuple[bool, ...] = ()
+    # 路线图上三层的节点，每层从左到右
+    nodes: tuple[tuple[Node, ...], ...]
+    # 依次抓到的、依次遇到的研究员。按 seed 算的才有，后面的是按前面算出来的换不换推的；
+    # 组队时的还没在真机上核对过
+    catches: tuple[Swap, ...] = ()
+    scientists: tuple[Swap, ...] = ()
 
-    @property
-    def opponents(self) -> tuple[str, ...]:
-        """选的路线上依次遇到的三只。"""
-        return tuple(row[col] for row, col in zip(self.encounters, self.path, strict=True))
+
+class Plan(NamedTuple):
+    """选首发时知道的这一局。宝可梦都写中文名。"""
+
+    # 打的首领，空的是选了「不指定」、不知道是谁
+    boss: str
+    # 没有 seed 是 None
+    route: Route | None
+    # 租借的六只 → 打首领的分，没有 seed 是空的
+    starters: dict[str, float]
+    # 开始时的队伍，按位置排，没有 seed 是空的
+    team: tuple[Member, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -82,10 +144,10 @@ class Shiny:
 
 @dataclass(frozen=True)
 class Record:
-    """刷一只首领以来的战绩，整个队伍一份，换了首领从头记。"""
+    """刷一只首领以来的战绩，整个队伍一份，这一局打的和上一局不是同一只就从头记。"""
 
-    # main.toml 里写的首领，不是实际打的：选「不指定」时是空的，每局打的首领不一样也接着记
-    boss: str
+    # 用了 keep path：下一局还是上一局的路线图、首发和首领，不清掉
+    keep_path: bool = False
     # 每一局赢没赢
     results: tuple[bool, ...] = ()
     # 一共抓到多少只
@@ -105,10 +167,8 @@ class MachineData:
     # 抓普通的宝可梦用什么球、还有几个，同上
     pokemon_ball: str = "究极球"
     pokemon_ball_count: int = 100
-    # 这一局的首发，中文名：按 seed 算好的，选完之后是实际选的；没算也没选是 None
-    starter: str | None = None
-    # 这一局算好的每抓到一只换不换，没算是空的
-    swaps: tuple[bool, ...] = ()
+    # 这一局用过哪些宝可梦，中文名，按使用的先后，第一个是首发，最后一个是现在用的；还没选首发是空的
+    used_pokemon: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -141,9 +201,8 @@ class Pokemon:
     # 全国图鉴的编号
     species: int
     ability: str
-    # 卡片上写的名字和特性，中文，名字不带样子
+    # 卡片上写的名字，中文，不带样子
     card_name: str
-    ability_name: str
     type_ids: tuple[str, ...]
     level: int
     # 种族值、个体值、努力值：HP、攻击、防御、特攻、特防、速度
@@ -170,6 +229,17 @@ class Pokemon:
                 math.floor((value + 5) * factor)
                 for value, factor in zip(others, self.nature[1:], strict=True)
             ),
+        )
+
+    def transform(self, target: "Pokemon") -> "Pokemon":
+        """百变怪一上场就变成 target：HP 以外的能力、属性、特性、招式都照抄，招式最多 4 个。"""
+        return replace(
+            target,
+            name_id=self.name_id,
+            name=self.name,
+            base_stats=(self.base_stats[0], *target.base_stats[1:]),
+            moves=target.moves[:4],
+            max_moves=target.max_moves[:4],
         )
 
 

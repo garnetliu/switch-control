@@ -1,6 +1,6 @@
 """BackToOverworld：按 B 退回野外。"""
 
-from control_switch.clients import Switch
+from control_switch.clients import RunFile, Switch
 from control_switch.config import BaseConfig
 from control_switch.flows import Flow
 from control_switch.screens import Screen
@@ -10,7 +10,7 @@ from ..screens import MainMenu, Overworld, Picnic
 from .close_picnic import ClosePicnic
 
 
-class BackToOverworld(Flow[Session[BaseConfig], Switch, None]):
+class BackToOverworld(Flow[Session[BaseConfig, RunFile], Switch, None]):
     """一直按 B 退出菜单、对话框，直到回到野外；在野餐里先收起野餐（野餐里按 B 退不出去）。
     中途到了主菜单马上按 B，不用等补按的间隔（野餐的间隔是 5 秒，按 B 时也跟着要等这么久）；
     按完只等野外和野餐，不看主菜单：主菜单关掉后约 0.3 秒才认得出野外，这中间再看一眼会多按一下 B。

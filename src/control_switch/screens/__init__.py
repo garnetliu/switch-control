@@ -7,7 +7,6 @@ from .black_screen import BlackScreen
 from .close_software_dialog import (
     CloseSoftwareDialog,
     CloseSoftwareDialogCloseSelected,
-    CloseSoftwareDialogGone,
 )
 from .game_opening import GameOpening
 from .home_menu import HomeMenu, HomeMenuGameRunning, HomeMenuGone
@@ -19,7 +18,6 @@ __all__ = [
     "BlackScreen",
     "CloseSoftwareDialog",
     "CloseSoftwareDialogCloseSelected",
-    "CloseSoftwareDialogGone",
     "GameOpening",
     "HomeMenu",
     "HomeMenuGameRunning",

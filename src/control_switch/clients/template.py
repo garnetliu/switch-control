@@ -7,16 +7,18 @@ import numpy as np
 
 
 class Template:
-    """一张参照图的 PNG：从 720p 截图上裁下来的图标、文字。
+    """一张参照图，大小和 720p 截图上的一样：图标、文字。
 
-    带透明通道的 PNG，透明通道存进 mask，比的时候只比不透明的像素，背景会变的图标用这个。
+    带透明通道的，透明通道存进 mask，比的时候只比不透明的像素，背景会变的图标用这个。
     """
 
-    def __init__(self, path: Path):
-        """读不出 path 时抛 ValueError。"""
-        image = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+    def __init__(self, source: Path | np.ndarray):
+        """source 是 PNG 的路径，或者已经读进来的图。读不出时抛 ValueError。"""
+        image = (
+            cv2.imread(str(source), cv2.IMREAD_UNCHANGED) if isinstance(source, Path) else source
+        )
         if image is None:
-            raise ValueError(f"无法读取模板 {path}")
+            raise ValueError(f"无法读取模板 {source}")
         self.bgr: np.ndarray
         # 不透明的像素是 255、透明的是 0；没有透明通道是 None
         self.mask: np.ndarray | None

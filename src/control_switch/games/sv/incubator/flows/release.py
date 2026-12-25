@@ -48,7 +48,7 @@ class Release(Flow[IncubatorSession, IncubatorSwitch, str]):
             raise RuntimeError("还没有读亲代，要先跑 initialize")
         # initialize 读亲代和换上的新亲代都读了全部，matched 一定有
         assert parent.matched is not None
-        read_all = parent.matched != self._sw.full_match
+        read_all = parent.matched != self._sw.run_file.full_match
         mons = self._read_box(slots, read_all=read_all)
 
         better: tuple[Cursor, Mon] | None = None

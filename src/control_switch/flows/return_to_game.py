@@ -6,6 +6,7 @@ from contextlib import contextmanager
 
 from control_switch.clients import (
     GameNotRunningError,
+    RunFile,
     ScreenMismatchError,
     Switch,
     WaitTimeoutError,
@@ -18,7 +19,7 @@ from .flow import Flow
 from .open_home import OpenHome
 
 
-class ReturnToGame(Flow[Session[BaseConfig], Switch, None]):
+class ReturnToGame(Flow[Session[BaseConfig, RunFile], Switch, None]):
     """按 HOME 到 HOME 菜单，再按 HOME 回到游戏；任何一步等超时，记日志后把 WaitTimeoutError 原样抛出去。
 
     它同时用来确认按键送得到：按了 HOME 画面不变，就报按键没送到。

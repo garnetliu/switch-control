@@ -2,7 +2,7 @@
 
 import logging
 
-from control_switch.clients import Switch
+from control_switch.clients import RunFile, Switch
 from control_switch.config import BaseConfig
 from control_switch.screens import (
     CloseSoftwareDialog,
@@ -16,7 +16,7 @@ from .flow import Flow
 from .open_home import OpenHome
 
 
-class RestartToTitle(Flow[Session[BaseConfig], Switch, None]):
+class RestartToTitle(Flow[Session[BaseConfig, RunFile], Switch, None]):
     """关掉游戏再重新打开，等到开场的彩色画面出现为止，不按键进游戏。
 
     做法：按 HOME 到 HOME 菜单，按 Y 切换用户，要先关掉正在运行的软件，确认框默认选中「关闭」，按 A；

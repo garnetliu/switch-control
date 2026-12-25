@@ -40,11 +40,11 @@ class ReadMon(Flow[IncubatorSession, IncubatorSwitch, Mon]):
         self, ability: str, nature: str, judgements: tuple[Judgement, ...]
     ) -> tuple[int, int, int, int]:
         """和目标一样的几项，见 Mon.matched。"""
-        sw = self._sw
-        pairs = list(zip(sw.iv_target, judgements, strict=True))
+        goal = self._sw.run_file
+        pairs = list(zip(goal.iv_target, judgements, strict=True))
         return (
-            int(bool(sw.ability_target) and sw.ability_target in ability),
+            int(bool(goal.ability_target) and goal.ability_target in ability),
             sum(target == word for target, word in pairs if target != Judgement.BEST),
-            int(not sw.nature_target or nature == sw.nature_target),
+            int(not goal.nature_target or nature == goal.nature_target),
             sum(target == word for target, word in pairs if target == Judgement.BEST),
         )
