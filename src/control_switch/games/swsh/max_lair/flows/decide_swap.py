@@ -23,8 +23,10 @@ class DecideSwap(Reader[int], Flow[MaxLairSession, MaxLairSwitch, bool]):
         """event 是抓到一只还是遇到研究员；place 是在哪里，写法和 PokemonData.events 的位置一样。"""
         Flow.__init__(self, sw, switch)
         Reader.__init__(self, switch, sw.run_file)
-        self._event: SwapEvent = event
         self._place = place
+        # swaps 里没有记的时候用：抓到的就是这一场的对手，研究员给的不知道是哪只
+        pokemon = sw.run_file.opponent if event == "catch" else ""
+        self._default = Swap(event, place, pokemon)
 
     def run(self) -> bool:
         run_file = self._sw.run_file
@@ -52,16 +54,15 @@ class DecideSwap(Reader[int], Flow[MaxLairSession, MaxLairSwitch, bool]):
         return taker
 
     def _find_swap(self) -> Swap:
-        """这一次能换上哪只，共用的数据里没有记的不知道是哪只。"""
-        # PyCharm 把 SwapEvent 认成 str，这一句不让它检查
-        # noinspection PyTypeChecker
+        """这一次能换上哪只，先查 swaps 里记的。"""
+        default = self._default
         return next(
             (
                 swap
                 for swap in self._sw.run_file.swaps
-                if (swap.event, swap.place) == (self._event, self._place)
+                if (swap.event, swap.place) == (default.event, default.place)
             ),
-            Swap(self._event, self._place, ""),
+            default,
         )
 
     def _log(self, swap: Swap, taker: int, machines: int) -> None:

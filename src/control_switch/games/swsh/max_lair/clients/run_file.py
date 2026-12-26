@@ -43,6 +43,10 @@ class MaxLairRunFile(RunFile):
     PLAYERS = 4
     # 一局里整个队伍一共倒下几次就输
     _LIVES = 4
+    # 赢了几场之后打首领
+    BOSS_WINS = 3
+    # 没认出来的宝可梦在文件里的写法
+    _UNKNOWN = "没认出来"
 
     SETTINGS: ClassVar[str] = (
         '# 用什么连接组队："local" 本地连接，"online" 互联网\n'
@@ -105,6 +109,13 @@ class MaxLairRunFile(RunFile):
         assert self.round is not None
         return self._LIVES - sum(self.round.faints)
 
+    @property
+    def opponent(self) -> str:
+        """现在这一场的对手，中文名，没认出来、还没记的是空的。"""
+        assert self.round is not None
+        name = "".join(self.round.opponents[self.round.wins : self.round.wins + 1])
+        return "" if name == self._UNKNOWN else name
+
     def is_host(self, machine: str) -> bool:
         """machine 是不是房主：team 的第一台。"""
         return machine == self.team[0]
@@ -164,9 +175,10 @@ class MaxLairRunFile(RunFile):
         if plan is None or not self.is_reader(machine):
             return
         if self.record is None or plan.boss != self.round_boss:
-            self.record = Record()
+            new_record = Record()
+            self.record = new_record
             self._delete_table("record")
-            self._update_table("record", asdict(self.record))
+            self._update_table("record", asdict(new_record))
         self._update_round(boss=plan.boss, team=plan.team)
         if plan.route is not None:
             self.save_route(machine, plan.route)
@@ -185,8 +197,9 @@ class MaxLairRunFile(RunFile):
     def _update_round(self, **changes: Any) -> None:
         """改这一局的数据，changes 是 Round 的字段。"""
         assert self.round is not None
-        self.round = replace(self.round, **changes)
-        values = asdict(self.round)
+        new_round = replace(self.round, **changes)
+        self.round = new_round
+        values = asdict(new_round)
         self._update_table("round", {key: values[key] for key in changes})
 
     def update_machine(self, machine: str, **changes: Any) -> None:
@@ -198,7 +211,7 @@ class MaxLairRunFile(RunFile):
     def add_used_pokemon(self, machine: str, name: str) -> None:
         """machine 换上了 name（中文名），记在用过的宝可梦最后面；name 是空的是没认出来，也要记，才知道换了几次。"""
         used = self.machine(machine).used_pokemon
-        self.update_machine(machine, used_pokemon=(*used, name or "没认出来"))
+        self.update_machine(machine, used_pokemon=(*used, name or self._UNKNOWN))
 
     def save_swap_taker(self, machine: str, taker: int | None) -> None:
         """记下由队伍里第几个位置换，没有人换是 0。不写进文件。不由这台算的 taker 是 None。"""
@@ -219,18 +232,40 @@ class MaxLairRunFile(RunFile):
             )
         )
 
+    def save_hps(self, machine: str, hps: Mapping[int, float | None]) -> None:
+        """记下队伍里每个位置的血量比例，没读到的是 None，不改。"""
+        if not self.is_reader(machine):
+            return
+        assert self.round is not None
+        self._update_round(
+            team=tuple(
+                member if (hp := hps[member.position]) is None else replace(member, hp=hp)
+                for member in self.round.team
+            )
+        )
+
     def save_opponent(self, machine: str, name: str) -> None:
         """记下现在这一场的对手（中文名），写进日志，已经记过的换掉；name 是空的是没认出来。"""
         if not self.is_reader(machine):
             return
         assert self.round is not None
-        unknown = "没认出来"
         # 前面有哪一场没记过的，补上，不然和第几场对不上
         before = self.round.opponents[: self.round.wins]
-        missing = (unknown,) * (self.round.wins - len(before))
-        self._update_round(opponents=(*before, *missing, name or unknown))
+        missing = (self._UNKNOWN,) * (self.round.wins - len(before))
+        self._update_round(opponents=(*before, *missing, name or self._UNKNOWN))
         if name:
             logging.info(f"第 {self.round.wins + 1} 场的对手是{name}")
+
+    def add_win(self, machine: str) -> None:
+        """现在这一场打赢了，也抓到了。"""
+        if not self.is_reader(machine):
+            return
+        assert self.round is not None
+        self._update_round(wins=self.round.wins + 1)
+        if self.record is not None:
+            caught_total = self.record.caught_total + 1
+            self.record = replace(self.record, caught_total=caught_total)
+            self._update_table("record", {"caught_total": caught_total})
 
     def add_faint(self, machine: str) -> None:
         """现在这一场又倒下了一只，写进日志。"""

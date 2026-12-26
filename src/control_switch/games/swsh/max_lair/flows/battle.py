@@ -27,9 +27,6 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
     每台机器都要跑，共用的数据只由一台机器写。
     """
 
-    # 赢了几场之后打首领
-    _BOSS_WINS = 3
-
     def __init__(self, sw: MaxLairSession, switch: MaxLairSwitch):
         super().__init__(sw, switch)
         run_file = sw.run_file
@@ -144,7 +141,7 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
         认出来的和 main.toml 里记的比，不一样记警告，没记的不比。
         """
         wins = self._round.wins
-        is_boss = wins == self._BOSS_WINS
+        is_boss = wins == self._sw.run_file.BOSS_WINS
         title = "首领" if is_boss else "对手"
         pool = self._sw.pokemon.bosses if is_boss else self._sw.pokemon.rentals
         name = menu.opponent(pokemon.card_name for pokemon in pool.values())
