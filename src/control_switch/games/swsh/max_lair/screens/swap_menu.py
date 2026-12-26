@@ -12,7 +12,7 @@ class SwapMenu(LargeDialogMenu):
 
     description = "抓到之后问换不换"
     # 刚出来时左边的四只还在动
-    stable_for = 0.5
+    stable_count = 3
     ITEMS = 2
     # 箭头左右晃，实测占 x 676～730、y 545～595（720p），四周留 5 像素
     FIRST_ARROW: Rect = ((671 / 1280, 540 / 720), (735 / 1280, 600 / 720))

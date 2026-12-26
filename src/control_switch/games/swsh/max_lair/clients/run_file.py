@@ -15,6 +15,7 @@ from control_switch.clients import RunFile, RunFileError
 from ..types import (
     BALLS,
     CONNECTIONS,
+    CaughtPokemon,
     Connection,
     MachineData,
     Member,
@@ -57,7 +58,7 @@ class MaxLairRunFile(RunFile):
         "# 每台机器自己的数据，可以不填\n"
         "# 一台机器写一段，把 xxxx 换成上面 team 里的机器名，例如 [machines.living]；有几台就复制几段\n"
         "[machines.xxxx]\n"
-        "# 极矿石的数量，脚本读到了会改成读到的；小于 50 不用 keep path\n"
+        "# 极矿石的数量，脚本读到了会改成读到的；房主的小于 50 不用 keep path\n"
         "ore = 100\n"
         "# 抓 boss 用什么球，还有几个；脚本读到了会改成读到的，少于 10 个会提醒\n"
         'boss_ball = "究极球"\n'
@@ -67,19 +68,16 @@ class MaxLairRunFile(RunFile):
         "pokemon_ball_count = 100\n"
     )
 
-    # 上次没打完的那一局，没有是 None。启动后不变：几台机器启动有快有慢，慢的那台看的时候，
-    # round 可能已经是新的一局
-    unfinished_round: Round | None
-    # 正在打的这一局
-    round: Round | None
+    # 正在打的这一局，启动时是上一次的，还没开始过是空的
+    round: Round
     # 这一局的路线图和选的路线，还不知道是 None
     route: Route | None
     # 路上依次可以换宝可梦的地方，按 seed 算的才有。后面的是按前面算出来的换不换推的；组队时的还没在真机上核对过
     swaps: tuple[Swap, ...]
     # 租借宝可梦的中文名 → 打这一局的首领的分，每台机器选首发时看它。按 seed 算的一次有六只，没算的看到一只算一只
     starters: dict[str, float]
-    # 战绩，一局都没开始过是 None
-    record: Record | None
+    # 战绩，一局都没开始过是空的
+    record: Record
 
     def __init__(self, directory: Path):
         super().__init__(directory)
@@ -92,33 +90,51 @@ class MaxLairRunFile(RunFile):
         self.link_code = ""
         # 刚抓到的、研究员给的由队伍里第几个位置换，从 1 开始，没有人换是 0。每次都重新算
         self.swap_taker = 0
+        # 机器名 → 它这一局查闪光的结果，按抓到的先后，打完一局时每台自己记，一只没抓的没有
+        self.shiny_checks: dict[str, tuple[CaughtPokemon, ...]] = {}
+        # 下一局用不用 keep path 和原因，写战报用
+        self.keep_path_reason = ""
 
     @property
     def round_boss(self) -> str:
         """这一局实际打的首领，中文名，不知道是谁是空的。"""
-        return "" if self.round is None else self.round.boss
+        return self.round.boss
 
     @property
     def chosen_boss(self) -> str:
         """这一局房主在菜单里选的首领，中文名，选了「不指定」是空的。"""
-        return "" if self.round is None else self.round.chosen_boss
+        return self.round.chosen_boss
+
+    @property
+    def won(self) -> bool:
+        """这一局是不是赢了：首领也打赢了。"""
+        return self.round.wins > self.BOSS_WINS
+
+    @property
+    def chosen_route(self) -> Route:
+        """这一局的路线图和选的路线，选好首发之后才能用。"""
+        assert self.route is not None
+        return self.route
 
     @property
     def lives_left(self) -> int:
         """这一局整个队伍还能倒下几次。"""
-        assert self.round is not None
         return self._LIVES - sum(self.round.faints)
 
     @property
     def opponent(self) -> str:
         """现在这一场的对手，中文名，没认出来、还没记的是空的。"""
-        assert self.round is not None
         name = "".join(self.round.opponents[self.round.wins : self.round.wins + 1])
         return "" if name == self._UNKNOWN else name
 
+    @property
+    def host(self) -> str:
+        """房主：team 的第一台。"""
+        return self.team[0]
+
     def is_host(self, machine: str) -> bool:
-        """machine 是不是房主：team 的第一台。"""
-        return machine == self.team[0]
+        """machine 是不是房主。"""
+        return machine == self.host
 
     def is_reader(self, machine: str) -> bool:
         """只要一台读的数据，是不是由 machine 读：team 里第一台能读内存的，都不能就是房主。"""
@@ -137,11 +153,13 @@ class MaxLairRunFile(RunFile):
 
         不清的：每台机器的极矿石、用什么球、球的数量。
         """
-        # 要清的都是所有机器共用的，只由房主清一次，别的机器什么都不做
+        # 只清自己的：别的机器可能还没离开上一局，还要用
+        self.shiny_checks.pop(machine, None)
+        # 下面要清的都是所有机器共用的，只由房主清一次
         if not self.is_host(machine):
             return
         # 上一局用了 keep path 的留着，这一局接着用
-        if self.record is None or not self.record.keep_path:
+        if not self.record.keep_path:
             self._clear_route()
 
         for name in list(self.machines):
@@ -153,6 +171,11 @@ class MaxLairRunFile(RunFile):
         self.round = new_round
         self._update_table("round", asdict(new_round))
 
+    def save_step(self, machine: str, step: str) -> None:
+        """记下现在打到哪一步，step 是步骤名。"""
+        if self.is_reader(machine):
+            self._update_round(step=step)
+
     def save_chosen_boss(self, machine: str, boss: str) -> None:
         """记下房主在菜单里选的首领，中文名，空的是「不指定」。每台机器都调，machine 是哪台在调。
 
@@ -162,9 +185,8 @@ class MaxLairRunFile(RunFile):
         if not self.is_host(machine):
             return
         self._update_round(chosen_boss=boss)
-        if self.record is not None and self.record.keep_path and boss != self.round_boss:
-            self.record = replace(self.record, keep_path=False)
-            self._update_table("record", {"keep_path": False})
+        if self.record.keep_path and boss != self.round_boss:
+            self._update_record(keep_path=False, path_results=())
             self._clear_route()
 
     def save_plan(self, machine: str, plan: Plan | None) -> None:
@@ -174,7 +196,7 @@ class MaxLairRunFile(RunFile):
         """
         if plan is None or not self.is_reader(machine):
             return
-        if self.record is None or plan.boss != self.round_boss:
+        if plan.boss != self.round_boss:
             new_record = Record()
             self.record = new_record
             self._delete_table("record")
@@ -196,11 +218,17 @@ class MaxLairRunFile(RunFile):
 
     def _update_round(self, **changes: Any) -> None:
         """改这一局的数据，changes 是 Round 的字段。"""
-        assert self.round is not None
         new_round = replace(self.round, **changes)
         self.round = new_round
         values = asdict(new_round)
         self._update_table("round", {key: values[key] for key in changes})
+
+    def _update_record(self, **changes: Any) -> None:
+        """改战绩，changes 是 Record 的字段。"""
+        new_record = replace(self.record, **changes)
+        self.record = new_record
+        values = asdict(new_record)
+        self._update_table("record", {key: values[key] for key in changes})
 
     def update_machine(self, machine: str, **changes: Any) -> None:
         """改 machine 自己的数据，changes 是 MachineData 的字段，值是 None 的是没读到，不改。"""
@@ -222,7 +250,6 @@ class MaxLairRunFile(RunFile):
         """swap_taker 那个位置换上了 name（中文名），满血。"""
         if not self.is_reader(machine):
             return
-        assert self.round is not None
         self._update_round(
             team=tuple(
                 Member(member.position, name, hp=1.0)
@@ -236,7 +263,6 @@ class MaxLairRunFile(RunFile):
         """记下队伍里每个位置的血量比例，没读到的是 None，不改。"""
         if not self.is_reader(machine):
             return
-        assert self.round is not None
         self._update_round(
             team=tuple(
                 member if (hp := hps[member.position]) is None else replace(member, hp=hp)
@@ -248,7 +274,6 @@ class MaxLairRunFile(RunFile):
         """记下现在这一场的对手（中文名），写进日志，已经记过的换掉；name 是空的是没认出来。"""
         if not self.is_reader(machine):
             return
-        assert self.round is not None
         # 前面有哪一场没记过的，补上，不然和第几场对不上
         before = self.round.opponents[: self.round.wins]
         missing = (self._UNKNOWN,) * (self.round.wins - len(before))
@@ -257,21 +282,44 @@ class MaxLairRunFile(RunFile):
             logging.info(f"第 {self.round.wins + 1} 场的对手是{name}")
 
     def add_win(self, machine: str) -> None:
-        """现在这一场打赢了，也抓到了。"""
+        """现在这一场打赢了。"""
+        if self.is_reader(machine):
+            self._update_round(wins=self.round.wins + 1)
+
+    def add_caught(self, machine: str, name: str) -> None:
+        """记下这一场抓到了 name，没认出来是空的。"""
         if not self.is_reader(machine):
             return
-        assert self.round is not None
-        self._update_round(wins=self.round.wins + 1)
-        if self.record is not None:
-            caught_total = self.record.caught_total + 1
-            self.record = replace(self.record, caught_total=caught_total)
-            self._update_table("record", {"caught_total": caught_total})
+        self._update_round(caught=(*self.round.caught, name or self._UNKNOWN))
+        self._update_record(caught_total=self.record.caught_total + 1)
+
+    def finish_round(self, machine: str, keep_path: bool, reason: str) -> None:
+        """这一局打完了：战绩加上这一局赢没赢、出的闪光，记下下一局用不用 keep path 和原因。要等每台都记好 shiny_checks 再调。"""
+        if not self.is_reader(machine):
+            return
+        self.keep_path_reason = reason
+        results = (*self.record.results, self.won)
+        self._update_record(
+            results=results,
+            keep_path=keep_path,
+            path_results=(*self.record.path_results, self.won) if keep_path else (),
+            shinies=(*self.record.shinies, *self._round_shinies(len(results))),
+        )
+
+    def _round_shinies(self, round_number: int) -> list[Shiny]:
+        """这一局每台机器出的闪光，round_number 是第几局。"""
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        return [
+            Shiny(now, name, round_number, battle, pokemon.name)
+            for name, checks in self.shiny_checks.items()
+            for battle, pokemon in enumerate(checks, start=1)
+            if pokemon.is_shiny
+        ]
 
     def add_faint(self, machine: str) -> None:
         """现在这一场又倒下了一只，写进日志。"""
         if not self.is_reader(machine):
             return
-        assert self.round is not None
         faints = list(self.round.faints)
         # 前面没倒下过的场次、这一场第一次倒下的，先补 0
         faints += [0] * (self.round.wins + 1 - len(faints))
@@ -283,7 +331,6 @@ class MaxLairRunFile(RunFile):
         """记下路上的研究员给了哪只、给了谁，写进日志。"""
         if not self.is_reader(machine):
             return
-        assert self.round is not None
         self._update_round(gifts=(*self.round.gifts, gift))
         logging.info(f"{gift.place} 的研究员把{gift.pokemon}给了{gift.trainer}")
 
@@ -361,11 +408,10 @@ class MaxLairRunFile(RunFile):
                 round_["team"] = tuple(Member(**member) for member in round_["team"])
             if "gifts" in round_:
                 round_["gifts"] = tuple(ScientistGift(**gift) for gift in round_["gifts"])
-            self.unfinished_round = Round(**round_) if round_ else None
-            self.round = self.unfinished_round
+            self.round = Round(**round_) if round_ else Round(step="", wins=0, started=0.0)
             self.route = self._load_route(route) if route else None
             self.swaps = tuple(map(self._load_swap, settings.get("swaps", ())))
-            self.record = Record(**record) if record else None
+            self.record = Record(**record)
         except (KeyError, TypeError) as error:
             raise RunFileError(f"{self.path} 格式不对：{error}") from None
         self.starters = self._table(settings, "starters")

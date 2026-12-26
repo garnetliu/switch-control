@@ -14,7 +14,7 @@ class TargetMenu(Screen):
 
     description = "选招式的对象"
     # 卡片刚出来时半透明，看不出能不能选
-    stable_for = 0.6
+    stable_count = 3
     # 每张卡片左边找光标的范围：对手、自己和队友从左到右
     ARROWS: tuple[Rect, ...] = (
         ((0.346, 0.34), (0.41, 0.455)),

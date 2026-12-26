@@ -10,4 +10,4 @@ class PokemonAppeared(DialogBattle):
     TEXTS = ("出现了",)
     # 从抓完第三只到首领出现，旧日志里最长 80 秒；中间的画面不按的话还要等倒计时
     timeout = 180.0
-    interval = 1.0
+    interval = 0.3

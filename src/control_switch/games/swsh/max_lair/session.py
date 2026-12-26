@@ -1,5 +1,7 @@
 """MaxLairSession：极巨大冒险这次运行的状态。"""
 
+import logging
+from collections.abc import Sequence
 from pathlib import Path
 
 from control_switch.session import Session
@@ -19,6 +21,13 @@ class MaxLairSession(Session[MaxLairConfig, MaxLairRunFile]):
         """叫停所有机器，在等别的机器的也打断。"""
         super().cancel(reason)
         self.run_file.all_ready.abort()
+
+    def notify(self, text: str, *, everyone: bool = False, images: Sequence[bytes] = ()) -> None:
+        """发到 Discord，参数和 Discord.send 一样。发不出去只写日志，照常往下打。"""
+        try:
+            self.discord.send(text, everyone=everyone, images=images)
+        except RuntimeError:
+            logging.exception("Discord 发不出去")
 
     def _create_config(self) -> MaxLairConfig:
         return MaxLairConfig()

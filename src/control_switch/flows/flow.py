@@ -132,11 +132,11 @@ class Flow[SessionT: Session[BaseConfig, RunFile], SwitchT: Switch, T](ABC):
     ) -> tuple[ScreenT | None, list[Screenshot]]:
         """看一眼现在是 screens 里的哪个画面，返回（这个画面，没有是 None；这次截到的图）。
 
-        截一张图交给每个画面；有画面满足了、还没连续满足够自己的 stable_for，就隔 config.capture_interval 接着截，
+        截一张图交给每个画面；有画面满足了、还没连续满足够自己的 stable_count 张，就隔 config.capture_interval 接着截，
         直到有一个满足够了（返回它，几个同时够了取排在前面的），或者一个满足的都没有了（返回 None）。
         """
-        # 和 screens 一一对应：从哪张图的时间开始连续满足，没在满足是 None
-        since: list[float | None] = [None] * len(screens)
+        # 和 screens 一一对应：已经连续满足了几张
+        counts = [0] * len(screens)
         screenshots: list[Screenshot] = []
         while True:
             screenshot = self._grab()
@@ -144,12 +144,10 @@ class Flow[SessionT: Session[BaseConfig, RunFile], SwitchT: Switch, T](ABC):
             holding = False
             for index, screen in enumerate(screens):
                 if not screen.matches(screenshot):
-                    since[index] = None
+                    counts[index] = 0
                     continue
-                start = since[index]
-                if start is None:
-                    start = since[index] = screenshot.time
-                if screenshot.time - start >= screen.stable_for:
+                counts[index] += 1
+                if counts[index] >= screen.stable_count:
                     return screen, screenshots
                 holding = True
             if not holding:

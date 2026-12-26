@@ -40,7 +40,6 @@ class DecideSwap(Reader[int], Flow[MaxLairSession, MaxLairSwitch, bool]):
 
     def _read_screen(self) -> int:
         run_file, data = self._sw.run_file, self._sw.pokemon
-        assert run_file.round is not None
         swap = self._find_swap()
         machines = len(run_file.team)
         taker = Planner(data).swap_taker(

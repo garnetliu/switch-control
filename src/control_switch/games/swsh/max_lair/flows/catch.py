@@ -29,19 +29,19 @@ class Catch(Flow[MaxLairSession, MaxLairSwitch, str]):
     def __init__(self, sw: MaxLairSession, switch: MaxLairSwitch):
         super().__init__(sw, switch)
         run_file = sw.run_file
-        if run_file.round is None:
-            raise RuntimeError("还没有开始一局，不能抓")
         self._wins = run_file.round.wins
         # 刚抓到的，中文名，没认出来是空的
         self._caught = run_file.opponent
         self._is_boss = self._wins == run_file.BOSS_WINS
 
     def run(self) -> str:
+        self._sw.run_file.save_step(self._switch.name, "catch")
         logging.info(f"catch => 第 {self._wins + 1} 场")
+        run_file = self._sw.run_file
         self._throw_ball()
+        run_file.add_caught(self._switch.name, self._caught)
         if not self._is_boss:
             self._swap()
-        run_file = self._sw.run_file
         run_file.add_win(self._switch.name)
         # 下一步要看打赢了几场，等记好了再走
         run_file.all_ready.wait()
@@ -137,7 +137,4 @@ class Catch(Flow[MaxLairSession, MaxLairSwitch, str]):
     @property
     def _place(self) -> str:
         """现在在哪里，写法和 PokemonData.events 的位置一样：打赢的这一层的节点。"""
-        route = self._sw.run_file.route
-        if route is None:
-            raise RuntimeError("还没有路线图，不知道在哪里")
-        return f"{self._wins + 1}-{route.path[self._wins]}"
+        return f"{self._wins + 1}-{self._sw.run_file.chosen_route.path[self._wins]}"

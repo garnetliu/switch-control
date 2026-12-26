@@ -121,7 +121,7 @@ class Release(Flow[IncubatorSession, IncubatorSwitch, str]):
             f"{self._switch.name} 孵蛋孵出闪光{mon.name}（{mon.nature}，{mon.ability}，{ivs}V），"
             f"会放到盒子 {self._switch.boxes.keep}",
             everyone=True,
-            image=picture,
+            images=(picture,),
         )
 
     def _keep(self, keeps: list[tuple[Cursor, Mon]]) -> None:

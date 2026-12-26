@@ -11,7 +11,7 @@ class ActionChosen(DialogBlackAll):
 
     description = "这一回合选好了"
     # 对话框刚出来时有一会儿没有字，看不出是不是「无法使出」
-    stable_for = 0.5
+    stable_count = 3
     # 要等全部人选好；有人极巨化时，截图上隔 24 秒才出现对话框
     timeout = 180.0
     interval = 2.0

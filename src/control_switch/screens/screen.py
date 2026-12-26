@@ -18,8 +18,8 @@ class Screen(ABC):
 
     # 这个画面是什么：超时的报错和存图时检查过的区域旁边写的说明
     description: str
-    # 要连续满足多久才算等到，秒。0 是第一次满足就算
-    stable_for: float = 0.0
+    # 要连续几张截图都满足才算等到。1 是第一张满足就算
+    stable_count: int = 1
     # 等这个画面最多几秒，超时抛 WaitTimeoutError
     timeout: float = 60.0
     # 按键之后最多看几秒画面，还没等到就补按（press_until 用）。要比画面出来的时间长，不然第一下生效了还补按
@@ -32,7 +32,7 @@ class Screen(ABC):
         """这张截图满不满足这个类的条件，只看这一张。子类必须实现，只给 matches 用。"""
 
     def matches(self, screenshot: Screenshot) -> bool:
-        """这一张截图是不是这个画面，只看这一张。连续满足 stable_for 秒的计时在 Flow 里。是的话记下这张图。"""
+        """这一张截图是不是这个画面，只看这一张。连续满足 stable_count 张在 Flow 里数。是的话记下这张图。"""
         if not self._check(screenshot):
             return False
         self._screenshot = screenshot

@@ -106,5 +106,5 @@ class Check(Flow[OutbreakSession, Switch, str | None]):
             f"{self._switch.name} 大量出现刷到闪光的{pokemon.name}（{gender}，体型 {pokemon.scale}，证章 {ribbons}）。"
             "地图上的目的地标记设在它的位置，红色箭头指着它的方向，已经存档，脚本停了。",
             everyone=True,
-            image=map_picture,
+            images=(map_picture,),
         )

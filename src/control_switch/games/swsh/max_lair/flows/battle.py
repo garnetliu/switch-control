@@ -30,14 +30,13 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
     def __init__(self, sw: MaxLairSession, switch: MaxLairSwitch):
         super().__init__(sw, switch)
         run_file = sw.run_file
-        if run_file.round is None:
-            raise RuntimeError("还没有开始一局，不能战斗")
         self._round = run_file.round
         self._war = War(sw.pokemon, self._own(), self._teammates())
         # 战斗里最近的一句话
         self._text = ""
 
     def run(self) -> str:
+        self._sw.run_file.save_step(self._switch.name, "battle")
         logging.info(f"battle => 第 {self._round.wins + 1} 场")
         step = "battle"
         while step == "battle":
@@ -173,7 +172,7 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
 
     def _chosen_opponent(self) -> str:
         """路线图上这一场选的是哪只，中文名，不知道是空的。"""
-        route, wins = self._sw.run_file.route, self._round.wins
-        if route is None or wins >= len(route.path):
+        route, wins = self._sw.run_file.chosen_route, self._round.wins
+        if wins >= len(route.path):
             return ""
         return route.nodes[wins][route.path[wins]].pokemon

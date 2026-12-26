@@ -12,7 +12,7 @@ class LobbyGone(Lobby):
     # 组队时要等到倒计时结束，一共 3 分钟
     timeout = 200.0
     # 画面切换时标题会闪一下
-    stable_for = 1.0
+    stable_count = 3
 
     def _check(self, screenshot: Screenshot) -> bool:
         return not super()._check(screenshot)

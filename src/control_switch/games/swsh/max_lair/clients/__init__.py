@@ -3,6 +3,7 @@
 from .planner import Planner, War
 from .pokemon_data import PokemonData
 from .reader import Reader
+from .round_report import RoundReport
 from .run_file import MaxLairRunFile
 from .switch import MaxLairSwitch
 
@@ -12,5 +13,6 @@ __all__ = [
     "Planner",
     "PokemonData",
     "Reader",
+    "RoundReport",
     "War",
 ]

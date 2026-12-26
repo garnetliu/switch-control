@@ -22,7 +22,7 @@ from ..screens import (
     ScientistMenuGone,
 )
 from ..session import MaxLairSession
-from ..types import Route, ScientistGift
+from ..types import ScientistGift
 from .decide_swap import DecideSwap
 
 
@@ -35,9 +35,7 @@ class Path(Flow[MaxLairSession, MaxLairSwitch, str]):
     def __init__(self, sw: MaxLairSession, switch: MaxLairSwitch):
         super().__init__(sw, switch)
         run_file = sw.run_file
-        if run_file.route is None or run_file.round is None:
-            raise RuntimeError("还没有路线图，不能往前走")
-        self._route: Route = run_file.route
+        self._route = run_file.chosen_route
         # 起点、三层、首领各在第几列
         columns = (0, *self._route.path, 0)
         # 现在在第几层第几列、要走到第几列
@@ -47,6 +45,7 @@ class Path(Flow[MaxLairSession, MaxLairSwitch, str]):
         self._chosen = False
 
     def run(self) -> str:
+        self._sw.run_file.save_step(self._switch.name, "path")
         logging.info(f"path => 从第 {self._start[0]} 层第 {self._start[1] + 1} 列往前走")
         step = "path"
         while step == "path":

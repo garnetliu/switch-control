@@ -10,7 +10,7 @@ class ScientistMenuGone(ScientistMenu):
 
     description = "回答完研究员"
     # 偶尔一张图认不出来不算
-    stable_for = 0.5
+    stable_count = 3
     interval = 1.0
 
     def _check(self, screenshot: Screenshot) -> bool:

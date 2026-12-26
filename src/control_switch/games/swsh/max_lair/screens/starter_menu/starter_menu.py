@@ -37,7 +37,7 @@ class StarterMenu(Starter, LargeDialogMenu):
         if chosen is not None:
             self.description = f"选上了{chosen}"
             # 按 A 时卡片会缩小一下，名字会读错一两张，不算
-            self.stable_for = 0.5
+            self.stable_count = 3
 
     def name(self, item: int) -> str:
         """第 item 张卡片上读到的名字，原样返回，可能有读错的字。"""

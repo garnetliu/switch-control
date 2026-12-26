@@ -2,22 +2,20 @@
 
 import logging
 
-from control_switch.clients import FlowError, WaitTimeoutError
+from control_switch.clients import WaitTimeoutError
 from control_switch.flows import Flow, RestartGame, ReturnToGame
 from control_switch.games.swsh.screens import DialogWhiteGone
 
 from ..clients import MaxLairSwitch
 from ..screens import (
     BattleMenu,
-    InternetConnecting,
-    InternetMenu,
-    InternetMenuGone,
     PokemonAppeared,
     Researcher,
     ResearcherMenu,
     SelectPokemonMenu,
 )
 from ..session import MaxLairSession
+from .connect_internet import ConnectInternet
 from .game_name import GameName
 
 
@@ -43,7 +41,7 @@ class Initialize(Flow[MaxLairSession, MaxLairSwitch, str]):
         1. 站在研究员面前：开新的一局，返回 join。
         2. 首领出现或者战斗菜单：看 main.toml 里的记录能不能接着打（_resume_battle）。
         3. 选要带走的宝可梦：返回 select_pokemon。
-        4. 都等不到：有没打完的一局就重启游戏，重新开始，返回 join；没有的抛 WaitTimeoutError。
+        4. 都等不到：main.toml 里记着打过的就重启游戏，重新开始，返回 join；一局都没开始过的抛 WaitTimeoutError。
         """
         controller = self._switch.controller
         try:
@@ -55,7 +53,7 @@ class Initialize(Flow[MaxLairSession, MaxLairSwitch, str]):
                 SelectPokemonMenu(),
             )
         except WaitTimeoutError:
-            if self._sw.run_file.unfinished_round is None:
+            if not self._sw.run_file.round.step:
                 raise
             return self._restart()
         logging.info(f"现在的画面是{reached.description}")
@@ -68,13 +66,12 @@ class Initialize(Flow[MaxLairSession, MaxLairSwitch, str]):
     def _start_join(self) -> str:
         """确认站在研究员面前、能对话，要联网的连接互联网，返回 join。"""
         self._check_researcher()
-        self._connect_internet()
+        ConnectInternet(self._sw, self._switch).run()
         return "join"
 
     def _resume_battle(self) -> str:
         """正在战斗：main.toml 里记着打赢了第三场、只剩首领的，接着打，返回 battle；别的重启游戏，返回 join。"""
-        unfinished = self._sw.run_file.unfinished_round
-        if unfinished is not None and unfinished.wins == self.RESUME_WINS:
+        if self._sw.run_file.round.wins == self.RESUME_WINS:
             logging.info("上一局没打完，打赢了 3 场，接着打首领")
             return "battle"
         return self._restart()
@@ -94,21 +91,3 @@ class Initialize(Flow[MaxLairSession, MaxLairSwitch, str]):
         self.press_until(lambda: controller.click("A", 0), ResearcherMenu())
         self.press_until(lambda: controller.click("B", 0), DialogWhiteGone())
         logging.info("在研究员面前，可以对话")
-
-    def _connect_internet(self) -> None:
-        """用互联网组队时才连接，本地连接的什么都不做。能读内存的机器（破解的）不能联网，抛 FlowError。
-
-        从研究员面前开始：按 Y 打开 Y 通信，还是本地连接的按 + 连接互联网，一直按 B 退出来。
-        只管按键，不检查连上了没有：没开通 Nintendo Switch Online 的会弹出提示，也按 B 关掉。
-        """
-        if self._sw.run_file.connection != "online":
-            return
-        if self._switch.memory is not None:
-            raise FlowError(f"{self._switch.name} 是破解的，不能连接互联网", self._grab())
-        click = self._switch.controller.click
-        internet_menu = self.press_until(lambda: click("Y", 0), InternetMenu())
-        if internet_menu.is_local():
-            self.press_until(lambda: click("PLUS", 0), InternetConnecting())
-        # 正在连接时按 B 没有反应，连完了才退得出来
-        self.press_until(lambda: click("B", 0), InternetMenuGone())
-        logging.info("按过连接互联网了，没有检查连上了没有")

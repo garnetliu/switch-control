@@ -90,6 +90,8 @@ class Round:
     boss: str = ""
     # 每一场的对手，中文名，第 4 场是首领；战斗开头记，没认出来的是「没认出来」
     opponents: tuple[str, ...] = ()
+    # 依次抓到的，中文名，没认出来的是「没认出来」
+    caught: tuple[str, ...] = ()
     # 每一场倒下了几次，还没有倒下过的场次不写
     faints: tuple[int, ...] = ()
     # 现在队伍里的四只，按位置排，还不知道是空的
@@ -166,11 +168,23 @@ class Plan(NamedTuple):
     swaps: tuple[Swap, ...] = ()
 
 
+class CaughtPokemon(NamedTuple):
+    """一台机器在资料页上看到的一只抓到的宝可梦。"""
+
+    # 画面上写的名字
+    name: str
+    is_shiny: bool
+    # 资料页上星星那一块有颜色的占多少，0 到 1
+    star_ratio: float
+
+
 @dataclass(frozen=True)
 class Shiny:
     """出过的一只闪光。"""
 
     time: str
+    # 哪台机器出的，同一只在别的机器上不一定是闪光
+    machine: str
     # 第几局、第几场抓到的，都从 1 开始
     round: int
     battle: int
@@ -185,6 +199,8 @@ class Record:
     keep_path: bool = False
     # 每一局赢没赢
     results: tuple[bool, ...] = ()
+    # 正在用 keep path 的路线图每一局赢没赢，决定用它的那一局算第一局；没有用是空的
+    path_results: tuple[bool, ...] = ()
     # 一共抓到多少只
     caught_total: int = 0
     shinies: tuple[Shiny, ...] = ()
@@ -204,6 +220,18 @@ class MachineData:
     pokemon_ball_count: int = 100
     # 这一局用过哪些宝可梦，中文名，按使用的先后，第一个是首发，最后一个是现在用的；还没选首发是空的
     used_pokemon: tuple[str, ...] = ()
+
+    @property
+    def balls(self) -> tuple[tuple[str, int], ...]:
+        """抓 boss 和抓普通的宝可梦用的球，各还有几个。两个是同一种球、数量也一样时只有一个。"""
+        return tuple(
+            dict.fromkeys(
+                (
+                    (self.boss_ball, self.boss_ball_count),
+                    (self.pokemon_ball, self.pokemon_ball_count),
+                )
+            )
+        )
 
 
 @dataclass(frozen=True)

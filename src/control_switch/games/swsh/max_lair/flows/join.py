@@ -74,29 +74,21 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
     def _log_items(self) -> None:
         """把极矿石、抓 boss 和抓普通的宝可梦用的球还有多少写进日志；少了的再写一条警告，并且发到 Discord。"""
         data = self._sw.run_file.machine(self._switch.name)
-        # 两个设置是同一种球、数量也一样时只写一次
-        balls = dict.fromkeys(
-            (
-                (data.boss_ball, data.boss_ball_count),
-                (data.pokemon_ball, data.pokemon_ball_count),
-            )
-        )
         logging.info(
-            "，".join((f"极矿石 {data.ore} 个", *(f"{ball} {count} 个" for ball, count in balls)))
+            "，".join(
+                (f"极矿石 {data.ore} 个", *(f"{ball} {count} 个" for ball, count in data.balls))
+            )
         )
         config = self._sw.config
         low = [f"极矿石只剩 {data.ore} 个"] if data.ore < config.min_ore else []
-        low += [f"{ball}只剩 {count} 个" for ball, count in balls if count < config.min_balls]
+        low += [f"{ball}只剩 {count} 个" for ball, count in data.balls if count < config.min_balls]
         if low:
             self._warn(f"{self._switch.name} 的{'，'.join(low)}")
 
     def _warn(self, text: str) -> None:
-        """写警告，发到 Discord。发不出去只写日志，这一局照常打。"""
+        """写警告，发到 Discord。"""
         logging.warning(text)
-        try:
-            self._sw.discord.send(text, everyone=True)
-        except RuntimeError:
-            logging.exception("提醒发不出去")
+        self._sw.notify(text, everyone=True)
 
     def _choose_boss(self) -> None:
         """选好神兽，保存，进大厅。房主选了哪只记进 main.toml。

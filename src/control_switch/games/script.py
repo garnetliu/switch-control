@@ -225,7 +225,7 @@ class Script[SessionT: Session[BaseConfig, RunFile], SwitchT: Switch](ABC):
             self.sw.discord.send(
                 f"{switch} 出错，已叫停所有机器\n{type(error).__name__}: {error}",
                 everyone=True,
-                image=image,
+                images=() if image is None else (image,),
             )
         except RuntimeError:
             logging.exception("出错的通知发不出去")
