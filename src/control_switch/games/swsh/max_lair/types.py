@@ -12,12 +12,29 @@ CONNECTIONS: tuple[Connection, ...] = get_args(Connection)
 MapType = Literal["2x2", "2x3", "3x2"]
 # 什么时候可以换宝可梦：catch 抓到一只之后，scientist 遇到研究员
 SwapEvent = Literal["catch", "scientist"]
+# 天气：大晴天、下雨、沙暴、冰雹
+Weather = Literal["sunlight", "rain", "sandstorm", "hail"]
+# 场地：电气场地、青草场地、薄雾场地、精神场地
+Terrain = Literal["electric", "grassy", "misty", "psychic"]
 # 宝可梦的属性：数据文件里的写法 → 中文名
 TYPE_NAMES = {
     "normal": "一般", "fire": "火", "water": "水", "electric": "电", "grass": "草", "ice": "冰",
     "fighting": "格斗", "poison": "毒", "ground": "地面", "flying": "飞行", "psychic": "超能力", "bug": "虫",
     "rock": "岩石", "ghost": "幽灵", "dragon": "龙", "dark": "恶", "steel": "钢", "fairy": "妖精",
 }  # fmt: skip
+# 天气、场地的中文名
+WEATHER_NAMES = {
+    "sunlight": "大晴天",
+    "rain": "下雨",
+    "sandstorm": "沙暴",
+    "hail": "冰雹",
+}
+TERRAIN_NAMES = {
+    "electric": "电气场地",
+    "grassy": "青草场地",
+    "misty": "薄雾场地",
+    "psychic": "精神场地",
+}
 # 剑盾里能用的球
 BALLS = (
     "大师球", "高级球", "超级球", "精灵球", "狩猎球", "捕网球", "潜水球", "巢穴球", "重复球",
@@ -71,7 +88,9 @@ class Round:
     chosen_boss: str = ""
     # 实际打的首领，中文名，空的是选了「不指定」、不知道是谁。这一局的还没定时是上一局的
     boss: str = ""
-    # 打完的每一场倒下了几次
+    # 每一场的对手，中文名，第 4 场是首领；战斗开头记，没认出来的是「没认出来」
+    opponents: tuple[str, ...] = ()
+    # 每一场倒下了几次，还没有倒下过的场次不写
     faints: tuple[int, ...] = ()
     # 现在队伍里的四只，按位置排，还不知道是空的
     team: tuple[Member, ...] = ()
@@ -192,6 +211,8 @@ class Move:
     """一个招式。"""
 
     name_id: str
+    # 中文名
+    name: str
     type_id: str
     # physical、special、status
     category: str
@@ -200,6 +221,8 @@ class Move:
     # 威力乘多少：打不出来、要蓄力这些
     correction: float
     accuracy: float
+    # 是不是范围招式，同时打对方全部
+    is_spread: bool
 
     @property
     def power(self) -> float:
@@ -257,6 +280,28 @@ class Pokemon:
             moves=target.moves[:4],
             max_moves=target.max_moves[:4],
         )
+
+
+@dataclass(frozen=True)
+class Field:
+    """战斗里场上的天气和场地，没有是 None。"""
+
+    weather: Weather | None = None
+    terrain: Terrain | None = None
+
+
+@dataclass(frozen=True)
+class MoveChoice:
+    """这一回合用哪个招式。"""
+
+    # 第几个招式，从 0 开始
+    index: int
+    # 中文名，极巨化时是极巨招式的名字；不知道自己或者对手是谁时是「第 1 个招式」
+    name: str
+    # 打出的伤害 ÷ 受到的伤害；不知道自己或者对手是谁、没法算的是 None
+    score: float | None
+    # 要不要先极巨化
+    dynamax: bool
 
 
 class LairRow(NamedTuple):

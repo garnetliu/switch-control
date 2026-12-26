@@ -36,7 +36,13 @@ class MaxLairRunFile(RunFile):
 
     脚本自己记的在 [round]、[route]、[starters]、[record]、[machines] 里，改它们用这里的方法，文件一起改；
     [machines] 里的有几项用的人也可以自己填。
+    写数据的方法每台机器都调，machine 是哪台在调；整个队伍一份的由哪台写在方法里判断，别的机器什么都不做。
     """
+
+    # 一个队伍几个人，人不够的由电脑队友补上
+    PLAYERS = 4
+    # 一局里整个队伍一共倒下几次就输
+    _LIVES = 4
 
     SETTINGS: ClassVar[str] = (
         '# 用什么连接组队："local" 本地连接，"online" 互联网\n'
@@ -93,9 +99,19 @@ class MaxLairRunFile(RunFile):
         """这一局房主在菜单里选的首领，中文名，选了「不指定」是空的。"""
         return "" if self.round is None else self.round.chosen_boss
 
+    @property
+    def lives_left(self) -> int:
+        """这一局整个队伍还能倒下几次。"""
+        assert self.round is not None
+        return self._LIVES - sum(self.round.faints)
+
     def is_host(self, machine: str) -> bool:
         """machine 是不是房主：team 的第一台。"""
         return machine == self.team[0]
+
+    def is_reader(self, machine: str) -> bool:
+        """只要一台读的数据，是不是由 machine 读：team 里第一台能读内存的，都不能就是房主。"""
+        return machine == next((name for name in self.team if name in self.hacked), self.team[0])
 
     def position(self, machine: str) -> int:
         """machine 在队伍里第几个位置，从 1 开始，1 是房主。"""
@@ -140,12 +156,12 @@ class MaxLairRunFile(RunFile):
             self._update_table("record", {"keep_path": False})
             self._clear_route()
 
-    def save_plan(self, plan: Plan | None) -> None:
-        """记下这一局实际打的首领、开始时的队伍、路线图、首发的分，None 是不由这台读，不改。
+    def save_plan(self, machine: str, plan: Plan | None) -> None:
+        """记下这一局实际打的首领、开始时的队伍、路线图、首发的分。不由这台读的 plan 是 None。
 
         和上一局打的不是同一只，战绩从头记。要在 save_chosen_boss 之后调。
         """
-        if plan is None:
+        if plan is None or not self.is_reader(machine):
             return
         if self.record is None or plan.boss != self.round_boss:
             self.record = Record()
@@ -153,7 +169,7 @@ class MaxLairRunFile(RunFile):
             self._update_table("record", asdict(self.record))
         self._update_round(boss=plan.boss, team=plan.team)
         if plan.route is not None:
-            self.save_route(plan.route)
+            self.save_route(machine, plan.route)
         self._save_swaps(plan.swaps)
         self.save_starters(plan.starters)
 
@@ -184,8 +200,15 @@ class MaxLairRunFile(RunFile):
         used = self.machine(machine).used_pokemon
         self.update_machine(machine, used_pokemon=(*used, name or "没认出来"))
 
-    def save_swap(self, name: str) -> None:
-        """swap_taker 那个位置换上了 name（中文名），满血。整个队伍一份，只由一台机器调。"""
+    def save_swap_taker(self, machine: str, taker: int | None) -> None:
+        """记下由队伍里第几个位置换，没有人换是 0。不写进文件。不由这台算的 taker 是 None。"""
+        if taker is not None and self.is_reader(machine):
+            self.swap_taker = taker
+
+    def save_swap(self, machine: str, name: str) -> None:
+        """swap_taker 那个位置换上了 name（中文名），满血。"""
+        if not self.is_reader(machine):
+            return
         assert self.round is not None
         self._update_round(
             team=tuple(
@@ -196,13 +219,43 @@ class MaxLairRunFile(RunFile):
             )
         )
 
-    def add_gift(self, gift: ScientistGift) -> None:
-        """记下路上的研究员给了哪只。整个队伍看到的一样，只由一台机器调。"""
+    def save_opponent(self, machine: str, name: str) -> None:
+        """记下现在这一场的对手（中文名），写进日志，已经记过的换掉；name 是空的是没认出来。"""
+        if not self.is_reader(machine):
+            return
+        assert self.round is not None
+        unknown = "没认出来"
+        # 前面有哪一场没记过的，补上，不然和第几场对不上
+        before = self.round.opponents[: self.round.wins]
+        missing = (unknown,) * (self.round.wins - len(before))
+        self._update_round(opponents=(*before, *missing, name or unknown))
+        if name:
+            logging.info(f"第 {self.round.wins + 1} 场的对手是{name}")
+
+    def add_faint(self, machine: str) -> None:
+        """现在这一场又倒下了一只，写进日志。"""
+        if not self.is_reader(machine):
+            return
+        assert self.round is not None
+        faints = list(self.round.faints)
+        # 前面没倒下过的场次、这一场第一次倒下的，先补 0
+        faints += [0] * (self.round.wins + 1 - len(faints))
+        faints[-1] += 1
+        self._update_round(faints=tuple(faints))
+        logging.info(f"有一只倒下了，还能倒下 {self.lives_left} 次")
+
+    def add_gift(self, machine: str, gift: ScientistGift) -> None:
+        """记下路上的研究员给了哪只、给了谁，写进日志。"""
+        if not self.is_reader(machine):
+            return
         assert self.round is not None
         self._update_round(gifts=(*self.round.gifts, gift))
+        logging.info(f"{gift.place} 的研究员把{gift.pokemon}给了{gift.trainer}")
 
-    def save_route(self, route: Route) -> None:
-        """记下这一局的路线图和选的路线，写进日志。"""
+    def save_route(self, machine: str, route: Route | None) -> None:
+        """记下这一局的路线图和选的路线，写进日志。不由这台读的 route 是 None。"""
+        if route is None or not self.is_reader(machine):
+            return
         self.route = route
         self._update_table("route", asdict(route))
         self._log_route(route)

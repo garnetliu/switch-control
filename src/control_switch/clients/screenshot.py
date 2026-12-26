@@ -210,9 +210,11 @@ class Screenshot:
         low, high = cls._LINE_THRESHOLDS
         return cv2.Canny(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY), low, high)
 
-    def similarity(self, area: Rect, template: Template, *, label: str) -> float:
+    def similarity(
+        self, area: Rect, template: Template, *, label: str, gray: bool = False
+    ) -> float:
         """template 在 area 里最像的位置有多像，0 到 1；area 比 template 小时返回 0。怎么比见 best_match。"""
-        found = self.best_match(area, template, label=label)
+        found = self.best_match(area, template, label=label, gray=gray)
         return 0.0 if found is None else found[0]
 
     def best_match(
@@ -222,6 +224,7 @@ class Screenshot:
         *,
         label: str,
         white: tuple[Hsv, Hsv] | None = None,
+        gray: bool = False,
     ) -> tuple[float, Point] | None:
         """template 在 area 里最像的位置：返回 (有多像, template 中心的比例坐标)，有多像是 0 到 1
         （OpenCV 的 matchTemplate，1 - TM_SQDIFF_NORMED，用 minMaxLoc 取最像的位置）。area 比 template 小时返回 None。
@@ -230,11 +233,15 @@ class Screenshot:
         淡入、放大出现的画面，动画没放完时颜色、大小都和 template 对不上，分数低。
         template 有透明通道时只比不透明的像素，背景会变的图标用这个。
         传了 white 就先把 area 变成黑白的再比：HSV 在 white 两个值之间的是白，其余是黑，template 也要是黑白的。
+        gray：两边都转成灰度，各自减掉平均亮度再比（TM_CCOEFF_NORMED），整个图标被染了色的用这个，不和 white 一起用。
         """
         region = self._area(area, label)
         pattern, mask = template.bgr, template.mask
         if white is not None:
             region = cv2.inRange(cv2.cvtColor(region, cv2.COLOR_BGR2HSV), *white)
+            pattern = cv2.cvtColor(pattern, cv2.COLOR_BGR2GRAY)
+        elif gray:
+            region = cv2.cvtColor(region, cv2.COLOR_BGR2GRAY)
             pattern = cv2.cvtColor(pattern, cv2.COLOR_BGR2GRAY)
         height, width = self.bgr.shape[:2]
         scale = height / 720
@@ -245,9 +252,14 @@ class Screenshot:
                 mask = cv2.resize(mask, size, interpolation=cv2.INTER_NEAREST)
         if region.shape[0] < pattern.shape[0] or region.shape[1] < pattern.shape[1]:
             return None
-        scores = cv2.matchTemplate(region, pattern, cv2.TM_SQDIFF_NORMED, mask=mask)
-        # 带透明通道时，挪到全黑的地方分母是 0，算出来不是数，当作一点都不像
-        difference, _, (x, y), _ = cv2.minMaxLoc(np.nan_to_num(scores, nan=1.0, posinf=1.0))
+        if gray:
+            # 越像越大，换成和 TM_SQDIFF_NORMED 一样越像越小
+            scores = 1 - cv2.matchTemplate(region, pattern, cv2.TM_CCOEFF_NORMED, mask=mask)
+        else:
+            scores = cv2.matchTemplate(region, pattern, cv2.TM_SQDIFF_NORMED, mask=mask)
+        # 带透明通道时，挪到全黑的地方分母是 0，算出来不是数，当作一点都不像；gray 时挪到颜色全一样的地方也是
+        scores = np.nan_to_num(scores, nan=1.0, posinf=1.0, neginf=1.0)
+        difference, _, (x, y), _ = cv2.minMaxLoc(scores)
         # 和 _area 裁剪时一样取整，算出区域左上角在整张图上的像素位置
         (left, top), _ = area
         center = (

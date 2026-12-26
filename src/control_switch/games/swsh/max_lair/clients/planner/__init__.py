@@ -1,5 +1,6 @@
-"""算一局怎么打：选哪只首发、走哪条路线。外面只用 Planner。"""
+"""算一局怎么打：选哪只首发、走哪条路线用 Planner，战斗里用哪个招式用 War。"""
 
 from .planner import Planner
+from .war import War
 
-__all__ = ["Planner"]
+__all__ = ["Planner", "War"]

@@ -28,8 +28,7 @@ class DecideSwap(Reader[int], Flow[MaxLairSession, MaxLairSwitch, bool]):
 
     def run(self) -> bool:
         run_file = self._sw.run_file
-        if (taker := self.read()) is not None:
-            run_file.swap_taker = taker
+        run_file.save_swap_taker(self._switch.name, self.read())
         run_file.all_ready.wait()
         return run_file.swap_taker == run_file.position(self._switch.name)
 
@@ -46,7 +45,7 @@ class DecideSwap(Reader[int], Flow[MaxLairSession, MaxLairSwitch, bool]):
             data.find_boss(run_file.round_boss),
             run_file.round.team,
             machines,
-            self._sw.config.lives - sum(run_file.round.faints),
+            run_file.lives_left,
             swap,
         )
         self._log(swap, taker, machines)

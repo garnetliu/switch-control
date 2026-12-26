@@ -5,7 +5,6 @@ from dataclasses import replace
 from functools import cached_property
 from statistics import fmean
 
-from ...config import MaxLairConfig
 from ...types import Pokemon
 from ..pokemon_data import PokemonData
 from .damage import Damage
@@ -22,10 +21,6 @@ class Scorer:
     _ROUTE_WEIGHTS = (1, 2, 3)
     # 电脑队友的分乘多少，机器的不打折
     _NPC_WEIGHT = 0.5
-    # 极巨化之后血量是原来的几倍，实测的
-    _DYNAMAX_HP = 1.9
-    # 对手打自己和打队友的机会
-    _HIT_SELF, _HIT_TEAMMATES = 0.25, 0.75
 
     def __init__(self, data: PokemonData, boss: str):
         self._data = data
@@ -64,13 +59,13 @@ class Scorer:
         new: float,
         teammate: tuple[int, str] | None,
         hps: Sequence[float] | None = None,
-        lives: int = MaxLairConfig.lives,
+        lives: int = 1,
     ) -> int | None:
         """能换上一只分是 new 的，哪台机器换队伍的分最高，返回队伍里第几只（从 0 开始）；都不如机器不换的返回 None。
 
         team 前面 machines 只是机器的，后面是电脑队友的。
         teammate 是机器都不换时，换的那个电脑队友：（队伍里第几只，换上哪只），没有是 None。
-        hps 是每只的血量比例，None 是全部满血，换上的都是满血；lives 是还能倒下几次。
+        hps 是每只的血量比例，None 是全部满血，换上的都是满血；lives 是还能倒下几次，全部满血时是几都一样，不用传。
         """
         kept = list(zip(map(self.pokemon, team), hps or [1.0] * len(team), strict=True))
         skipped = list(kept)
@@ -120,19 +115,18 @@ class Scorer:
         dynamax_boss = replace(boss, dynamax=True)
         to_teammates, to_teammates_max = self._to_teammates
 
-        def score(version: Pokemon, hp: float) -> float:
-            """自己极巨化或者没极巨化时的分，血量是原来的 hp 倍。"""
-            count = min(4, len(dynamax_boss.max_moves))
-            to_self = Damage(boss, version).average() / hp
-            damage_max = Damage(dynamax_boss, version)
-            to_self_max = fmean(damage_max.move(index) for index in range(count)) / hp
-            received = (self._HIT_SELF * to_self + self._HIT_TEAMMATES * to_teammates) * (
-                1 - rate
-            ) + (self._HIT_SELF * to_self_max + self._HIT_TEAMMATES * to_teammates_max) * rate
+        def score(version: Pokemon) -> float:
+            """自己极巨化或者没极巨化时的分。"""
+            to_self = Damage(boss, version)
+            to_self_max = Damage(dynamax_boss, version)
+            received = (
+                to_self.hit_one(to_self.average(), to_teammates) * (1 - rate)
+                + to_self_max.hit_one(to_self_max.max_average(), to_teammates_max) * rate
+            )
             damage = Damage(version, boss)
             best = max(damage.move(index) for index in range(len(version.moves)))
             return (best + self._from_teammates) / received if received else 1.0
 
-        regular = score(own, 1.0)
-        dynamaxed = score(replace(own, dynamax=True), self._DYNAMAX_HP)
+        regular = score(own)
+        dynamaxed = score(replace(own, dynamax=True))
         return max(regular, (regular + dynamaxed) / 2)

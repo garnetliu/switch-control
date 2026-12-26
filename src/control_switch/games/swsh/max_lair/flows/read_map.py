@@ -35,9 +35,8 @@ class ReadMap(Reader[Route], Flow[MaxLairSession, MaxLairSwitch, None]):
 
     def run(self) -> None:
         run_file = self._sw.run_file
-        if run_file.route is None and (route := self.read()) is not None:
-            run_file.save_route(route)
-            logging.info("看画面读完了路线图")
+        if run_file.route is None:
+            run_file.save_route(self._switch.name, self.read())
 
     def _read_memory(self, memory: Memory) -> Route:
         """读得到 seed 的选首发时就算好了，到这里还没有路线图的是没读到 seed，看画面读。"""
@@ -69,6 +68,7 @@ class ReadMap(Reader[Route], Flow[MaxLairSession, MaxLairSwitch, None]):
             self._sw.pause(self._sw.config.capture_interval)
         if self._map_type is None:
             raise ScreenMismatchError("没有读到路线图是哪种", map_.description, screenshots)
+        logging.info("看画面读完了路线图")
         # PyCharm 排除 None 之后把 MapType 认成 str，这一句不让它检查
         # noinspection PyTypeChecker
         return self._route(self._map_type, fork.first_types())

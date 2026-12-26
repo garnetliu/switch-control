@@ -4,7 +4,6 @@ from collections.abc import Sequence
 
 from control_switch.clients import Memory
 
-from ...config import MaxLairConfig
 from ...types import TYPE_NAMES, Game, MapType, Member, Node, Plan, Route, Swap, Teammate
 from ..pokemon_data import PokemonData
 from .lair import Encounter, Lair
@@ -24,16 +23,22 @@ class Planner:
         self._data = data
 
     def plan(
-        self, seed: int, boss: str | None, machines: int, memory: Memory, game: Game | None
+        self,
+        seed: int,
+        boss: str | None,
+        players: int,
+        machines: int,
+        memory: Memory,
+        game: Game | None,
     ) -> Plan:
         """按 seed 算好一局。
 
-        machines 是有几台机器，其余的位置是电脑队友。一个人打时从 memory 读还能遇到哪些首领，要知道 game 是剑还是盾；
+        players 是队伍里一共几个人，machines 是有几台机器，其余的位置是电脑队友。一个人打时从 memory 读还能遇到哪些首领，要知道 game 是剑还是盾；
         选「不指定」也能算出首领是谁。
         """
         # 组队时用不上还能遇到哪些首领
         legends = self._legends(memory, game) if machines == 1 else ()
-        lair = Lair(self._data, seed, MaxLairConfig.players - machines, legends)
+        lair = Lair(self._data, seed, players, players - machines, legends)
         boss = boss or lair.unspecified_boss
         scorer = self._scorer(boss)
         path = max(
@@ -97,23 +102,27 @@ class Planner:
         每台机器换、机器都不换让想换的电脑队友换，哪种队伍打首领的分最高选哪种，一样高机器不换。
         不知道能换上哪只的，按全部租借宝可梦的平均分算。
         team 是现在队伍里的四只，前面 machines 只是机器的；lives 是还能倒下几次。
-        队伍里有不知道是谁的算不了，当成机器都不换。
+        不知道队伍、队伍里有不知道是谁的算不了，当成机器都不换。
         """
-        by_name = {pokemon.name: name_id for name_id, pokemon in self._data.rentals.items()}
         # 位置在机器里面的，那台机器不会自己换，不算
         teammate = swap.if_skipped
         if teammate is not None and teammate.position <= machines:
             teammate = None
         skipped = 0 if teammate is None else teammate.position
-        names = [member.pokemon for member in team]
-        if len(team) != MaxLairConfig.players or not set(names) <= by_name.keys():
+        find = self._data.find_rental
+        name_ids = [name_id for member in team if (name_id := find(member.pokemon)) is not None]
+        if not team or len(name_ids) != len(team):
             return skipped
         scorer = self._scorer(boss)
+        taken = find(swap.pokemon)
+        teammate_taken = None if teammate is None else find(teammate.pokemon)
         machine = scorer.best_machine(
-            [by_name[name] for name in names],
+            name_ids,
             machines,
-            scorer.pokemon(by_name[swap.pokemon]) if swap.pokemon else scorer.average,
-            None if teammate is None else (teammate.position - 1, by_name[teammate.pokemon]),
+            scorer.average if taken is None else scorer.pokemon(taken),
+            None
+            if teammate is None or teammate_taken is None
+            else (teammate.position - 1, teammate_taken),
             [member.hp for member in team],
             lives,
         )

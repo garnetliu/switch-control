@@ -8,7 +8,7 @@ from functools import partial
 
 from control_switch.clients import WaitTimeoutError
 from control_switch.flows import Flow, MenuMoveCursor
-from control_switch.screens import BlackScreen, Screen
+from control_switch.screens import BlackScreen
 from control_switch.types import Button
 
 from ..clients import MaxLairSwitch, Planner
@@ -49,10 +49,6 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
         self._read_map()
         return "path"
 
-    def _press_a(self, *screens: Screen) -> Screen:
-        """一直按 A，到 screens 里的一个，返回先到的那个。"""
-        return self.press_until(lambda: self._switch.controller.click("A", 0), *screens)
-
     # 1. 进大厅
 
     def _enter_lobby(self) -> None:
@@ -69,9 +65,10 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
         要交罚款的，按 A 就交了。看到极矿石的牌子就读数量，没看到的到了菜单再读，记进 main.toml。
         """
         ore = OreCount(self._switch, self._sw.run_file)
-        if self._press_a(BossMenu(), SaveMenu(), ore) is ore:
+        controller = self._switch.controller
+        if self.press_until(lambda: controller.click("A", 0), BossMenu(), SaveMenu(), ore) is ore:
             ore.read()
-            self._press_a(BossMenu(), SaveMenu())
+            self.press_until(lambda: controller.click("A", 0), BossMenu(), SaveMenu())
         self._sw.run_file.update_machine(self._switch.name, ore=ore.read())
 
     def _log_items(self) -> None:
@@ -118,7 +115,7 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
         )
         self._sw.run_file.save_chosen_boss(self._switch.name, boss)
         # 选定、保存，按到黑屏就停：多按的 A 会在大厅里选中「大家一起挑战！」
-        self._press_a(BlackScreen())
+        self.press_until(lambda: self._switch.controller.click("A", 0), BlackScreen())
         self.wait_for(LobbyStart())
 
     def _select_boss(self, menu: BossMenu, wanted: str) -> str:
@@ -159,7 +156,7 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
     def _start_alone(self) -> None:
         """一个人打：选「发起单人挑战！」，另外三个是电脑队友。"""
         MenuMoveCursor(self._sw, self._switch, LobbyStart(), LobbyStart.ALONE).run()
-        self._press_a(LobbyGone())
+        self.press_until(lambda: self._switch.controller.click("A", 0), LobbyGone())
 
     def _open_room(self) -> None:
         """房主：随机一个密码，开房间，看到「正在等待连接」再叫队友进来，等队友都准备好了自己再准备，然后开始。
@@ -169,11 +166,11 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
         run_file = self._sw.run_file
         run_file.link_code = "".join(random.choices(string.digits, k=self.CODE_LENGTH))
         self._enter_link_code()
-        self._press_a(LobbyConnecting())
+        self.press_until(lambda: self._switch.controller.click("A", 0), LobbyConnecting())
         logging.info("房间开好了")
         # 队友在 _join_room 里等着，都到了就一起往下走，队友这时才去取密码
         run_file.all_ready.wait()
-        players = len(run_file.team) if run_file.connection == "local" else self._sw.config.players
+        players = len(run_file.team) if run_file.connection == "local" else run_file.PLAYERS
         # 房主按了「准备就绪！」别人就进不来了，所以等别人都准备好了再按
         try:
             self.wait_for(LobbyReady(players - 1))
@@ -181,21 +178,21 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
             logging.warning("队友没有都准备好，不等了，直接开始")
         self._get_ready()
         # 人不够时会问要不要补上电脑队友，选着「是」，也是按 A
-        self._press_a(LobbyGone())
+        self.press_until(lambda: self._switch.controller.click("A", 0), LobbyGone())
 
     def _join_room(self) -> None:
         """队友：等房主开好房间，再输入房主的密码进去，准备好，等房主开始。"""
         # 等 _open_room 开好房间，密码这时候才有
         self._sw.run_file.all_ready.wait()
         self._enter_link_code()
-        self._press_a(LobbyConnecting())
+        self.press_until(lambda: self._switch.controller.click("A", 0), LobbyConnecting())
         self._get_ready()
         self.wait_for(LobbyGone())
 
     def _get_ready(self) -> None:
         """从「正在等待连接」开始，等到和别的机器进了同一个房间，按「准备就绪！」。房主和队友都要按。"""
         self.wait_for(LobbyJoined())
-        self._press_a(LobbyJoinedGone())
+        self.press_until(lambda: self._switch.controller.click("A", 0), LobbyJoinedGone())
         logging.info("准备好了")
 
     def _enter_link_code(self) -> None:
@@ -205,9 +202,9 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
         self.press_until(lambda: click("PLUS", 0), CodeKeypadSelected(None))
         for count, digit in enumerate(code, start=1):
             self._select_digit(digit)
-            self._press_a(CodeKeypadTyped(count))
+            self.press_until(lambda: click("A", 0), CodeKeypadTyped(count))
         self.press_until(lambda: click("PLUS", 0), LobbyCodeMenu(code))
-        self._press_a(LobbyCodeSet(code))
+        self.press_until(lambda: click("A", 0), LobbyCodeSet(code))
         logging.info(f"组队密码是 {code}")
 
     def _select_digit(self, digit: str) -> None:
@@ -237,7 +234,7 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
         run_file = self._sw.run_file
         seed = StarterSeed(self._switch, run_file, self._sw.pokemon)
         self.wait_for(seed)
-        run_file.save_plan(seed.read())
+        run_file.save_plan(self._switch.name, seed.read())
         run_file.all_ready.wait()
 
     # 4. 选首发
@@ -252,7 +249,9 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
         item = max(range(len(starters)), key=lambda index: starters[index][1])
         name = starters[item][0]
         MenuMoveCursor(self._sw, self._switch, menu, item).run()
-        self._press_a(StarterMenu(item, menu.name(item)))
+        self.press_until(
+            lambda: self._switch.controller.click("A", 0), StarterMenu(item, menu.name(item))
+        )
         self._sw.run_file.add_used_pokemon(self._switch.name, name)
         logging.info(f"选了第 {item + 1} 只{name}")
 

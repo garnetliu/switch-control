@@ -32,9 +32,6 @@ class Path(Flow[MaxLairSession, MaxLairSwitch, str]):
     从打赢了几场知道现在在第几层：打赢 0 场在起点，打赢 3 场在第 3 层，后面是首领，没有岔路口。
     """
 
-    # 岔路口移箭头时，摇杆推多少秒
-    STICK_HOLD = 0.08
-
     def __init__(self, sw: MaxLairSession, switch: MaxLairSwitch):
         super().__init__(sw, switch)
         run_file = sw.run_file
@@ -80,7 +77,7 @@ class Path(Flow[MaxLairSession, MaxLairSwitch, str]):
         while (current := cursor.column()) != self._target:
             x = controller.STICK_MAX if self._target > current else -controller.STICK_MAX
             cursor = ForkCursor(self._route.map_type, self._start, current)
-            push = partial(controller.stick, "LEFT", x, 0, self.STICK_HOLD)
+            push = partial(controller.stick, "LEFT", x, 0, self._sw.config.stick_hold)
             if self.press_until(push, cursor, gone) is gone:
                 logging.warning("岔路口还没选好，倒计时就到了")
                 return "path"
@@ -118,16 +115,13 @@ class Path(Flow[MaxLairSession, MaxLairSwitch, str]):
 
     def _record_gift(self, dialog: DialogScientistGift, swapping: bool) -> None:
         """记下研究员实际给了哪只、给了谁。swapping 是这台机器换，再记进自己用过的宝可梦。"""
-        run_file = self._sw.run_file
+        run_file, machine = self._sw.run_file, self._switch.name
         shown = dialog.pokemon(self._sw.pokemon)
         name = self._full_name(shown)
-        if run_file.is_host(self._switch.name):
-            trainer = dialog.trainer()
-            logging.info(f"{self._place} 的研究员把{shown}给了{trainer}")
-            run_file.add_gift(ScientistGift(self._place, shown, trainer))
-            run_file.save_swap(name)
+        run_file.add_gift(machine, ScientistGift(self._place, shown, dialog.trainer()))
+        run_file.save_swap(machine, name)
         if swapping:
-            run_file.add_used_pokemon(self._switch.name, name)
+            run_file.add_used_pokemon(machine, name)
 
     def _full_name(self, shown: str) -> str:
         """画面上的名字 shown 不带样子；按 seed 算到过这只的，返回带样子的名字。"""

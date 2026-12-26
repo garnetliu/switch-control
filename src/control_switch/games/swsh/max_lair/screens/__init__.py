@@ -1,9 +1,16 @@
 """极巨大冒险的画面。区域是比例坐标，720p 和 1080p 通用。"""
 
+from .action_chosen import ActionChosen
 from .backpacker_menu import BackpackerMenu, BackpackerMenuGone
 from .battle_menu import BattleMenu
 from .boss_menu import BossMenu
 from .code_keypad import CodeKeypad, CodeKeypadSelected, CodeKeypadTyped
+from .defeated import Defeated
+from .dialog_battle import (
+    DialogBattleText,
+    DialogMoveBlocked,
+    PokemonAppeared,
+)
 from .dialog_berry import DialogBerry, DialogBerryGone
 from .dialog_boss_found import DialogBossFound
 from .dialog_scientist_gift import DialogScientistGift
@@ -21,16 +28,19 @@ from .lobby import (
     LobbyStart,
 )
 from .map import Map
+from .move_menu import DynamaxSelected, MoveMenu
+from .opponent_list import OpponentList
 from .ore_count import OreCount
-from .pokemon_appeared import PokemonAppeared
 from .researcher import Researcher
 from .researcher_menu import ResearcherMenu
 from .save_menu import SaveMenu
 from .scientist_menu import ScientistMenu, ScientistMenuGone
 from .select_pokemon_menu import SelectPokemonMenu
 from .starter_menu import StarterMenu, StarterSeed
+from .target_menu import TargetCursorMoved, TargetMenu
 
 __all__ = [
+    "ActionChosen",
     "BackpackerMenu",
     "BackpackerMenuGone",
     "BattleMenu",
@@ -38,11 +48,15 @@ __all__ = [
     "CodeKeypad",
     "CodeKeypadSelected",
     "CodeKeypadTyped",
+    "Defeated",
+    "DialogBattleText",
     "DialogBerry",
     "DialogBerryGone",
     "DialogBossFound",
+    "DialogMoveBlocked",
     "DialogScientistGift",
     "DialogScientistNoSwap",
+    "DynamaxSelected",
     "Fork",
     "ForkCursor",
     "ForkCursorGone",
@@ -58,6 +72,8 @@ __all__ = [
     "LobbyReady",
     "LobbyStart",
     "Map",
+    "MoveMenu",
+    "OpponentList",
     "OreCount",
     "PokemonAppeared",
     "Researcher",
@@ -68,4 +84,6 @@ __all__ = [
     "SelectPokemonMenu",
     "StarterMenu",
     "StarterSeed",
+    "TargetCursorMoved",
+    "TargetMenu",
 ]

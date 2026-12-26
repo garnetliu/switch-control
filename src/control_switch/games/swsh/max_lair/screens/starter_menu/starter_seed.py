@@ -41,7 +41,9 @@ class StarterSeed(Reader[Plan], Starter):
             return self._read_screen()
         machines = len(self._run_file.team)
         boss = self._data.find_boss(self._run_file.chosen_boss)
-        return Planner(self._data).plan(seed, boss, machines, memory, self._switch.game)
+        return Planner(self._data).plan(
+            seed, boss, self._run_file.PLAYERS, machines, memory, self._switch.game
+        )
 
     def _read_screen(self) -> Plan:
         """画面上没有 seed，不算：上一局用了 keep path 的都是原来的，没有路线图的只知道房主选的首领。"""

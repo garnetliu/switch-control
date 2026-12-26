@@ -3,7 +3,6 @@
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple, Self
 
-from ...config import MaxLairConfig
 from ...types import SwapEvent
 from ..pokemon_data import PokemonData
 from .lair import Lair
@@ -31,8 +30,6 @@ class TeamForecast:
     没记录过的位置当成什么都没有，那里其实有研究员或者背包客的话，后面推的会错。
     """
 
-    _NPCS = MaxLairConfig.players - 1
-
     def __init__(
         self,
         data: PokemonData,
@@ -59,6 +56,8 @@ class TeamForecast:
             self._rng.next_u32()
         self._used = list(lair.picked)
         self._team = list(team)
+        # 当成有几个电脑队友
+        self._npcs = len(team) - 1
 
     def swaps(self, scorer: Scorer) -> tuple[ForecastSwap, ...]:
         """推到最后，返回依次抓到的和遇到的研究员。
@@ -107,7 +106,7 @@ class TeamForecast:
         if caught:
             # 管什么的还不知道，但是会抽
             self._rng.draw(2)
-        wanting = [npc for npc in range(1, self._NPCS + 1) if self._rng.next_u32() % 2 == 0]
+        wanting = [npc for npc in range(1, self._npcs + 1) if self._rng.next_u32() % 2 == 0]
         member = self._chosen(wanting) if machine is None else machine
         if caught:
             new = self._opponents.pop(0)
@@ -126,7 +125,7 @@ class TeamForecast:
     def _chosen(self, wanting: Sequence[int]) -> int | None:
         """想换的队友 wanting 里抽到哪个，都不想换是 None。"""
         while wanting:
-            member = self._rng.draw(self._NPCS)
+            member = self._rng.draw(self._npcs)
             if member in wanting:
                 return member
         return None
@@ -134,5 +133,5 @@ class TeamForecast:
     def _backpacker(self) -> None:
         """推过背包客：每个队友抽一样道具。"""
         self._events.pop(0)
-        for _ in range(self._NPCS):
+        for _ in range(self._npcs):
             self._rng.draw(4)

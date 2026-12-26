@@ -10,7 +10,5 @@ class MaxLairConfig(BaseConfig):
     min_ore = 50
     # 球少于几个时提醒
     min_balls = 10
-    # 一个队伍几个人，人不够的由电脑队友补上
-    players = 4
-    # 一局里整个队伍一共倒下几次就输
-    lives = 4
+    # 摇杆推多少秒，光标、箭头移一格
+    stick_hold = 0.08

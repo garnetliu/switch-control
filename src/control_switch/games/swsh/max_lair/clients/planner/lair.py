@@ -3,7 +3,6 @@
 from collections.abc import Collection, Iterator, Sequence
 from typing import NamedTuple
 
-from ...config import MaxLairConfig
 from ...types import LairRow, MapType
 from ..pokemon_data import PokemonData
 from .xoroshiro import Xoroshiro
@@ -32,13 +31,15 @@ class Lair:
     # 路上事件的布局编号最大是几
     _LAST_LAYOUT = 9
 
-    def __init__(self, data: PokemonData, seed: int, npcs: int, legends: Sequence[str]):
-        """npcs 是队伍里有几个电脑队友；legends 是这个存档还能遇到的首领，按遭遇表的顺序。"""
+    def __init__(
+        self, data: PokemonData, seed: int, players: int, npcs: int, legends: Sequence[str]
+    ):
+        """players 是队伍里一共几个人，npcs 是其中有几个电脑队友；legends 是这个存档还能遇到的首领，按遭遇表的顺序。"""
         self._data = data
         rng = Xoroshiro(seed)
         # 队伍里只有自己一个人时，先在还能遇到的首领里抽一只；选「不指定」打的就是它
         self.unspecified_boss = (
-            legends[rng.draw(len(legends) - 1)] if npcs == MaxLairConfig.players - 1 else None
+            legends[rng.draw(len(legends) - 1)] if npcs == players - 1 else None
         )
         picked: list[LairRow] = []
 
@@ -51,10 +52,10 @@ class Lair:
             pick()
         # 每个电脑队友选第几只；有人选走之后补一只上来，最后一个人选走不用补
         self._npc_choices: list[int] = []
-        for player in range(1, MaxLairConfig.players):
-            if player >= MaxLairConfig.players - npcs:
+        for player in range(1, players):
+            if player >= players - npcs:
                 self._npc_choices.append(rng.draw(self.SHOWN - 1))
-            if player < MaxLairConfig.players - 1:
+            if player < players - 1:
                 pick()
         self.map_type: MapType = self._MAP_TYPES[rng.draw(len(self._MAP_TYPES) - 1)]
         self.layout = rng.draw(self._LAST_LAYOUT)

@@ -4,11 +4,11 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import ClassVar
 
-from ...types import Move, Pokemon
+from ...types import Field, Move, Pokemon, Terrain, Weather
 
 
 class Damage:
-    """attacker 打 defender 的伤害，公式照上游 AutoMaxLair 的 matchup_scoring.py，没有天气和场地时的算法。
+    """attacker 打 defender 的伤害，公式照上游 AutoMaxLair 的 matchup_scoring.py。
 
     伤害都以对方不极巨化时的最大血量为 1，取随机数的平均，不算会心一击。
     """
@@ -54,6 +54,10 @@ class Damage:
         (1, 0.5, 0.5, 0.5, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 0.5, 2),
         (1, 0.5, 1, 1, 1, 1, 2, 0.5, 1, 1, 1, 1, 1, 1, 2, 2, 0.5, 1),
     )
+    # 极巨化之后血量是原来的几倍，实测的
+    _DYNAMAX_HP = 1.9
+    # 对手打自己和打队友的机会
+    _HIT_SELF, _HIT_TEAMMATES = 0.25, 0.75
     # 这些特性把一般属性的招式变成别的属性，伤害 1.2 倍
     _SKINS: ClassVar[Mapping[str, str]] = {
         "refrigerate": "ice",
@@ -126,18 +130,65 @@ class Damage:
         4: (0.682, 0.147, 0.118, 0.053),
     }
 
-    def __init__(self, attacker: Pokemon, defender: Pokemon):
+    # 天气把天气球变成什么属性
+    _WEATHER_TYPES: ClassVar[Mapping[Weather, str]] = {
+        "sunlight": "fire",
+        "rain": "water",
+        "hail": "ice",
+        "sandstorm": "rock",
+    }
+    # 这种天气里，这种属性的招式的倍率
+    _WEATHER_FACTORS: ClassVar[Mapping[tuple[Weather, str], float]] = {
+        ("sunlight", "fire"): 1.5,
+        ("sunlight", "water"): 0.5,
+        ("rain", "water"): 1.5,
+        ("rain", "fire"): 0.5,
+    }
+    # 这种天气里，单独一个招式的倍率：日光束不用蓄力或者威力减半，打雷、暴风、暴风雪的命中率（平时 0.7）变了
+    _WEATHER_MOVES: ClassVar[Mapping[tuple[Weather, str], float]] = {
+        ("sunlight", "solar-beam"): 2.0,
+        ("rain", "solar-beam"): 0.5,
+        ("hail", "solar-beam"): 0.5,
+        ("sandstorm", "solar-beam"): 0.5,
+        ("sunlight", "thunder"): 0.5 / 0.7,
+        ("sunlight", "hurricane"): 0.5 / 0.7,
+        ("rain", "thunder"): 1.0 / 0.7,
+        ("rain", "hurricane"): 1.0 / 0.7,
+        ("hail", "blizzard"): 1.0 / 0.7,
+    }
+    # 场地把大地波动变成什么属性；除了薄雾场地，这种属性的招式还会加强
+    _TERRAIN_TYPES: ClassVar[Mapping[Terrain, str]] = {
+        "electric": "electric",
+        "grassy": "grass",
+        "psychic": "psychic",
+        "misty": "fairy",
+    }
+    # 范围招式同时打几个目标时的倍率
+    _SPREAD_FACTOR = 0.75
+    # 没有天气和场地
+    _CLEAR = Field()
+
+    def __init__(self, attacker: Pokemon, defender: Pokemon, field: Field = _CLEAR):
         self._attacker = attacker
         self._defender = defender
+        self._field = field
 
-    def move(self, index: int) -> float:
-        """用第 index 个招式的伤害；attacker 正在极巨化时用对应的极巨招式。"""
+    def move(self, index: int, *, many_targets: bool = False) -> float:
+        """用第 index 个招式的伤害；attacker 正在极巨化时用对应的极巨招式。
+
+        many_targets 是对面有几个目标，范围招式会减弱。
+        """
         attacker, defender = self._attacker, self._defender
         regular_move = attacker.moves[index]
         move = attacker.max_moves[index] if attacker.dynamax else regular_move
-        move_type = move.type_id
         # 随机数在 0.85 到 1 之间，取平均
         factor = 0.925 * move.accuracy
+        if many_targets and move.is_spread:
+            factor *= self._SPREAD_FACTOR
+        # 天气、场地会改招式的属性，要在算特性、属性相克之前
+        weather_factor, move_type = self._weather(move)
+        terrain_factor, move_type = self._terrain(move, move_type)
+        factor *= weather_factor * terrain_factor
         if move_type == "normal" and attacker.ability in self._SKINS:
             move_type = self._SKINS[attacker.ability]
             factor *= 1.2
@@ -159,14 +210,27 @@ class Damage:
         base = (2 / 5 * attacker.level + 2) * move.power * attack / defense / 50 + 2
         return base * factor / defender.stats[0]
 
-    def average(self) -> float:
+    def average(self, *, many_targets: bool = False) -> float:
         """每个招式的伤害的平均。"""
         count = len(self._attacker.moves)
+        return sum(self.move(index, many_targets=many_targets) for index in range(count)) / count
+
+    def max_average(self) -> float:
+        """attacker 正在极巨化时，前 4 个极巨招式的伤害的平均。"""
+        count = min(4, len(self._attacker.max_moves))
         return sum(self.move(index) for index in range(count)) / count
+
+    def hit_one(self, to_self: float, to_teammates: float) -> float:
+        """attacker 是对手、defender 是自己，对手只打一个目标时的伤害，按打自己、打队友的机会平均。
+
+        自己极巨化之后血量多了，打自己的伤害按比例减少。
+        """
+        hp = self._DYNAMAX_HP if self._defender.dynamax else 1.0
+        return self._HIT_SELF * to_self / hp + self._HIT_TEAMMATES * to_teammates
 
     def teammate(self) -> float:
         """attacker 是电脑队友时，平均一回合的伤害，按没极巨化、实测的出招比例算。给对方回血的招式按 0 算。"""
-        regular = Damage(replace(self._attacker, dynamax=False), self._defender)
+        regular = Damage(replace(self._attacker, dynamax=False), self._defender, self._field)
         moves = self._attacker.moves
         attacks = sorted(
             (
@@ -183,6 +247,46 @@ class Damage:
         return (1 - status) * sum(
             share * value for share, value in zip(shares, attacks, strict=True)
         )
+
+    def _weather(self, move: Move) -> tuple[float, str]:
+        """天气的倍率，和天气改变之后招式的属性。"""
+        weather, move_type = self._field.weather, move.type_id
+        if weather is None:
+            return 1.0, move_type
+        factor = self._WEATHER_MOVES.get((weather, move.name_id), 1.0)
+        if move.name_id == "weather-ball":
+            move_type = self._WEATHER_TYPES[weather]
+            factor *= 2
+        return factor * self._WEATHER_FACTORS.get((weather, move_type), 1.0), move_type
+
+    def _terrain(self, move: Move, move_type: str) -> tuple[float, str]:
+        """场地的倍率，和场地改变之后招式的属性。只对在地面上的有用。"""
+        terrain = self._field.terrain
+        if terrain is None:
+            return 1.0, move_type
+        factor = 1.0
+        if self._grounded(self._attacker):
+            if move.name_id == "terrain-pulse":
+                move_type = self._TERRAIN_TYPES[terrain]
+                factor *= 1.5
+            elif terrain == "psychic" and move.name_id == "expanding-force":
+                factor *= 1.5
+            if terrain == "misty":
+                factor *= 0.5 if move_type == "dragon" else 1.0
+            elif move_type == self._TERRAIN_TYPES[terrain]:
+                factor *= 1.3
+        if (
+            terrain == "electric"
+            and move.name_id == "rising-voltage"
+            and self._grounded(self._defender)
+        ):
+            factor *= 2
+        return factor, move_type
+
+    @staticmethod
+    def _grounded(pokemon: Pokemon) -> bool:
+        """在不在地面上，照上游：飞行属性并且特性是飘浮的才算不在。"""
+        return "flying" not in pokemon.type_ids or pokemon.ability != "levitate"
 
     def _type_factor(self, move_type: str) -> float:
         """属性相克的倍率，对方有两个属性时乘起来。"""
@@ -205,7 +309,7 @@ class Damage:
             factor *= 1.5
         return factor
 
-    def _attack_and_defense(self, move: Move) -> tuple[int, int]:
+    def _attack_and_defense(self, move: Move) -> tuple[int, float]:
         """这个招式用双方的哪两项能力。"""
         _, attack, defense, special_attack, _, _ = self._attacker.stats
         _, defender_attack, defender_defense, _, defender_special_defense, _ = self._defender.stats
@@ -217,4 +321,7 @@ class Damage:
             return attack, defender_defense
         if move.name_id in ("psystrike", "psyshock"):
             return special_attack, defender_defense
+        # 沙暴里岩石属性的特防是 1.5 倍
+        if self._field.weather == "sandstorm" and "rock" in self._defender.type_ids:
+            return special_attack, defender_special_defense * 1.5
         return special_attack, defender_special_defense

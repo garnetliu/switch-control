@@ -1,7 +1,7 @@
 """PokemonData：极巨大冒险里的宝可梦和路线图，从 games/swsh/data 的数据文件里读。"""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from functools import cached_property
 from pathlib import Path
 from typing import Any, ClassVar
@@ -34,6 +34,12 @@ class PokemonData:
     _ZYGARDE = (718, "zygarde-50")
     # 选首发的卡片上，图标是大图里的几倍（720p）
     _ICON_SCALE = 4 / 3
+    # 战斗里按 Y 打开的宝可梦列表，对手卡片上的图标是大图里的几倍（720p）
+    _OPPONENT_ICON_SCALE = 8 / 3
+    # 除了普通、雌性、超极巨化，还会显示的样子：name_id → 大图里的名字
+    _OTHER_ICONS: ClassVar[Mapping[str, tuple[str, ...]]] = {
+        "zygarde-50": ("zygarde-10", "zygarde-complete"),
+    }
     # 透明度超过它的像素才算图标，放大之后边上半透明的不要
     _MIN_ALPHA = 200
 
@@ -49,28 +55,13 @@ class PokemonData:
 
     @cached_property
     def icons(self) -> Mapping[str, tuple[Template, ...]]:
-        """租借宝可梦在卡片上的图标：name_id → 每种样子（普通、雌性、超极巨化）一张。"""
-        sheet = cv2.imread(
-            str(self._DIRECTORY / "pokemon_sprites/PokemonSprites.png"), cv2.IMREAD_UNCHANGED
-        )
-        if sheet is None:
-            raise FileNotFoundError("读不出 pokemon_sprites/PokemonSprites.png")
-        sprites = self._load("pokemon_sprites/PokemonSprites.json")
-        aliases = self._load("pokemon_sprites/slug_aliases.json")
-        height, width = sprites["spriteHeight"], sprites["spriteWidth"]
-        places = sprites["spriteLocations"]
-        icons: dict[str, tuple[Template, ...]] = {}
-        for name_id in self.rentals:
-            slug = aliases.get(name_id, name_id)
-            # 在 aliases 里的，name_id 本身就分了样子，雌性的是另一只
-            forms = [slug, f"{slug}-gmax", *([] if name_id in aliases else [f"{slug}-f"])]
-            icons[name_id] = tuple(
-                self._icon(sheet[top : top + height, left : left + width])
-                for top, left in (
-                    (places[form]["top"], places[form]["left"]) for form in forms if form in places
-                )
-            )
-        return icons
+        """租借宝可梦在选首发的卡片上的图标：name_id → 每种样子一张。"""
+        return self._icons(self.rentals, self._ICON_SCALE)
+
+    @cached_property
+    def opponent_icons(self) -> Mapping[str, tuple[Template, ...]]:
+        """租借宝可梦和首领在对手卡片上的图标：name_id → 每种样子一张。"""
+        return self._icons({**self.rentals, **self.bosses}, self._OPPONENT_ICON_SCALE)
 
     @cached_property
     def rows(self) -> tuple[LairRow, ...]:
@@ -95,6 +86,10 @@ class PokemonData:
         """中文名是 name 的首领的 name_id，没有是 None。"""
         return next((key for key, boss in self.bosses.items() if boss.name == name), None)
 
+    def find_rental(self, name: str) -> str | None:
+        """中文名是 name 的租借宝可梦的 name_id，没有是 None。"""
+        return self._rental_names.get(name)
+
     def rental_id(self, row: LairRow) -> str:
         """遭遇表的一行是哪只租借宝可梦，返回 name_id。没有数据抛 LookupError。"""
         name_id = self._rental_ids.get((row.species, row.form))
@@ -107,7 +102,9 @@ class PokemonData:
     def max_move_rate(self, name_id: str) -> float:
         """对手用极巨招式的比例，实测的；出手太少的没有单独的数，首领、路上的对手各用一个合计。"""
         rates = self._max_move_rates
-        return rates.get(name_id) or rates["首领" if name_id in self.bosses else "路上"]
+        if name_id in rates:
+            return rates[name_id]
+        return rates["首领" if name_id in self.bosses else "路上"]
 
     def events(self, map_type: MapType, layout: int) -> Mapping[str, list[str]]:
         """这种路线图、这个布局编号，路上知道的事件：位置 → 事件。
@@ -116,6 +113,11 @@ class PokemonData:
         事件是 scientist（研究员）、backpacker（背包客）、berry（树果）；没走过的位置不在里面。
         """
         return self._events.get(map_type, {}).get(str(layout), {})
+
+    @cached_property
+    def _rental_names(self) -> Mapping[str, str]:
+        """租借宝可梦的中文名 → name_id。"""
+        return {rental.name: name_id for name_id, rental in self.rentals.items()}
 
     @cached_property
     def _rental_ids(self) -> Mapping[tuple[int, int], str]:
@@ -142,10 +144,35 @@ class PokemonData:
     def _events(self) -> Mapping[str, Mapping[str, Mapping[str, list[str]]]]:
         return self._load("lair_event_LUT.json")
 
+    def _icons(self, name_ids: Iterable[str], scale: float) -> dict[str, tuple[Template, ...]]:
+        """name_ids 每一只的图标，放大 scale 倍：name_id → 每种样子（普通、雌性、超极巨化）一张。"""
+        sheet = cv2.imread(
+            str(self._DIRECTORY / "pokemon_sprites/PokemonSprites.png"), cv2.IMREAD_UNCHANGED
+        )
+        if sheet is None:
+            raise FileNotFoundError("读不出 pokemon_sprites/PokemonSprites.png")
+        sprites = self._load("pokemon_sprites/PokemonSprites.json")
+        aliases = self._load("pokemon_sprites/slug_aliases.json")
+        height, width = sprites["spriteHeight"], sprites["spriteWidth"]
+        places = sprites["spriteLocations"]
+        icons: dict[str, tuple[Template, ...]] = {}
+        for name_id in name_ids:
+            slug = aliases.get(name_id, name_id)
+            # 在 aliases 里的，name_id 本身就分了样子，雌性的是另一只
+            forms = [slug, f"{slug}-gmax", *([] if name_id in aliases else [f"{slug}-f"])]
+            forms += self._OTHER_ICONS.get(name_id, ())
+            icons[name_id] = tuple(
+                self._icon(sheet[top : top + height, left : left + width], scale)
+                for top, left in (
+                    (places[form]["top"], places[form]["left"]) for form in forms if form in places
+                )
+            )
+        return icons
+
     @classmethod
-    def _icon(cls, cell: np.ndarray) -> Template:
-        """大图里的一格，放大到画面上的大小，裁掉四周透明的。"""
-        icon = cv2.resize(cell, None, fx=cls._ICON_SCALE, fy=cls._ICON_SCALE)
+    def _icon(cls, cell: np.ndarray, scale: float) -> Template:
+        """大图里的一格，放大 scale 倍，裁掉四周透明的。"""
+        icon = cv2.resize(cell, None, fx=scale, fy=scale)
         icon[:, :, 3] = np.where(icon[:, :, 3] > cls._MIN_ALPHA, 255, 0)
         left, top, width, height = cv2.boundingRect(icon[:, :, 3])
         return Template(icon[top : top + height, left : left + width])
@@ -174,15 +201,17 @@ class PokemonData:
             max_moves=tuple(self._move(move) for move in raw["max_moves"]),
         )
 
-    @staticmethod
-    def _move(raw: Mapping[str, Any]) -> Move:
+    @classmethod
+    def _move(cls, raw: Mapping[str, Any]) -> Move:
         return Move(
             name_id=raw["name_id"],
+            name=raw["names"][cls._LANGUAGE],
             type_id=raw["type_id"],
             category=raw["category"],
             base_power=raw["base_power"],
             correction=raw["correction_factor"],
             accuracy=raw["accuracy"],
+            is_spread=raw["is_spread"],
         )
 
     @staticmethod

@@ -34,9 +34,8 @@ class Reader[ValueT](ABC):
         return self._value
 
     def _is_reader(self) -> bool:
-        """只要一台读的数据，是不是由这台读：team 里第一台能读内存的，都不能就是房主。"""
-        team, hacked = self._run_file.team, self._run_file.hacked
-        return self._switch.name == next((name for name in team if name in hacked), team[0])
+        """只要一台读的数据，是不是由这台读。"""
+        return self._run_file.is_reader(self._switch.name)
 
     @abstractmethod
     def _read_memory(self, memory: Memory) -> ValueT | None:
