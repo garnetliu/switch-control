@@ -268,7 +268,7 @@ class Pokemon:
     # 全国图鉴的编号
     species: int
     ability: str
-    # 卡片上写的名字，中文，不带样子
+    # 游戏里写的名字，中文，不带样子；和数据文件里的不一样的见 name_aliases.json
     card_name: str
     type_ids: tuple[str, ...]
     level: int

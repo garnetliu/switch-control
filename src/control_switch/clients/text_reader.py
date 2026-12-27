@@ -3,8 +3,10 @@
 import threading
 from collections.abc import Sequence
 from functools import cache
+from pathlib import Path
 from typing import Any
 
+import cv2
 import numpy as np
 from rapidocr_onnxruntime import RapidOCR
 from rapidocr_onnxruntime.ch_ppocr_rec.utils import CTCLabelDecode
@@ -49,13 +51,23 @@ class TextReader:
     """识别一张小图上的一行字。整个程序共用一个，用 shared() 拿。
 
     图上要正好是一行字：只识别、不先检测文字在哪里，比检测加识别快几十倍（真机截图上 0.01 秒对 0.5 秒）。
+
+    识别用 PP-OCRv5 的小模型，RapidOCR 1.4.4 自带的是 v4：v4 的字表里没有「狃」「虻」这些字，
+    读出来会多一个字或者少一个字。v5 要字的四周有一圈不宽不窄的空白：贴着边会把边上的字读成长得像的字，
+    旁边空得太多会读出乱码，所以识别之前先裁到字的范围（见 _trim）。
     """
 
+    # 模型文件，来自 RapidOCR v3.10.0 的模型清单（modelscope 的 RapidAI/RapidOCR）
+    _MODEL_FILE = Path(__file__).resolve().parents[1] / "data" / "ch_PP-OCRv5_rec_mobile.onnx"
     # 识别结果的置信度低于它时当作没有字
     _MIN_SCORE = 0.5
+    # 和底色的亮度差超过它的像素算字
+    _TEXT_CONTRAST = 60
+    # 字的四周留多少像素：实测 408 个宝可梦名字，留 12 像素全部读对，留 8 像素错 2 个
+    _MARGIN = 12
 
     def __init__(self) -> None:
-        self._ocr = RapidOCR()
+        self._ocr = RapidOCR(rec_model_path=str(self._MODEL_FILE))
         self._decode = _KeepProbabilities(self._ocr.text_rec.postprocess_op)
         self._ocr.text_rec.postprocess_op = self._decode
         # 每一组候选项第一次用时建好，以后同一组直接用
@@ -69,16 +81,30 @@ class TextReader:
 
     def read(self, image: np.ndarray) -> str:
         """image（BGR 数组）上的一行字，没有字返回空字符串。"""
-        result, _ = self._ocr(image, use_det=False, use_cls=False, use_rec=True)
+        result, _ = self._ocr(self._trim(image), use_det=False, use_cls=False, use_rec=True)
         if not result:
             return ""
         text = str(result[0][0])
         score = float(result[0][1])
         return text.strip() if score >= self._MIN_SCORE else ""
 
+    def _trim(self, image: np.ndarray) -> np.ndarray:
+        """裁到字的范围，四周补上 _MARGIN 像素的底色。底色取整张图的中间值，找不到字时原样返回。"""
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY).astype(int)
+        rows, columns = np.nonzero(np.abs(gray - int(np.median(gray))) > self._TEXT_CONTRAST)
+        if not len(rows):
+            return image
+        text = image[rows.min() : rows.max() + 1, columns.min() : columns.max() + 1]
+        background = [int(value) for value in np.median(image.reshape(-1, 3), axis=0)]
+        margin = self._MARGIN
+        return cv2.copyMakeBorder(
+            text, margin, margin, margin, margin, cv2.BORDER_CONSTANT, value=background
+        )
+
     def choose(self, image: np.ndarray, choices: Sequence[str]) -> str | None:
-        """image 上的一行字是 choices 里的哪一项：按模型每一位上每个字的概率挑最像的（见 TextChoices），
-        读错字也能挑对。和 read 一样读不出字时返回 None。
+        """image 上的一行字是 choices 里的哪一项：先按字数和每个字在不在排除，剩下的按模型每一位上
+        每个字的概率挑最像的（见 TextChoices），读错一个字也能挑对。哪一项都对不上、
+        或者和 read 一样读不出字时返回 None。
 
         choices 要每次传同一组（同一个 tuple 最好），第一次用时要花时间建好，以后直接用。
         """

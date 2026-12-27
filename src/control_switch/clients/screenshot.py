@@ -94,7 +94,8 @@ class Screenshot:
         return TextReader.shared().read(self._area(rect, label))
 
     def read_choice(self, rect: Rect, choices: Sequence[str], *, label: str) -> str | None:
-        """区域内的一行字是 choices 里的哪一项，读错字也能挑对，读不出字时返回 None（见 TextReader.choose）。"""
+        """区域内的一行字是 choices 里的哪一项，读错一个字也能挑对；哪一项都对不上、
+        或者读不出字时返回 None（见 TextReader.choose）。"""
         return TextReader.shared().choose(self._area(rect, label), choices)
 
     # ---- 颜色 ----

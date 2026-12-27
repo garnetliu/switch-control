@@ -13,6 +13,7 @@ class LobbyGone(Lobby):
     timeout = 200.0
     # 画面切换时标题会闪一下
     stable_count = 3
+    interval = 0.5
 
     def _check(self, screenshot: Screenshot) -> bool:
         return not super()._check(screenshot)

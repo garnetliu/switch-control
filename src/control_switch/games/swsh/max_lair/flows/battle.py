@@ -83,14 +83,14 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
         """把写着的话写进日志，看写的是什么，做对应的事。"""
         self._text = dialog.text()
         logging.info(f"战斗文字：{self._text}")
-        # 「现在是使用精灵球的好机会！」：打赢了
-        if "好机会" in self._text:
+        # 打赢了
+        if dialog.is_win():
             return "catch"
-        # 「凛香的直冲熊倒下了！」：自己的、队友的都是
-        if "倒下了" in self._text:
+        # 「凛香的直冲熊倒下了！」：自己的、队友的都是。字是一个一个出来的，会读到少了最后一个字的；
+        # 少一个字的和读全了的算同一句，不会再读一次，所以不看句子最后的「了」
+        if "倒下" in self._text:
             return self._count_faint()
-        # 「周围充满了化学变化气体！」
-        if "充满了化学变化气体" in self._text:
+        if dialog.has_gas():
             self._war.has_gas = True
         self._change_field(dialog.change_field(self._war.field))
         return "battle"

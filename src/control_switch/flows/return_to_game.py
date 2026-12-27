@@ -38,6 +38,9 @@ class ReturnToGame(Flow[Session[BaseConfig, RunFile], Switch, None]):
             raise GameNotRunningError("没有打开游戏，先打开游戏再跑") from error
         with self._button_check("回游戏"):
             self.press_until(lambda: self._switch.controller.click("HOME", 0), HomeMenuGone())
+        # 离开 HOME 菜单之后还有一段过渡，游戏画面是放大的，认不出是什么画面。
+        # 实测从按 HOME 到游戏画面不再变：lite 0.61 秒，living 0.68 秒；离开 HOME 菜单在 0.33、0.48 秒
+        self._sw.pause(1.0)
         logging.info("按键检查通过")
 
     @staticmethod

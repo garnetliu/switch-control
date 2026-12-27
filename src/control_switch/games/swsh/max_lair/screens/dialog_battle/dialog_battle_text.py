@@ -45,6 +45,24 @@ class DialogBattleText(DialogBlackAll):
         """写着的话，两行中间用「 / 」隔开，例如「凛香的直冲熊使出了 / 十字劈！」。"""
         return self._read(self.screenshot)
 
+    def is_win(self) -> bool:
+        """打赢了：第二行写的是「现在是使用精灵球的好机会！」，读错一个字、少一个字也算。"""
+        return (
+            self.screenshot.read_choice(
+                self.TEXT_AREAS[1], ("现在是使用精灵球的好机会！",), label="是不是打赢了"
+            )
+            is not None
+        )
+
+    def has_gas(self) -> bool:
+        """有化学变化气体特性的宝可梦上场了：第一行写的是「周围充满了化学变化气体！」。"""
+        return (
+            self.screenshot.read_choice(
+                self.TEXT_AREAS[0], ("周围充满了化学变化气体！",), label="是不是有化学变化气体"
+            )
+            is not None
+        )
+
     def change_field(self, field: Field) -> Field:
         """field 按写着的变了之后，例如「开始刮沙暴了！」「脚下的电光消失不见了！」；写的不是天气、场地的不变。"""
         text = self.text()

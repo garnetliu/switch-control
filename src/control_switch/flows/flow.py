@@ -93,13 +93,13 @@ class Flow[SessionT: Session[BaseConfig, RunFile], SwitchT: Switch, T](ABC):
     ) -> ScreenT:
         """一直做 action（按键、推摇杆），直到等到 screens 里的一个画面，返回先等到的那个。
 
-        先看一眼（见 _detect_stable，已经是了就不做），再做一次 action；做完之后 screens 里最长的 interval 秒里
+        先看一眼（见 _detect_stable，已经是了就不做），再做一次 action；做完之后 screens 里最短的 interval 秒里
         每隔 config.capture_interval 秒截一张，等到就返回，没等到就再做一次。
         最多 screens 里最长的 timeout 秒，超时抛 WaitTimeoutError，报错里写全部画面的说明，带着这次截到的全部图。
         save：等到之后把这次截到的全部图存进这次运行的目录下的 <机器名>/screenshots/<时间>-<等到的画面>/。
         """
         timeout = max(screen.timeout for screen in screens)
-        interval = max(screen.interval for screen in screens)
+        interval = min(screen.interval for screen in screens)
         deadline = time.monotonic() + timeout
         reached, screenshots = self._detect_stable(screens)
         while reached is None:

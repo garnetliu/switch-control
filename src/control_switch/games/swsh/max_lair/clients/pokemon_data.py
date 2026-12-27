@@ -64,6 +64,15 @@ class PokemonData:
         return self._icons({**self.rentals, **self.bosses}, self._OPPONENT_ICON_SCALE)
 
     @cached_property
+    def _screen_names(self) -> Mapping[str, str]:
+        """游戏里写的名字和数据文件里不一样的：name_id → 游戏里写的。
+
+        数据文件里是 PKHeX 的名字，例如死神棺在游戏里写的是「迭失棺」。
+        """
+        aliases = self._load("name_aliases.json")[self._LANGUAGE]
+        return {name_id: names[0] for name_id, names in aliases.items()}
+
+    @cached_property
     def rows(self) -> tuple[LairRow, ...]:
         """遭遇表，顺序和游戏里一样。"""
         return tuple(
@@ -189,7 +198,7 @@ class PokemonData:
             name=name if form is None else f"{name}（{form}）",
             species=raw["id_num"],
             ability=raw["ability_name_id"],
-            card_name=name,
+            card_name=self._screen_names.get(name_id, name),
             type_ids=tuple(raw["type_ids"]),
             level=raw["level"],
             base_stats=self._numbers(raw["base_stats"]),

@@ -18,7 +18,8 @@ class BallMenu(LargeDialogMenu):
     FIRST_ARROW: Rect = ((850 / 1280, 595 / 720), (915 / 1280, 655 / 720))
     ROW_HEIGHT = 0.0
     NAME: Rect = ((0.70, 0.62), (0.88, 0.69))
-    COUNT: Rect = ((0.88, 0.62), (0.97, 0.69))
+    # 右边不能框到换球的箭头：实测「×999」最右到 x 0.949，箭头从 0.964 起
+    COUNT: Rect = ((0.88, 0.62), (0.955, 0.69))
 
     def ball(self) -> str:
         """现在是哪种球，没读到是空的。"""

@@ -21,7 +21,7 @@ class BossMenu(DialogWhite, DialogMenu):
     MIN_WHITE = 0.9
     LAST_TEXT = "不指定"
     # 按 A 之后菜单要一会儿才出来，太快补按会选中第一项
-    interval = 0.5
+    interval = 1.0
 
     def items(self) -> int:
         return self._count(self.screenshot)
