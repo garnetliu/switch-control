@@ -41,8 +41,9 @@ class Planner:
         lair = Lair(self._data, seed, players, players - machines, legends)
         boss = boss or lair.unspecified_boss
         scorer = self._scorer(boss)
+        route_map = RouteMap(lair.map_type)
         path = max(
-            RouteMap(lair.map_type).paths(),
+            route_map.paths(),
             key=lambda path: scorer.route(self._opponents(lair, path)),
         )
         team = self._team(lair, scorer, machines)
@@ -54,6 +55,7 @@ class Planner:
             self._data.events(lair.map_type, lair.layout),
             team,
             machines,
+            route_map.forks(path),
         ).swaps(scorer)
         route = Route(
             seed=seed,

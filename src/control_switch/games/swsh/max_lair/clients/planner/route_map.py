@@ -30,6 +30,11 @@ class RouteMap:
             for third in to_third[second]
         ]
 
+    def forks(self, path: tuple[int, ...]) -> tuple[int, int, int]:
+        """走 path 这条路线时，起点、第 1 层、第 2 层的岔路口各有几条路能选。"""
+        to_second, to_third = self._links
+        return len(to_second), len(to_second[path[0]]), len(to_third[path[1]])
+
     @staticmethod
     def positions(path: tuple[int, ...]) -> list[str]:
         """一条路线依次经过的节点和路，写法和 PokemonData.events 的位置一样。"""

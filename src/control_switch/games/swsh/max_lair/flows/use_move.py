@@ -24,7 +24,7 @@ class UseMove(Flow[MaxLairSession, MaxLairSwitch, None]):
     """从战斗菜单或者招式列表开始，按 war 算出来的选招式、极巨化、选对象。
 
     招式用不了的，在 war 里去掉它就结束，招式列表回来之后 Battle 会再选一次。
-    中途倒计时到了，游戏自己选了，就不再选。
+    每一步只等这一步该出来的画面，等不到（例如倒计时到了，游戏自己选了）抛 WaitTimeoutError。
     """
 
     def __init__(self, sw: MaxLairSession, switch: MaxLairSwitch, war: War):
@@ -34,23 +34,18 @@ class UseMove(Flow[MaxLairSession, MaxLairSwitch, None]):
     def run(self) -> None:
         menu = MoveMenu()
         controller = self._switch.controller
-        if self.press_until(lambda: controller.click("A", 0), menu, ActionChosen()) is not menu:
-            self._warn_timed_out()
-            return
+        self.press_until(lambda: controller.click("A", 0), menu)
         choice = self._choose(menu)
-        if choice.dynamax and not self._dynamax():
-            return
+        if choice.dynamax:
+            self._dynamax()
         row = menu.row(choice.index, self._war.move_count)
-        if not MenuMoveCursor(self._sw, self._switch, MoveMenu(), row, gone=ActionChosen()).run():
-            self._warn_timed_out()
-            return
+        MenuMoveCursor(self._sw, self._switch, MoveMenu(), row).run()
         blocked, target = DialogMoveBlocked(), TargetMenu()
         reached = self.press_until(
             lambda: controller.click("A", 0), blocked, target, ActionChosen()
         )
         if reached is target:
-            if not self._choose_target(target):
-                return
+            self._choose_target(target)
             reached = self.press_until(lambda: controller.click("A", 0), blocked, ActionChosen())
         if reached is blocked:
             logging.info(f"{choice.name}用不了，换一个招式")
@@ -69,24 +64,18 @@ class UseMove(Flow[MaxLairSession, MaxLairSwitch, None]):
         logging.info(f"用{choice.name}，{score}{'，先极巨化' if choice.dynamax else ''}")
         return choice
 
-    def _dynamax(self) -> bool:
-        """把光标移到极巨化按钮上按 A，等换成极巨招式。游戏自己选了返回 False。"""
+    def _dynamax(self) -> None:
+        """把光标移到极巨化按钮上按 A，等换成极巨招式。"""
         controller = self._switch.controller
         push = partial(
             controller.stick, "LEFT", -controller.STICK_MAX, 0, self._sw.config.stick_hold
         )
-        selected, menu = DynamaxSelected(), MoveMenu()
-        if (
-            self.press_until(push, selected, ActionChosen()) is not selected
-            or self.press_until(lambda: controller.click("A", 0), menu, ActionChosen()) is not menu
-        ):
-            self._warn_timed_out()
-            return False
+        self.press_until(push, DynamaxSelected())
+        self.press_until(lambda: controller.click("A", 0), MoveMenu())
         self._war.dynamax()
-        return True
 
-    def _choose_target(self, menu: TargetMenu) -> bool:
-        """把光标移到能选的卡片上，游戏自己选了返回 False。
+    def _choose_target(self, menu: TargetMenu) -> None:
+        """把光标移到能选的卡片上。
 
         光标在的卡片不能选（例如只能给自己用的招式，光标一开始在对手上）：往下移到自己这一排，
         再一张一张往右，到能选的为止。对象是一组的不用移。
@@ -97,12 +86,4 @@ class UseMove(Flow[MaxLairSession, MaxLairSwitch, None]):
                 break
             moved = TargetCursorMoved(menu.cursors()[0])
             push = partial(self._switch.controller.click, key, 0)
-            if self.press_until(push, moved, ActionChosen()) is not moved:
-                self._warn_timed_out()
-                return False
-            menu = moved
-        return True
-
-    @staticmethod
-    def _warn_timed_out() -> None:
-        logging.warning("招式还没选好，倒计时就到了")
+            menu = self.press_until(push, moved)
