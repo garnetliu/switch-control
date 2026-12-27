@@ -12,6 +12,10 @@ take:
 start:
 	uv run control-switch run $(name)
 
+# 开一个窗口实时显示这台机器的采集卡的画面，在窗口里按 q 关掉。例如 make view switch=lite
+view:
+	uv run python scripts/view_capture.py $(switch)
+
 # 给进了 RCM 的 Switch 注入 hekate，Switch 关机后再开机要跑一次。先让 Switch 进 RCM、用 USB 线连到 Mac
 inject:
 	scripts/inject.sh
