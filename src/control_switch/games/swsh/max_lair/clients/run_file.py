@@ -10,7 +10,7 @@ from typing import Any, ClassVar
 
 import tomlkit
 
-from control_switch.clients import RunFile, RunFileError
+from control_switch.clients import RunFile, RunFileError, Screenshot
 
 from ..types import (
     BALLS,
@@ -92,6 +92,10 @@ class MaxLairRunFile(RunFile):
         self.swap_taker = 0
         # 机器名 → 它这一局查闪光的结果，按抓到的先后，打完一局时每台自己记，一只没抓的没有
         self.shiny_checks: dict[str, tuple[CaughtPokemon, ...]] = {}
+        # 机器名 →（抓到的第几只，从 0 开始 → 它在列表上的图），每只闪光和最后一只各有一张，跟战报、闪光一起发
+        self.list_images: dict[str, dict[int, Screenshot]] = {}
+        # 机器名 →（抓到的第几只，从 0 开始 → 它的资料页的图），只有闪光的有
+        self.shiny_images: dict[str, dict[int, Screenshot]] = {}
         # 下一局用不用 keep path 和原因，写战报用
         self.keep_path_reason = ""
 
@@ -155,6 +159,8 @@ class MaxLairRunFile(RunFile):
         """
         # 只清自己的：别的机器可能还没离开上一局，还要用
         self.shiny_checks.pop(machine, None)
+        self.list_images.pop(machine, None)
+        self.shiny_images.pop(machine, None)
         # 下面要清的都是所有机器共用的，只由房主清一次
         if not self.is_host(machine):
             return

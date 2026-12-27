@@ -178,6 +178,17 @@ class CaughtPokemon(NamedTuple):
     star_ratio: float
 
 
+class RoundMessages(NamedTuple):
+    """打完一局要发到 Discord 的。图都是 JPEG 字节。"""
+
+    # 战报的字
+    report: str
+    # 每台机器最后一只在列表上的图，按队伍里的顺序
+    last_lists: list[bytes]
+    # 每只闪光一段：（哪台机器的第几只是闪光，它在列表上的图和资料页）
+    shinies: list[tuple[str, list[bytes]]]
+
+
 @dataclass(frozen=True)
 class Shiny:
     """出过的一只闪光。"""

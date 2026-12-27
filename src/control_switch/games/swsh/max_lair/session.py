@@ -29,6 +29,15 @@ class MaxLairSession(Session[MaxLairConfig, MaxLairRunFile]):
         except RuntimeError:
             logging.exception("Discord 发不出去")
 
+    def notify_sections(
+        self, sections: Sequence[tuple[str, Sequence[bytes]]], *, everyone: bool = False
+    ) -> None:
+        """发一条分成几段的消息到 Discord，参数和 Discord.send_sections 一样。发不出去只写日志，照常往下打。"""
+        try:
+            self.discord.send_sections(sections, everyone=everyone)
+        except RuntimeError:
+            logging.exception("Discord 发不出去")
+
     def _create_config(self) -> MaxLairConfig:
         return MaxLairConfig()
 

@@ -20,23 +20,18 @@ from ..screens import (
     SummaryDrawn,
 )
 from ..session import MaxLairSession
-from ..types import CaughtPokemon
+from ..types import CaughtPokemon, RoundMessages
 from .connect_internet import ConnectInternet
 from .decide_keep_path import DecideKeepPath
 
 
 class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
-    """每台机器都查自己抓到的，有闪光就带走，没有就不带，各发各的战报。
+    """每台机器都查自己抓到的，有闪光就带走，没有就不带。战报和闪光由负责读的那台发，写的是所有机器的。
 
     下一局用 keep path 的，房主不选，重启游戏，别的机器照常选。
     带走、不带走都按到黑屏为止，后面研究员说的话由 join 按掉。接着打下一局返回 join。
     不打了返回 None：选的是「不指定」，或者有一台出了不止一只闪光，那一台停在列表上等人选。
     """
-
-    def __init__(self, sw: MaxLairSession, switch: MaxLairSwitch):
-        super().__init__(sw, switch)
-        # 要发到 Discord 的图：前面是每只闪光的资料页，后面是列表
-        self._images: list[Screenshot] = []
 
     def run(self) -> str | None:
         run_file, machine = self._sw.run_file, self._switch.name
@@ -46,22 +41,21 @@ class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
 
     def _no_catch(self) -> str | None:
         """一只都没抓到：没有列表，打完直接回到研究员面前。"""
-        report, stop = self._finish_round()
+        messages, stop = self._finish_round()
         if self._should_restart():
             self._restart()
-        self._send_report(report)
+        self._send(messages)
         return None if stop else "join"
 
     def _select(self) -> str | None:
         """抓到了：在列表上查闪光，带走或者不带走。"""
         self._sw.run_file.shiny_checks[self._switch.name] = self._check_caught()
-        report, stop = self._finish_round()
+        messages, stop = self._finish_round()
         if self._should_restart():
             self._restart()
         else:
             self._leave()
-        self._send_report(report)
-        self._send_shinies()
+        self._send(messages)
         return None if stop else "join"
 
     # 查闪光
@@ -99,6 +93,7 @@ class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
             drawn = SummaryDrawn(caught.name)
             self.wait_for(drawn)
             self._save_image(drawn.screenshot, caught.name, is_shiny=True)
+            self._sw.run_file.shiny_images.setdefault(self._switch.name, {})[index] = drawn.screenshot
         return caught
 
     def _save_list(self, caught: list[CaughtPokemon]) -> None:
@@ -110,20 +105,20 @@ class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
             drawn = SelectPokemonMenuDrawn(index)
             self.wait_for(drawn)
             self._save_image(drawn.screenshot, f"{pokemon.name}-列表", is_shiny=pokemon.is_shiny)
+            self._sw.run_file.list_images.setdefault(self._switch.name, {})[index] = drawn.screenshot
 
     def _save_image(self, image: Screenshot, name: str, *, is_shiny: bool) -> None:
-        """存图，记下来跟战报一起发。闪光的 Switch 自己也截一张。"""
+        """存图。闪光的 Switch 自己也截一张。"""
         now = time.strftime("%Y%m%d-%H%M%S")
         directory = self._sw.directory / self._switch.name / ("shiny" if is_shiny else "results")
         image.save(directory / f"{now}-{name}.jpg")
-        self._images.append(image)
         if is_shiny:
             self._switch.controller.click("CAPTURE", 0)
 
     # 记下这一局
 
-    def _finish_round(self) -> tuple[str, bool]:
-        """等每台都查完，记下这一局，返回这台机器的战报和打完停不停。"""
+    def _finish_round(self) -> tuple[RoundMessages | None, bool]:
+        """等每台都查完，记下这一局，返回（要发到 Discord 的，不是负责读的那台是 None；打完停不停）。"""
         run_file, machine = self._sw.run_file, self._switch.name
         # 每台都查完了，才知道有没有出闪光
         run_file.all_ready.wait()
@@ -132,12 +127,32 @@ class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
             run_file.finish_round(machine, keep, reason)
         # 战报要写战绩和 keep path，等记好了再写
         run_file.all_ready.wait()
-        report = RoundReport(run_file, self._sw.pokemon, machine).text()
-        logging.info(f"\n{report}")
+        # 别的机器开始下一局会清掉自己这一局的数据，趁都还在先把要发的备好
+        messages = self._messages() if run_file.is_reader(machine) else None
         stop = self._should_stop()
         # 房主开始下一局会清掉这一局的数据，等每台都写好了再走
         run_file.all_ready.wait()
-        return report, stop
+        return messages, stop
+
+    def _messages(self) -> RoundMessages:
+        """要发到 Discord 的两条：战报带每台机器最后一只在列表上的图；每只闪光一段，带它在列表上的图和资料页。"""
+        run_file = self._sw.run_file
+        report = RoundReport(run_file, self._sw.pokemon).text()
+        logging.info(f"\n{report}")
+        last_lists: list[bytes] = []
+        shinies: list[tuple[str, list[bytes]]] = []
+        for name in run_file.team:
+            checks = run_file.shiny_checks.get(name, ())
+            lists = run_file.list_images.get(name, {})
+            if lists:
+                last_lists.append(lists[max(lists)].jpeg())
+            indexes = [index for index, pokemon in enumerate(checks) if pokemon.is_shiny]
+            waiting = "，不止一只，停在列表上等你选" if len(indexes) > 1 else ""
+            for index in indexes:
+                text = f"{name} 第 {index + 1} 只{checks[index].name}是闪光{waiting}"
+                pictures = (lists.get(index), run_file.shiny_images.get(name, {}).get(index))
+                shinies.append((text, [image.jpeg() for image in pictures if image is not None]))
+        return RoundMessages(report, last_lists, shinies)
 
     def _should_stop(self) -> bool:
         """打完这一局停不停。"""
@@ -195,18 +210,10 @@ class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
 
     # 发到 Discord
 
-    def _send_shinies(self) -> None:
-        """发这台机器出的闪光。"""
-        name, shinies = self._switch.name, self._shinies()
-        waiting = "，不止一只，停在列表上等你选" if len(shinies) > 1 else ""
-        for index, image in zip(shinies, self._images, strict=False):
-            pokemon = self._sw.run_file.shiny_checks[name][index].name
-            self._sw.notify(
-                f"{name} 第 {index + 1} 只{pokemon}是闪光{waiting}",
-                everyone=True,
-                images=(image.jpeg(),),
-            )
-
-    def _send_report(self, report: str) -> None:
-        """发战报，带上这台机器的全部图。放在代码块里，逐关那几行才对得齐。"""
-        self._sw.notify(f"```\n{report}\n```", images=[image.jpeg() for image in self._images])
+    def _send(self, messages: RoundMessages | None) -> None:
+        """负责读的那台发：先发战报，有闪光再发一条闪光，@所有人只加在闪光那条的开头。战报放在代码块里才对得齐。"""
+        if messages is None:
+            return
+        self._sw.notify(f"```\n{messages.report}\n```", images=messages.last_lists)
+        if messages.shinies:
+            self._sw.notify_sections(messages.shinies, everyone=True)
