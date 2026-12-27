@@ -128,11 +128,9 @@ class Catch(Flow[MaxLairSession, MaxLairSwitch, str]):
         )
 
     def _record_swap(self, swapping: bool) -> None:
-        """记下队伍里换上了刚抓到的。swapping 是这台机器换，再记进自己用过的宝可梦。"""
-        run_file, machine = self._sw.run_file, self._switch.name
-        run_file.save_swap(machine, self._caught)
+        """有人换上了刚抓到的。swapping 是这台机器换，记进自己用过的宝可梦。队伍等下一场战斗开头再读。"""
         if swapping:
-            run_file.add_used_pokemon(machine, self._caught)
+            self._sw.run_file.add_used_pokemon(self._switch.name, self._caught)
 
     @property
     def _place(self) -> str:

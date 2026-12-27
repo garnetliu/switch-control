@@ -3,7 +3,7 @@
 from .action_chosen import ActionChosen
 from .backpacker_menu import BackpackerMenu, BackpackerMenuGone
 from .ball_menu import BallChanged, BallMenu, BallMenuGone
-from .battle_menu import BattleMenu
+from .battle_menu import BattleMenu, BattleMenuTeam
 from .boss_menu import BossMenu
 from .catch_menu import CatchMenu
 from .code_keypad import CodeKeypad, CodeKeypadSelected, CodeKeypadTyped
@@ -55,6 +55,7 @@ __all__ = [
     "BallMenu",
     "BallMenuGone",
     "BattleMenu",
+    "BattleMenuTeam",
     "BossMenu",
     "CatchMenu",
     "CodeKeypad",

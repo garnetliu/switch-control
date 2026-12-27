@@ -96,6 +96,8 @@ class MaxLairRunFile(RunFile):
         self.list_images: dict[str, dict[int, Screenshot]] = {}
         # 机器名 →（抓到的第几只，从 0 开始 → 它的资料页的图），只有闪光的有
         self.shiny_images: dict[str, dict[int, Screenshot]] = {}
+        # 机器名 → 它这一场战斗开头在自己画面上读到的自己那只，中文名，没认出来是空的。读队伍时用来分出哪只是机器的
+        self.own_pokemon: dict[str, str] = {}
         # 下一局用不用 keep path 和原因，写战报用
         self.keep_path_reason = ""
 
@@ -196,7 +198,7 @@ class MaxLairRunFile(RunFile):
             self._clear_route()
 
     def save_plan(self, machine: str, plan: Plan | None) -> None:
-        """记下这一局实际打的首领、开始时的队伍、路线图、首发的分。不由这台读的 plan 是 None。
+        """记下这一局实际打的首领、路线图、首发的分。不由这台读的 plan 是 None。队伍不在这里记，每场战斗开头从画面上读。
 
         和上一局打的不是同一只，战绩从头记。要在 save_chosen_boss 之后调。
         """
@@ -207,7 +209,7 @@ class MaxLairRunFile(RunFile):
             self.record = new_record
             self._delete_table("record")
             self._update_table("record", asdict(new_record))
-        self._update_round(boss=plan.boss, team=plan.team)
+        self._update_round(boss=plan.boss)
         if plan.route is not None:
             self.save_route(machine, plan.route)
         self._save_swaps(plan.swaps)
@@ -252,18 +254,22 @@ class MaxLairRunFile(RunFile):
         if taker is not None and self.is_reader(machine):
             self.swap_taker = taker
 
-    def save_swap(self, machine: str, name: str) -> None:
-        """swap_taker 那个位置换上了 name（中文名），满血。"""
+    def save_team(self, machine: str, names: Mapping[int, str]) -> None:
+        """记下队伍里每个位置现在是哪只（中文名），位置从 1 开始。没认出来的是空的，那个位置不改。
+
+        和原来是同一只的血量不动，换了的满血。
+        """
         if not self.is_reader(machine):
             return
-        self._update_round(
-            team=tuple(
-                Member(member.position, name, hp=1.0)
-                if member.position == self.swap_taker
-                else member
-                for member in self.round.team
-            )
-        )
+        old = {member.position: member for member in self.round.team}
+        team = []
+        for position in range(1, self.PLAYERS + 1):
+            member, name = old.get(position), names.get(position, "")
+            if name and (member is None or member.pokemon != name):
+                member = Member(position, name, hp=1.0)
+            if member is not None:
+                team.append(member)
+        self._update_round(team=tuple(team))
 
     def save_hps(self, machine: str, hps: Mapping[int, float | None]) -> None:
         """记下队伍里每个位置的血量比例，没读到的是 None，不改。"""

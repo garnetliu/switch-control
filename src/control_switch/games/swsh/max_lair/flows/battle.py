@@ -17,6 +17,7 @@ from ..screens import (
 )
 from ..session import MaxLairSession
 from ..types import TERRAIN_NAMES, WEATHER_NAMES, Field, Pokemon
+from .read_team import ReadTeam
 from .use_move import UseMove
 
 
@@ -32,6 +33,8 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
         run_file = sw.run_file
         self._round = run_file.round
         self._war = War(sw.pokemon, self._own(), self._teammates())
+        # 这一场读过队伍了没有
+        self._team_read = False
         # 战斗里最近的一句话
         self._text = ""
 
@@ -59,8 +62,12 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
     # 轮到自己
 
     def _take_turn(self, menu: BattleMenu) -> str:
-        """新的一回合：自己倒下了就助威，没倒下就出招。"""
+        """新的一回合：自己倒下了就助威，没倒下就出招。这一场的第一回合先读队伍。"""
         self._war.start_turn()
+        if not self._team_read:
+            ReadTeam(self._sw, self._switch).run()
+            self._war.set_team(self._own(), self._teammates())
+            self._team_read = True
         if self._war.opponent is None:
             opponent = self._war.opponent = self._find_opponent(menu)
             name = "" if opponent is None else opponent.name
@@ -125,8 +132,8 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
 
     def _teammates(self) -> list[str]:
         """三个队友，中文名，不知道是哪只的是空的。"""
-        names = {member.position: member.pokemon for member in self._round.team}
         run_file = self._sw.run_file
+        names = {member.position: member.pokemon for member in run_file.round.team}
         own = run_file.position(self._switch.name)
         return [
             names.get(position, "")

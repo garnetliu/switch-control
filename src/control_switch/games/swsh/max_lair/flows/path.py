@@ -113,12 +113,11 @@ class Path(Flow[MaxLairSession, MaxLairSwitch, str]):
         return "path"
 
     def _record_gift(self, dialog: DialogScientistGift, swapping: bool) -> None:
-        """记下研究员实际给了哪只、给了谁。swapping 是这台机器换，再记进自己用过的宝可梦。"""
+        """记下研究员实际给了哪只、给了谁。swapping 是这台机器换，再记进自己用过的宝可梦。队伍等下一场战斗开头再读。"""
         run_file, machine = self._sw.run_file, self._switch.name
         shown = dialog.pokemon(self._sw.pokemon)
         name = self._full_name(shown)
         run_file.add_gift(machine, ScientistGift(self._place, shown, dialog.trainer()))
-        run_file.save_swap(machine, name)
         if swapping:
             run_file.add_used_pokemon(machine, name)
 

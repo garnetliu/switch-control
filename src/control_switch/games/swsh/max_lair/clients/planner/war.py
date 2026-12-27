@@ -19,13 +19,7 @@ class War:
     def __init__(self, data: PokemonData, own: str, teammates: Sequence[str]):
         """own、teammates 是中文名，不知道是哪只的是空的，对不上的也当成不知道。"""
         self._data = data
-        self._own = self._rental(own)
-        # 不知道是哪只的队友，按全部租借宝可梦平均
-        everyone = tuple(data.rentals.values())
-        self._teammates = [
-            everyone if (teammate := self._rental(name)) is None else (teammate,)
-            for name in teammates
-        ]
+        self.set_team(own, teammates)
         # 对手，还没认出来是 None
         self.opponent: Pokemon | None = None
         self.field = Field()
@@ -35,6 +29,16 @@ class War:
         self._dynamax_turns: int | None = None
         # 这一回合试过、用不了的招式
         self._blocked: set[int] = set()
+
+    def set_team(self, own: str, teammates: Sequence[str]) -> None:
+        """自己和队友换成 own、teammates：战斗开头从画面上读到队伍之后用。写法和构造时一样。"""
+        self._own = self._rental(own)
+        # 不知道是哪只的队友，按全部租借宝可梦平均
+        everyone = tuple(self._data.rentals.values())
+        self._teammates = [
+            everyone if (teammate := self._rental(name)) is None else (teammate,)
+            for name in teammates
+        ]
 
     @property
     def move_count(self) -> int:
