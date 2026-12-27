@@ -93,10 +93,13 @@ class Screenshot:
         """
         return TextReader.shared().read(self._area(rect, label))
 
-    def read_choice(self, rect: Rect, choices: Sequence[str], *, label: str) -> str | None:
+    def read_choice(
+        self, rect: Rect, choices: Sequence[str], *, label: str, part: bool = False
+    ) -> str | None:
         """区域内的一行字是 choices 里的哪一项，读错一个字也能挑对；哪一项都对不上、
-        或者读不出字时返回 None（见 TextReader.choose）。"""
-        return TextReader.shared().choose(self._area(rect, label), choices)
+        或者读不出字时返回 None（见 TextReader.choose）。
+        part 为真时看这一行里有没有 choices 里的哪一段，前面、后面可以有别的字。"""
+        return TextReader.shared().choose(self._area(rect, label), choices, part=part)
 
     # ---- 颜色 ----
 

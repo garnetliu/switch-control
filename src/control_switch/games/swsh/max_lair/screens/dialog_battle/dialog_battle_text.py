@@ -1,6 +1,6 @@
 """DialogBattleText：战斗里的一句话。"""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import ClassVar
 
@@ -53,6 +53,17 @@ class DialogBattleText(DialogBlackAll):
             )
             is not None
         )
+
+    def fainted(self, names: Sequence[str]) -> str | None:
+        """倒下的是 names 里的哪只：第一行里有「的＋名字＋倒下」，例如「凛香的直冲熊倒下了！」，都不是返回 None。
+
+        names 是游戏里写的名字。前面训练家的名字、后面的「了！」不比：字是一个一个出来的，会读到少了后面一两个字的。
+        """
+        choices = {f"的{name}倒下": name for name in names}
+        found = self.screenshot.read_choice(
+            self.TEXT_AREAS[0], tuple(choices), label="是不是倒下了", part=True
+        )
+        return None if found is None else choices[found]
 
     def has_gas(self) -> bool:
         """有化学变化气体特性的宝可梦上场了：第一行写的是「周围充满了化学变化气体！」。"""

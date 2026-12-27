@@ -93,14 +93,31 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
         # 打赢了
         if dialog.is_win():
             return "catch"
-        # 「凛香的直冲熊倒下了！」：自己的、队友的都是。字是一个一个出来的，会读到少了最后一个字的；
-        # 少一个字的和读全了的算同一句，不会再读一次，所以不看句子最后的「了」
-        if "倒下" in self._text:
+        if self._is_faint(dialog):
             return self._count_faint()
         if dialog.has_gas():
             self._war.has_gas = True
         self._change_field(dialog.change_field(self._war.field))
         return "battle"
+
+    def _is_faint(self, dialog: DialogBattleText) -> bool:
+        """这一句是不是「凛香的直冲熊倒下了！」，自己的、队友的都是；是的话把倒下的是哪只写进日志。
+
+        拿队伍里四只的名字去比。队伍里有不知道是哪只的，那只倒下比不出来，这时只看有没有「倒下」两个字。
+        """
+        names = self._team_names()
+        if len(names) < self._sw.run_file.PLAYERS:
+            return "倒下" in self._text
+        name = dialog.fainted(names)
+        if name is not None:
+            logging.info(f"{name}倒下了")
+        return name is not None
+
+    def _team_names(self) -> list[str]:
+        """队伍里知道是哪只的那几只，游戏里写的名字。"""
+        data = self._sw.pokemon
+        ids = (data.find_rental(member.pokemon) for member in self._sw.run_file.round.team)
+        return [data.pokemon(name_id).card_name for name_id in ids if name_id is not None]
 
     def _count_faint(self) -> str:
         """有一只倒下了，次数用完就是输了。"""

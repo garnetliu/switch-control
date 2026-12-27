@@ -71,7 +71,7 @@ class TextReader:
         self._decode = _KeepProbabilities(self._ocr.text_rec.postprocess_op)
         self._ocr.text_rec.postprocess_op = self._decode
         # 每一组候选项第一次用时建好，以后同一组直接用
-        self._choices: dict[tuple[str, ...], TextChoices] = {}
+        self._choices: dict[tuple[tuple[str, ...], bool], TextChoices] = {}
 
     @classmethod
     @cache
@@ -101,16 +101,21 @@ class TextReader:
             text, margin, margin, margin, margin, cv2.BORDER_CONSTANT, value=background
         )
 
-    def choose(self, image: np.ndarray, choices: Sequence[str]) -> str | None:
+    def choose(
+        self, image: np.ndarray, choices: Sequence[str], *, part: bool = False
+    ) -> str | None:
         """image 上的一行字是 choices 里的哪一项：先按字数和每个字在不在排除，剩下的按模型每一位上
         每个字的概率挑最像的（见 TextChoices），读错一个字也能挑对。哪一项都对不上、
         或者和 read 一样读不出字时返回 None。
 
+        part 为真时看这一行里有没有 choices 里的哪一段，前面、后面可以有别的字。
         choices 要每次传同一组（同一个 tuple 最好），第一次用时要花时间建好，以后直接用。
         """
         if not self.read(image):
             return None
-        key = tuple(choices)
+        key = (tuple(choices), part)
         if key not in self._choices:
-            self._choices[key] = TextChoices(key, self._decode.character, self._decode.blank)
+            self._choices[key] = TextChoices(
+                key[0], self._decode.character, self._decode.blank, part=part
+            )
         return self._choices[key].best(self._decode.last())
