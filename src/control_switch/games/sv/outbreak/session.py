@@ -1,27 +1,28 @@
-"""大量出现刷闪用的 Session：带着存档块的读写和刷的过程中的状态。"""
+"""OutbreakSession：大量出现刷闪这个脚本的一次运行。"""
 
-from control_switch.clients import Log, Pkhex
-from control_switch.device import Devices
-from control_switch.games.sv.outbreak.blocks import SaveBlocks
-from control_switch.games.sv.session import SvSession
+from pathlib import Path
 
+from control_switch.clients import EnvError, Pkhex
+from control_switch.session import Session
+
+from .clients import OutbreakRunFile
 from .config import OutbreakConfig
-from .types import Pokemon
 
 
-class OutbreakSession(SvSession):
-    """步骤里用 sw.config、sw.blocks 取。"""
+class OutbreakSession(Session[OutbreakConfig, OutbreakRunFile]):
+    """大量出现刷闪这次运行的状态，多了一个 PKHeX。要刷的大量出现由人在开始之前走过去站好，这里不管。"""
 
-    config: OutbreakConfig
-    CONFIG = OutbreakConfig
-
-    def __init__(self, switch: str, devices: Devices, log: Log):
-        super().__init__(self.CONFIG(), switch, devices, log)
+    def __init__(self, *, directory: Path):
+        super().__init__(directory=directory)
+        if self.config.pkhex_api_url is None:
+            raise EnvError(
+                ".env 里要写 PKHEX_API_URL（PKHeX 服务的地址），例如 http://127.0.0.1:8787"
+            )
         self.pkhex = Pkhex(self.config.pkhex_api_url)
-        self.blocks = SaveBlocks(self.memory, self.pkhex, self.config.block_key_pointer)
-        # 上一个三明治是什么时候吃的（time.monotonic()），还没吃过是 None
-        self.sandwich_at: float | None = None
-        # 刷了几轮，写日志用
-        self.rounds = 0
-        # 要抓的那只闪光：scan 读到的那一只，还没刷到是 None
-        self.target: Pokemon | None = None
+
+    def _create_config(self) -> OutbreakConfig:
+        return OutbreakConfig()
+
+    @classmethod
+    def run_file_class(cls) -> type[OutbreakRunFile]:
+        return OutbreakRunFile

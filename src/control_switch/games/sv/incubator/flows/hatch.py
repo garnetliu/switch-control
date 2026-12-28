@@ -1,0 +1,109 @@
+"""Hatch：一列一列地把蛋装进队伍，转圈孵出来，再放回原来那一列。"""
+
+import logging
+
+from control_switch.flows import Flow
+from control_switch.games.sv.flows import BackToOverworld
+from control_switch.games.sv.screens import Overworld
+
+from ..clients import IncubatorSwitch
+from ..screens import Box
+from ..session import IncubatorSession
+from ..types import Cursor, TeamType
+from .box_goto import BoxGoto
+from .box_move_column import BoxMoveColumn
+from .go_to_hatching_spot import GoToHatchingSpot
+from .open_box import OpenBox
+from .ride_in_circles import RideInCircles
+from .swap_team import SwapTeam
+
+
+class Hatch(Flow[IncubatorSession, IncubatorSwitch, str]):
+    """退回野外，飞到零之大门走到空地，开盒子换成孵蛋队伍，再一列一列地孵：
+
+    从 switch.hatch_column 列开始，把放蛋的盒子里这一列的蛋装进队伍，退回野外转圈孵完，开盒子把孵出来的放回这一列，
+    hatch_column 加 1，再装下一列。放蛋的盒子是拿满的，每一列都是 box_rows 个蛋。
+    每一列都孵完、队伍里的都放回盒子之后 hatch_column 改回 0，返回 release，
+    这时停在放蛋的盒子里。
+
+    进来时队伍里装着第 hatch_column 列（上次孵到一半停的）：队伍里还有蛋（eggs_in_party）先孵完再放回去；
+    没有蛋但队伍第 2 格有宝可梦，是孵完还没放回去，直接放回去。
+    """
+
+    # 每个蛋转圈之前按 L 把镜头转到人面对的方向，转镜头的动画几秒
+    CAMERA_WAIT = 1.0
+    # 孵出来时右摇杆往左推几秒把镜头转一下（照 PokemonAutomation 的 handle_egg_hatching）
+    HATCH_CAMERA_HOLD = 0.76
+
+    def __init__(self, sw: IncubatorSession, switch: IncubatorSwitch):
+        super().__init__(sw, switch)
+
+    def run(self) -> str:
+        config = self._sw.config
+        switch = self._switch
+        BackToOverworld(self._sw, self._switch).run()
+        GoToHatchingSpot(self._sw, self._switch).run()
+        OpenBox(self._sw, self._switch).run()
+        if switch.team == TeamType.FETCH:
+            SwapTeam(self._sw, self._switch).run()
+        BoxGoto(self._sw, self._switch, switch.boxes.egg).run()
+        if switch.eggs_in_party > 0:
+            # 上次孵到一半停的，队伍里还有蛋：先孵完，再放回第 hatch_column 列
+            self._hatch_column()
+        elif self.detect(Box(), required=True).occupied(Cursor("party", 1, 0)):
+            logging.info(f"队伍里是孵出来还没放回去的，放回盒子第 {switch.hatch_column} 列")
+            self._put_back()
+        while switch.hatch_column < config.box_columns:
+            logging.info(f"把盒子第 {switch.hatch_column} 列的蛋装进队伍")
+            BoxMoveColumn(
+                self._sw,
+                self._switch,
+                Cursor("slots", 0, switch.hatch_column),
+                Cursor("party", 1, 0),
+            ).run()
+            switch.eggs_in_party = config.box_rows
+            self._hatch_column()
+        switch.hatch_column = 0
+        if switch.eggs != 0:
+            logging.warning(f"都孵完了，但记的蛋数还剩 {switch.eggs} 个，改成 0")
+        switch.eggs = 0
+        logging.info("都孵完了，去放生")
+        return "release"
+
+    def _hatch_column(self) -> None:
+        """把队伍里的蛋孵完，放回放蛋的盒子第 hatch_column 列。"""
+        switch = self._switch
+        logging.info(
+            f"队伍里还有 {switch.eggs_in_party} 个蛋，孵完放回盒子第 {switch.hatch_column} 列"
+        )
+        self._hatch_party(switch.eggs_in_party)
+        self._put_back()
+
+    def _put_back(self) -> None:
+        """队伍第 2 只起的那一列放回放蛋的盒子第 hatch_column 列，hatch_column 加 1。"""
+        switch = self._switch
+        BoxMoveColumn(
+            self._sw,
+            self._switch,
+            Cursor("party", 1, 0),
+            Cursor("slots", 0, switch.hatch_column),
+        ).run()
+        switch.hatch_column += 1
+
+    def _hatch_party(self, eggs: int) -> None:
+        """从盒子退回野外，把队伍里的 eggs 个蛋一个一个孵出来，再打开盒子（停在放蛋的盒子）。"""
+        switch = self._switch
+        controller = self._switch.controller
+        BackToOverworld(self._sw, self._switch).run()
+        for left in range(eggs, 0, -1):
+            logging.info(f"孵蛋，队伍里还有 {left} 个")
+            switch.eggs_in_party = left
+            controller.click("L", self.CAMERA_WAIT)
+            RideInCircles(self._sw, self._switch).run()
+            logging.info("孵出了一个")
+            controller.stick("RIGHT", -controller.STICK_MAX, 0, self.HATCH_CAMERA_HOLD)
+            self.press_until(lambda: controller.click("A", 0), Overworld())
+            switch.eggs -= 1
+        switch.eggs_in_party = 0
+        # 盒子打开时停在上次离开的那个盒子，就是放蛋的盒子
+        OpenBox(self._sw, self._switch).run()

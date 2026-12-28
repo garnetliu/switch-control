@@ -4,7 +4,7 @@
 （https://github.com/PokemonAutomation/Packages ，`Resources/PokemonSwSh/`），取自 2026-12-05，
 该文件在仓库里最近一次改动是 commit `d53aa0f0d9b2ea7f3a2e5093c6844659fce6ed3e`（2025-10-05）。
 大图是 2448x2016，有 1264 个 68x56 的小图（透明底）；json 的 `spriteLocations` 记着每个 slug 的 `top`、`left`。
-整张图原样放着，用的时候按坐标切（`lair/sprite_icons.py`），以后上游更新直接替换这两个文件。
+整张图原样放着，用的时候按坐标切（`max_lair/clients/pokemon_data.py`），以后上游更新直接替换这两个文件。
 
 版权：上游仓库没有 LICENSE 文件，图是 Nintendo / Game Freak 的游戏素材，只在这个项目里自己用，
 不要拿去别处公开分发。

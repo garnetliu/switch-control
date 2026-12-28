@@ -1,12 +1,22 @@
-"""孵蛋刷闪的配置：玩法、走路路线、坐标、颜色阈值、等待时间。
+"""MaxLairConfig：极巨大冒险的配置。"""
 
-坐标是占画面宽高的比例，720p（botbase）和 1080p（采集卡）通用；
-照 PokemonAutomation（Arduino-Source）的 PokemonSV 孵蛋流程，真机上和上游不同的在 README 里写明。
-几个脚本共用的画面判断（对话框、野外、野餐、主菜单）的配置在 SvConfig。
-"""
-
-from control_switch.games.swsh.config import SwshConfig
+from control_switch.config import BaseConfig
 
 
-class MacLairConfig(SwshConfig):
-    """大冒险"""
+class MaxLairConfig(BaseConfig):
+    """极巨大冒险的配置。"""
+
+    # 极矿石少于几个时提醒，也不再用 keep path
+    min_ore = 50
+    # 还没用 keep path 的路线图：打赢、倒下不超过几次、不超过几分钟，就用 keep path
+    keep_max_faints = 1
+    keep_max_minutes = 10.0
+    # 正在用 keep path 的路线图：打满 keep_rounds 局之前，输了 keep_max_losses 局就不再用；
+    # 打满之后，胜率低于 keep_min_win_rate 就不再用
+    keep_rounds = 10
+    keep_max_losses = 2
+    keep_min_win_rate = 0.9
+    # 球少于几个时提醒
+    min_balls = 10
+    # 摇杆推多少秒，光标、箭头移一格
+    stick_hold = 0.08

@@ -1,170 +1,74 @@
-"""调用本机的 PKHeX.Core API 的固定接口。"""
+"""Pkhex：本机 PKHeX 服务的客户端。"""
 
 import json
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from enum import IntEnum
+from typing import Any
 
-PokemonFormat = Literal["pk8", "pk9"]
+
+class Gender(IntEnum):
+    """PKHeX 的性别编号。"""
+
+    MALE = 0
+    FEMALE = 1
+    GENDERLESS = 2
 
 
 @dataclass(frozen=True)
-class PokemonRecord:
-    """pokemon/parse 解析出的一只宝可梦。"""
+class ParsedPokemon:
+    """PKHeX 解析出的一只宝可梦里用到的字段。species 是 0 是空的格子。"""
 
-    # 种类编号
     species: int
-    # 名字；编号超出名字表范围时是 ""
     name: str
-    # 形态
-    form: int
-    # 是否闪光
     shiny: bool
-    # 加密常数
-    ec: int
-    # 等级
-    level: int
-    # 性别
-    gender: int
-    # 性格名
-    nature: str
-    # 性格编号
-    nature_id: int
-    # 特性栏位（1、2、4）
-    ability_number: int
-    # 特性名
-    ability_name: str
-    # 携带道具编号
-    item: int
-    # 携带道具名字
-    item_name: str
-    # 球名
-    ball: str
-    # 四个招式编号
-    moves: tuple[int, int, int, int]
-    # 四个招式的 PP
-    pp: tuple[int, int, int, int]
-    # 当前 HP
-    hp: int
-    # 最大 HP
-    max_hp: int
-    # 个体值，顺序 HP、攻击、防御、特攻、特防、速度
-    ivs: tuple[int, int, int, int, int, int]
-    # 努力值，顺序同 ivs
-    evs: tuple[int, int, int, int, int, int]
-    # 有的全部证章和奖章，按编号从小到大，用「、」隔开；没有是 ""
-    ribbons: str
-    # 戴着的那个奖章；没戴是 ""
-    affixed_ribbon: str
-    # PK9 的体型；PK8 是 None
+    gender: Gender
     scale: int | None
-    # 校验和是否正确
-    checksum_valid: bool
-
-
-@dataclass(frozen=True)
-class SvSpecies:
-    """朱紫的种类：名字、全国图鉴编号、内部编号。"""
-
-    # 种类名
-    name: str
-    # 全国图鉴编号
-    national: int
-    # 朱紫的内部编号
-    internal: int
+    # 有的全部证章和奖章，「、」隔开；没有是空字符串
+    ribbons: str
 
 
 class Pkhex:
-    """PKHeX.Core API 的客户端。服务用 docker/pkhex-reader 启动。"""
+    """PKHeX 服务的客户端：存档块的加解密、解析宝可梦。服务用 docker/pkhex-reader 启动，接口都在 /api/v1/ 下。
 
-    DEFAULT_API_URL = "http://127.0.0.1:8787"
+    连不上、服务回 HTTP 错误、响应里少了字段都抛 RuntimeError。
+    """
+
     # 连不上时每次重试前等几秒，全用完还连不上就报错
     RETRY_DELAYS = (1, 2, 4, 8)
     # 一次请求最多等几秒，超过就当连不上，走重试
     REQUEST_TIMEOUT = 15
 
-    def __init__(self, api_url: str | None = None):
-        self._api_url = (api_url or self.DEFAULT_API_URL).rstrip("/")
-
-    def parse(self, pokemon_format: PokemonFormat, records: Sequence[bytes]) -> list[PokemonRecord]:
-        """解析一批加密的宝可梦，条数和顺序和 records 一样。"""
-        if not records:
-            return []
-        path = "pokemon/parse"
-        payload = self._post(
-            path, {"format": pokemon_format, "records": [r.hex() for r in records]}
-        )
-        items = self._field(path, payload, "pokemon")
-        if len(items) != len(records):
-            raise RuntimeError(
-                f"PKHeX API {path} 返回的条数不对：发了 {len(records)} 条，回了 {len(items)} 条"
-            )
-        return [self._to_record(path, item) for item in items]
-
-    def set_ball(self, pokemon_format: PokemonFormat, data: bytes, ball: str) -> bytes:
-        """把一只加密的宝可梦的球改成 ball，返回改好、重新加密的数据。"""
-        path = "pokemon/set_ball"
-        payload = self._post(path, {"format": pokemon_format, "data": data.hex(), "ball": ball})
-        return bytes.fromhex(self._field(path, payload, "data"))
+    def __init__(self, api_url: str):
+        self._api_url = api_url.rstrip("/")
 
     def crypt_block(self, key: int, data: bytes) -> bytes:
-        """data 和 key 产生的字节依次异或；加密和解密是同一个操作。"""
+        """朱紫的存档块用 key 加密或解密 data：加密和解密是同一个操作。"""
         if not data:
             return b""
         path = "block/crypt"
         payload = self._post(path, {"key": key, "data": data.hex()})
         return bytes.fromhex(self._field(path, payload, "data"))
 
-    def sv_species(
-        self, *, name: str | None = None, internal: int | None = None
-    ) -> SvSpecies | None:
-        """按名字或朱紫的内部编号查种类，name 和 internal 正好给一个；查不到返回 None。"""
-        if (name is None) == (internal is None):
-            raise ValueError("name 和 internal 必须正好给一个")
-        path = "sv/species"
-        query: dict[str, Any] = {"name": name} if name is not None else {"internal": internal}
-        species = self._field(path, self._post(path, query), "species")
-        if species is None:
-            return None
-        return SvSpecies(
-            name=self._field(path, species, "name"),
-            national=self._field(path, species, "national"),
-            internal=self._field(path, species, "internal"),
-        )
-
-    def _to_record(self, path: str, item: dict[str, Any]) -> PokemonRecord:
-        def get(key: str) -> Any:
-            return self._field(path, item, key)
-
-        return PokemonRecord(
-            species=get("species"),
-            name=get("name"),
-            form=get("form"),
-            shiny=get("shiny"),
-            ec=get("ec"),
-            level=get("level"),
-            gender=get("gender"),
-            nature=get("nature"),
-            nature_id=get("nature_id"),
-            ability_number=get("ability_number"),
-            ability_name=get("ability_name"),
-            item=get("item"),
-            item_name=get("item_name"),
-            ball=get("ball"),
-            moves=(*get("moves"),),
-            pp=(*get("pp"),),
-            hp=get("hp"),
-            max_hp=get("max_hp"),
-            ivs=(*get("ivs"),),
-            evs=(*get("evs"),),
-            ribbons=get("ribbons"),
-            affixed_ribbon=get("affixed_ribbon"),
-            scale=get("scale"),
-            checksum_valid=get("checksum_valid"),
-        )
+    def parse_pokemon(self, records: list[bytes]) -> list[ParsedPokemon]:
+        """解析一批加密的 PK9（队伍格式，0x158 字节），条数、顺序和 records 一样。"""
+        if not records:
+            return []
+        path = "pokemon/parse"
+        payload = self._post(path, {"format": "pk9", "records": [r.hex() for r in records]})
+        return [
+            ParsedPokemon(
+                species=self._field(path, item, "species"),
+                name=self._field(path, item, "name"),
+                shiny=self._field(path, item, "shiny"),
+                gender=Gender(self._field(path, item, "gender")),
+                scale=self._field(path, item, "scale"),
+                ribbons=self._field(path, item, "ribbons"),
+            )
+            for item in self._field(path, payload, "pokemon")
+        ]
 
     @staticmethod
     def _field(path: str, container: dict[str, Any], key: str) -> Any:
@@ -188,7 +92,7 @@ class Pkhex:
                     payload: dict[str, Any] = json.load(response)
                 return payload
             except urllib.error.HTTPError as error:
-                # 服务有回应，是请求本身不对（比如球名不对回 400），重试没有用
+                # 服务有回应，是请求本身不对，重试没有用
                 raise RuntimeError(
                     f"PKHeX API {path} 请求失败：{self._error_detail(error)}"
                 ) from error

@@ -1,0 +1,25 @@
+"""OpenBox：打开盒子。"""
+
+import logging
+
+from control_switch.flows import Flow
+from control_switch.games.sv.flows import MainMenuMoveCursor, OpenMainMenu
+from control_switch.games.sv.types import MainMenuCursor
+
+from ..clients import IncubatorSwitch
+from ..screens import Box
+from ..session import IncubatorSession
+
+
+class OpenBox(Flow[IncubatorSession, IncubatorSwitch, str]):
+    """打开主菜单，光标挪到「盒子」按 A，等到盒子画面，返回当前盒子的名字。要从野外或者主菜单开始。"""
+
+    BOX = MainMenuCursor("right", 1)
+
+    def run(self) -> str:
+        logging.info("开盒子")
+        controller = self._switch.controller
+        OpenMainMenu(self._sw, self._switch).run()
+        MainMenuMoveCursor(self._sw, self._switch, self.BOX).run()
+        box = self.press_until(lambda: controller.click("A", 0), Box())
+        return box.name()

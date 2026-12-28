@@ -1,76 +1,89 @@
-"""一次运行的状态：配置、当前步骤、这一局的截图、通知，以及取图、按键、读写内存的设备。"""
+"""一次运行的状态：配置、main.toml、叫停的信号。"""
 
-from collections.abc import Sequence
-from typing import NamedTuple
+import logging
+import threading
+import time
+from abc import ABC, abstractmethod
+from datetime import datetime
+from pathlib import Path
 
-from control_switch.clients import Log, Notifier
+from control_switch.clients import (
+    CancelledError,
+    Discord,
+    Log,
+    RunFile,
+    Screenshot,
+)
 from control_switch.config import BaseConfig
-from control_switch.device import Devices, Memory
-from control_switch.types import Mark
 
 
-class Frame(NamedTuple):
-    """记在内存里的一张截图。"""
+class Session[ConfigT: BaseConfig, RunFileT: RunFile](ABC):
+    """一次运行的状态：配置、这次运行的目录、它的 main.toml、发通知的 Discord、叫停的信号。
 
-    # 截图的时间（time.time()）
-    time: float
-    # 截图时在哪一步、在看什么
-    step: str
-    what: str
-    # 截图：JPEG 字节（采集卡的 BGR 数组在 capture 里压成 JPEG 再记）
-    data: bytes
-    # 在这张图上检查过的区域和检查的说明（和 ImageChecker.marks 是同一个列表，检查时往里加），存图时画出来
-    marks: Sequence[Mark] = ()
+    等画面在 Flow 里，每台机器的流程用自己的设备等。
+    怎么运行（开线程、开关设备、出错叫停）由 games 里的 Script 管，这里不管。
+    每个脚本有自己的 Session：继承 Session[自己的配置类, 自己的 RunFile]，写上 _create_config()、run_file_class()。
+    """
 
-
-class Session:
-    """步骤里用 sw 取：sw.config、sw.controller.click(...)、sw.screen.pixel_peek()、sw.memory.peek(...)。"""
-
-    # 每个脚本都从这一步开始跑，脚本的 STEPS 里必须有它
-    FIRST_STEP = "initialize"
-    # 这个 Session 用的配置类，子类改成自己的。配置类只在这里写一次，子类创建时用 self.CONFIG() 建出 config 传上来
-    CONFIG = BaseConfig
-
-    def __init__(
-        self,
-        config: BaseConfig,
-        switch: str,
-        devices: Devices,
-        log: Log,
-        notifier: Notifier | None = None,
-    ):
-        """log 是入口一开始就建好、已经开始写的这次运行的日志。notifier 不给时按 config 里的 Discord 地址建一个。
-
-        devices 只是拿来用，不归 Session 关：谁创建的谁用 close_devices 关。
-        """
-        self.config = config
-        # 这台机器在 switches.toml 里的名字，日志目录和通知里用来区分是哪台
-        self.switch = switch
-        # 现在是哪一步：从 FIRST_STEP 开始，入口的循环每一步之前写进来
-        self.step = self.FIRST_STEP
-        # 这一局截过的图，只放在内存里；出错时入口才把它们写进日志目录，新的一局开始时清空
-        self.frames: list[Frame] = []
-        # 这次运行的日志：入口建好传进来。每一轮开始时步骤里调 sw.log.new_round()，脚本要存东西放在 sw.log.directory 下面
-        self.log = log
-        # 往 Discord 推送消息，步骤里用 sw.notifier 取
-        self.notifier = notifier or Notifier(webhook_url=config.discord_webhook_url, name=switch)
-        self.screen = devices.screen
-        self.controller = devices.controller
-        self._memory = devices.memory
+    def __init__(self, *, directory: Path):
+        """self.config 由 _create_config 建。directory 是这次运行的目录 runs/<脚本>/<名字>/，读它的 main.toml。"""
+        self._config = self._create_config()
+        self.directory = directory
+        self._run_file = self.run_file_class()(directory)
+        # 发通知的 Discord 频道，.env 里没写 DISCORD_WEBHOOK_URL 就不发
+        self.discord = Discord(self._config.discord_webhook_url)
+        # 叫停所有机器的信号：设备的每次调用、等画面时的每次停顿都看它
+        self.cancelled = threading.Event()
+        self._cancel_lock = threading.Lock()
+        self.log = Log(directory)
 
     @property
-    def memory(self) -> Memory:
-        """读写内存的设备。这台机器没有时抛 RuntimeError。
-
-        脚本在 REQUIRES 里写了 memory 的，入口启动时已经检查过这台机器有；走到这里说明脚本要读内存却没写。
-        """
-        if self._memory is None:
-            raise RuntimeError(
-                "这台机器没有读内存的设备，用到内存的脚本要在 REQUIRES 里写上 memory"
-            )
-        return self._memory
+    def config(self) -> ConfigT:
+        """这个脚本的配置。只读，所以子类的 Session 可以当成父类用（比如交给只认 Session[BaseConfig, RunFile] 的流程）。"""
+        return self._config
 
     @property
-    def has_memory(self) -> bool:
-        """这台机器配了读内存的设备吗。破解和没破解做法不一样的地方看它。"""
-        return self._memory is not None
+    def run_file(self) -> RunFileT:
+        """这次运行的 main.toml。只读，原因和 config 一样。"""
+        return self._run_file
+
+    @classmethod
+    @abstractmethod
+    def run_file_class(cls) -> type[RunFileT]:
+        """这个脚本的 RunFile，main.toml 里只有 script 和 team 的就是 RunFile。"""
+
+    @abstractmethod
+    def _create_config(self) -> ConfigT:
+        """建这个脚本的配置。"""
+
+    def cancel(self, reason: str) -> None:
+        """叫停所有机器：每台在下一次调用设备、或者等画面的停顿里抛 CancelledError。几条线程同时调只记第一个原因。"""
+        with self._cancel_lock:
+            if self.cancelled.is_set():
+                return
+            self.cancelled.set()
+        logging.warning(f"叫停所有机器：{reason}")
+
+    def pause(self, seconds: float) -> None:
+        """停 seconds 秒（等画面时两次截图之间、流程里要等一段固定时间时）；停的时候被叫停就马上抛 CancelledError。"""
+        if self.cancelled.wait(seconds):
+            raise CancelledError
+
+    def save_screenshots(
+        self, switch: str, kind: str, label: str, screenshots: list[Screenshot]
+    ) -> Path:
+        """把一组截图按顺序存进这次运行的目录下的 <机器名>/<kind>/<时间>-<label>/，返回这个文件夹。
+
+        最后一张画上检查过的区域，其余存原图：框和说明会盖住检查的地方，存原图才能拿来重新算。
+        label 里的 / 换成全角的 ／，不然会被当成多一层目录。
+        """
+        label = label.replace("/", "／")
+        folder = self.directory / switch / kind / f"{time.strftime('%Y%m%d-%H%M%S')}-{label}"
+        for index, screenshot in enumerate(screenshots, start=1):
+            taken = datetime.fromtimestamp(screenshot.time)
+            path = folder / f"{index:03d}-{taken:%H%M%S-%f}.jpg"
+            if index == len(screenshots):
+                screenshot.save_with_marks(path)
+            else:
+                screenshot.save(path)
+        return folder
