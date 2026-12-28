@@ -79,7 +79,7 @@ class Screenshot:
         if mark not in self.marks:
             self.marks.append(mark)
 
-    def _area(self, rect: Rect, label: str) -> np.ndarray:
+    def crop(self, rect: Rect, label: str) -> np.ndarray:
         """按比例裁剪这张图，并记下这个区域和检查的说明。"""
         self._mark(rect, label)
         h, w = self.bgr.shape[:2]
@@ -93,7 +93,7 @@ class Screenshot:
 
         区域里要正好是一行字（见 TextReader）。
         """
-        return TextReader.shared().read(self._area(rect, label))
+        return TextReader.shared().read(self.crop(rect, label))
 
     def read_choice(
         self, rect: Rect, choices: Sequence[str], *, label: str, part: bool = False
@@ -101,22 +101,22 @@ class Screenshot:
         """区域内的一行字是 choices 里的哪一项，读错一个字也能挑对；哪一项都对不上、
         或者读不出字时返回 None（见 TextReader.choose）。
         part 为真时看这一行里有没有 choices 里的哪一段，前面、后面可以有别的字。"""
-        return TextReader.shared().choose(self._area(rect, label), choices, part=part)
+        return TextReader.shared().choose(self.crop(rect, label), choices, part=part)
 
     # ---- 颜色 ----
 
     def color_ratio(self, rect: Rect, lower: Hsv, upper: Hsv, *, label: str) -> float:
         """区域内 HSV 在 lower 到 upper 之间的像素占比，0 到 1。"""
-        hsv = cv2.cvtColor(self._area(rect, label), cv2.COLOR_BGR2HSV)
+        hsv = cv2.cvtColor(self.crop(rect, label), cv2.COLOR_BGR2HSV)
         return float(cv2.inRange(hsv, lower, upper).mean()) / 255
 
     def color_spread(self, rect: Rect, *, label: str) -> float:
         """区域内 B、G、R 三个通道各自的标准差加起来：一片纯色接近 0，有图案就大。"""
-        return float(np.std(self._area(rect, label), axis=(0, 1)).sum())
+        return float(np.std(self.crop(rect, label), axis=(0, 1)).sum())
 
     def brightness_std(self, rect: Rect, *, label: str) -> float:
         """区域内亮度（HSV 的 V，也就是 B、G、R 里最大的那个）的标准差：一片同样亮的接近 0。"""
-        return float(self._area(rect, label).max(axis=2).std())
+        return float(self.crop(rect, label).max(axis=2).std())
 
     # ---- 形状 ----
 
@@ -134,7 +134,7 @@ class Screenshot:
         线条连成的那一圈越像圆越高；被别的东西挡住一段、和旁边的线条连在一起时会变低。
         """
         height, width = self.bgr.shape[:2]
-        gray = cv2.cvtColor(self._area(area, label), cv2.COLOR_BGR2GRAY)
+        gray = cv2.cvtColor(self.crop(area, label), cv2.COLOR_BGR2GRAY)
         found = cv2.HoughCircles(
             gray,
             cv2.HOUGH_GRADIENT_ALT,
@@ -269,7 +269,7 @@ class Screenshot:
         传了 white 就先把 area 变成黑白的再比：HSV 在 white 两个值之间的是白，其余是黑，template 也要是黑白的。
         gray：两边都转成灰度，各自减掉平均亮度再比（TM_CCOEFF_NORMED），整个图标被染了色的用这个，不和 white 一起用。
         """
-        region = self._area(area, label)
+        region = self.crop(area, label)
         height, width = self.bgr.shape[:2]
         # 参照图有这张截图的分辨率上的样子就直接用，没有的拿 720p 的按高度等比缩放
         exact = template.others.get(height)
