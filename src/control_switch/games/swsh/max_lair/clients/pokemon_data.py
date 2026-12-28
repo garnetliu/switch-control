@@ -32,8 +32,12 @@ class PokemonData:
     _BATTLE_FORM_SPECIES = (877, 778, 845, 421)
     # 基格尔德在游戏里的编号，数据文件里写的是 50% 形态的编号
     _ZYGARDE = (718, "zygarde-50")
-    # 选首发的卡片上，图标是大图里的几倍（720p）
+    # 选首发的卡片、战斗菜单上，图标是大图里的几倍（720p），游戏画的时候是平滑的
     _ICON_SCALE = 4 / 3
+    # 这种图标在别的分辨率上的样子：画面高度 → 大图里的几倍，一格直接放大、不平滑。
+    # 1080p 上游戏是这样画的（2026-12-28 lite 的图上量的），所以另做一份，不拿 720p 的再放大：
+    # 再平滑放大一次描边就糊了，狃拉这种又小又暗的图标认不出
+    _SHARP_ICON_SCALES: ClassVar[Mapping[int, int]] = {1080: 2}
     # 战斗里按 Y 打开的宝可梦列表，对手卡片上的图标是大图里的几倍（720p）
     _OPPONENT_ICON_SCALE = 8 / 3
     # 除了普通、雌性、超极巨化，还会显示的样子：name_id → 大图里的名字
@@ -56,12 +60,13 @@ class PokemonData:
     @cached_property
     def icons(self) -> Mapping[str, tuple[Template, ...]]:
         """租借宝可梦在选首发的卡片上的图标：name_id → 每种样子一张。"""
-        return self._icons(self.rentals, self._ICON_SCALE)
+        return self._icons(self.rentals, self._ICON_SCALE, self._SHARP_ICON_SCALES)
 
     @cached_property
     def opponent_icons(self) -> Mapping[str, tuple[Template, ...]]:
         """租借宝可梦和首领在对手卡片上的图标：name_id → 每种样子一张。"""
-        return self._icons({**self.rentals, **self.bosses}, self._OPPONENT_ICON_SCALE)
+        # 对手卡片上的图标在 1080p 上不是一格直接放大的（试过，分数更低），只做 720p 的
+        return self._icons({**self.rentals, **self.bosses}, self._OPPONENT_ICON_SCALE, {})
 
     @cached_property
     def _screen_names(self) -> Mapping[str, str]:
@@ -153,8 +158,10 @@ class PokemonData:
     def _events(self) -> Mapping[str, Mapping[str, Mapping[str, list[str]]]]:
         return self._load("lair_event_LUT.json")
 
-    def _icons(self, name_ids: Iterable[str], scale: float) -> dict[str, tuple[Template, ...]]:
-        """name_ids 每一只的图标，放大 scale 倍：name_id → 每种样子（普通、雌性、超极巨化）一张。"""
+    def _icons(
+        self, name_ids: Iterable[str], scale: float, sharp: Mapping[int, int]
+    ) -> dict[str, tuple[Template, ...]]:
+        """name_ids 每一只的图标：name_id → 每种样子（普通、雌性、超极巨化）一张。scale、sharp 见 _icon。"""
         sheet = cv2.imread(
             str(self._DIRECTORY / "pokemon_sprites/PokemonSprites.png"), cv2.IMREAD_UNCHANGED
         )
@@ -171,7 +178,7 @@ class PokemonData:
             forms = [slug, f"{slug}-gmax", *([] if name_id in aliases else [f"{slug}-f"])]
             forms += self._OTHER_ICONS.get(name_id, ())
             icons[name_id] = tuple(
-                self._icon(sheet[top : top + height, left : left + width], scale)
+                self._icon(sheet[top : top + height, left : left + width], scale, sharp)
                 for top, left in (
                     (places[form]["top"], places[form]["left"]) for form in forms if form in places
                 )
@@ -179,12 +186,23 @@ class PokemonData:
         return icons
 
     @classmethod
-    def _icon(cls, cell: np.ndarray, scale: float) -> Template:
-        """大图里的一格，放大 scale 倍，裁掉四周透明的。"""
-        icon = cv2.resize(cell, None, fx=scale, fy=scale)
+    def _icon(cls, cell: np.ndarray, scale: float, sharp: Mapping[int, int]) -> Template:
+        """大图里的一格做成图标：720p 上平滑放大 scale 倍；sharp 里的分辨率（画面高度 → 倍数）各做一份不平滑放大的。"""
+        return Template(
+            cls._enlarge(cell, scale, cv2.INTER_LINEAR),
+            {
+                height: cls._enlarge(cell, times, cv2.INTER_NEAREST)
+                for height, times in sharp.items()
+            },
+        )
+
+    @classmethod
+    def _enlarge(cls, cell: np.ndarray, scale: float, interpolation: int) -> np.ndarray:
+        """大图里的一格放大 scale 倍，裁掉四周透明的。"""
+        icon = cv2.resize(cell, None, fx=scale, fy=scale, interpolation=interpolation)
         icon[:, :, 3] = np.where(icon[:, :, 3] > cls._MIN_ALPHA, 255, 0)
         left, top, width, height = cv2.boundingRect(icon[:, :, 3])
-        return Template(icon[top : top + height, left : left + width])
+        return icon[top : top + height, left : left + width]
 
     def _pokemon(self, file: str) -> dict[str, Pokemon]:
         return {name_id: self._create(raw) for name_id, raw in self._load(file).items()}

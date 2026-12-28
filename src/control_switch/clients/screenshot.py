@@ -262,22 +262,25 @@ class Screenshot:
         """template 在 area 里最像的位置：返回 (有多像, template 中心的比例坐标)，有多像是 0 到 1
         （OpenCV 的 matchTemplate，1 - TM_SQDIFF_NORMED，用 minMaxLoc 取最像的位置）。area 比 template 小时返回 None。
 
-        template 是从 720p 截图上裁下来的小图，在 area 里挪着找；这张图不是 720 行时按高度等比缩放。
+        template 是从 720p 截图上裁下来的小图，在 area 里挪着找；这张图不是 720 行时按高度等比缩放，
+        template 另外给了这个分辨率上的样子的，直接用给的。
         淡入、放大出现的画面，动画没放完时颜色、大小都和 template 对不上，分数低。
         template 有透明通道时只比不透明的像素，背景会变的图标用这个。
         传了 white 就先把 area 变成黑白的再比：HSV 在 white 两个值之间的是白，其余是黑，template 也要是黑白的。
         gray：两边都转成灰度，各自减掉平均亮度再比（TM_CCOEFF_NORMED），整个图标被染了色的用这个，不和 white 一起用。
         """
         region = self._area(area, label)
-        pattern, mask = template.bgr, template.mask
+        height, width = self.bgr.shape[:2]
+        # 参照图有这张截图的分辨率上的样子就直接用，没有的拿 720p 的按高度等比缩放
+        exact = template.others.get(height)
+        pattern, mask = (template.bgr, template.mask) if exact is None else exact
+        scale = height / 720 if exact is None else 1
         if white is not None:
             region = cv2.inRange(cv2.cvtColor(region, cv2.COLOR_BGR2HSV), *white)
             pattern = cv2.cvtColor(pattern, cv2.COLOR_BGR2GRAY)
         elif gray:
             region = cv2.cvtColor(region, cv2.COLOR_BGR2GRAY)
             pattern = cv2.cvtColor(pattern, cv2.COLOR_BGR2GRAY)
-        height, width = self.bgr.shape[:2]
-        scale = height / 720
         if scale != 1:
             size = (round(pattern.shape[1] * scale), round(pattern.shape[0] * scale))
             pattern = cv2.resize(pattern, size, interpolation=cv2.INTER_AREA)
