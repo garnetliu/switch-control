@@ -12,6 +12,6 @@ class DialogWhite(Dialog):
     # 白色的亮度在 251 以上，还半透明的到 247
     BACKGROUND: tuple[Hsv, Hsv] = ((0, 0, 250), (180, 30, 255))
     TOP_LINE: Rect = ((283 / 1280, 574 / 720), (997 / 1280, 576 / 720))
-    BOTTOM_LINE: Rect = ((283 / 1280, 699 / 720), (997 / 1280, 702 / 720))
+    BOTTOM_LINE = ((283 / 1280, 699 / 720), (997 / 1280, 702 / 720))
     MIN_TOP = 0.8
     MIN_BOTTOM = 0.8

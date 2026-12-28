@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from control_switch.types import Circle, Hsv, Mark, Picture, Point, Rect
+from control_switch.types import Circle, Hsv, Line, Mark, Picture, Point, Rect
 
 from .template import Template
 from .text_reader import TextReader
@@ -39,6 +39,8 @@ class Screenshot:
     _MARK_COLORS = ((255, 64, 64), (64, 200, 64), (64, 160, 255), (255, 200, 0), (220, 64, 220))
     # 取线条（Canny）的低、高门槛，压得低：两块颜色只差一点的交界也要取到
     _LINE_THRESHOLDS = (10, 30)
+    # 找斜线时，线偏左、偏右多少以内都算在这条斜线上：720p 上 2 个像素，写成占画面高度的比例
+    _SLANT_TOLERANCE = 2 / 720
 
     def __init__(self, picture: Picture, taken: float | None = None):
         """picture: 截图的 JPEG 或 PNG 字节，或者 BGR 数组（采集卡读到的帧）。字节解码失败抛 ValueError。
@@ -207,6 +209,33 @@ class Screenshot:
         inside = lines[y0 - pad_y0 : y1 - pad_y0, x0 - pad_x0 : x1 - pad_x0] > 0
         axis = 0 if direction == "horizontal" else 1
         return float(inside.any(axis=axis).mean())
+
+    def slanted_line_ratio(self, line: Line, *, label: str) -> float:
+        """line 这条斜线上有没有线：有线的行占多少，0 到 1。
+
+        从 line 的一头到另一头一行一行看：这一行上 line 经过的位置，左右 _SLANT_TOLERANCE 以内有一个像素是线，
+        这一行就算有线。line 的两头要一上一下，不然抛 ValueError；横线、竖线用 line_ratio。
+        取线和 line_ratio 一样，只对 line 外面再放宽几个像素的这一小块做。出错存图时画的是 line 外面的方框。
+        """
+        margin = 5
+        (xa, ya), (xb, yb) = line
+        if ya == yb:
+            raise ValueError(f"斜线的两头要一上一下：{line}")
+        self._mark(((min(xa, xb), min(ya, yb)), (max(xa, xb), max(ya, yb))), label)
+        height, width = self.bgr.shape[:2]
+        tolerance = max(1, round(self._SLANT_TOLERANCE * height))
+        top, bottom = round(min(ya, yb) * height), round(max(ya, yb) * height)
+        rows = np.arange(top, bottom)
+        # 每一行上 line 经过的 x
+        xs = np.round((xa + (rows / height - ya) * (xb - xa) / (yb - ya)) * width).astype(int)
+        pad = margin + tolerance
+        x0, y0 = max(0, int(xs.min()) - pad), max(0, top - margin)
+        lines = self._lines(self.bgr[y0 : bottom + margin, x0 : int(xs.max()) + pad + 1]) > 0
+        found = [
+            lines[y - y0, max(0, x - x0 - tolerance) : x - x0 + tolerance + 1].any()
+            for y, x in zip(rows, xs, strict=True)
+        ]
+        return float(np.mean(found))
 
     @classmethod
     def _lines(cls, bgr: np.ndarray) -> np.ndarray:
