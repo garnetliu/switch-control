@@ -1,29 +1,36 @@
 # control-switch
 
-用电脑控制已装大气层的 Switch，自动刷闪光宝可梦。现在有三个脚本：
+用电脑控制 Switch，自动刷闪光宝可梦。现在有四个脚本：
 
-| 脚本 | 游戏 | 刷什么 | 说明 |
+| 脚本 | 游戏 | 做什么 | 要不要读内存 |
 |---|---|---|---|
-| `swsh/lair` | 《宝可梦 剑/盾》 | 极巨大冒险里的闪光神兽 | [README](src/control_switch/games/swsh/lair/README.md) |
-| `sv/outbreak` | 《宝可梦 朱/紫》 | 大量出现里的闪光宝可梦 | [README](src/control_switch/games/sv/outbreak/README.md) |
-| `sv/egg` | 《宝可梦 朱/紫》 | 孵蛋刷闪光 | [README](src/control_switch/games/sv/egg/README.md) |
+| `restart_game` | 都可以 | 重启游戏，按 A 进到存档为止 | 不要 |
+| `sv_outbreak` | 《宝可梦 朱/紫》 | 刷大量出现里的闪光宝可梦 | 要 |
+| `sv_incubator` | 《宝可梦 朱/紫》 | 孵蛋刷闪光 | 不要 |
+| `swsh_max_lair` | 《宝可梦 剑/盾》 | 刷极巨大冒险里的闪光，可以几台机器组队 | 可有可无 |
 
-每个脚本开始前要怎么准备、配置在哪、每一步做什么，见脚本目录下的 README。
+每个脚本开始前要准备什么、`main.toml` 怎么填，见下面「脚本」。
 
-Switch 上要装 usb-botbase（USB 连接）或 sys-botbase（WiFi 连接，TCP 6000）。
+破解的 Switch 装 usb-botbase（USB 连接）或 sys-botbase（WiFi 连接，TCP 6000），可以取图、按键、读内存。没破解的用采集卡取图、单片机按键，不能读内存。
 
 ## 安装
 
 以下步骤在 macOS 上操作。
 
-### 第 1 步：准备 Switch
+### 第 1 步：在 Switch 上装 botbase（可选）
 
-Switch 要装好大气层，并装上 botbase：
+只有破解的 Switch 要用 botbase 取图、按键、读内存时才做。没破解的跳过，用采集卡和单片机，见下面的「采集卡」和「用单片机按键」。
 
-- 用 USB 线连接：装 usb-botbase。
-- 用 WiFi 连接：装 sys-botbase，Switch 和电脑要在同一个局域网里。
+Switch 要先装好大气层，再按连接方式装一种：
 
-没破解的 Switch 用采集卡和单片机，见下面的「采集卡」和「用单片机按键」，这一步可以跳过。
+- USB 线连接：装 usb-botbase。
+- WiFi 连接：装 sys-botbase，Switch 和电脑要在同一个局域网里。
+
+WiFi 连接的限制：
+
+- Switch 进入本地通信时会断开 WiFi，botbase 也就断了，取图、按键、读内存都用不了。换成网线也一样会断。
+- 《宝可梦 剑/盾》打开后就会开启本地通信，所以跑 `swsh_max_lair` 的破解机要用 USB 连接。
+- 取图慢，会导致流程不稳定：实测 WiFi 取一张图平均 0.62 秒，最慢 1.94 秒，USB 约 0.1 秒。脚本靠截图判断画面，取图慢了会错过画面、按键不及时。
 
 ### 第 2 步：安装 uv 和 Docker
 
@@ -44,25 +51,33 @@ cd switch-control
 uv sync
 ```
 
-`uv sync` 会自己装好 Python 3.11 以上的版本和全部依赖。
+`uv sync` 会自己装好 Python 3.12 以上的版本和全部依赖。
+
+想在一个终端里分格子看每台机器的日志，再装 tmux（不装也能跑，日志只写进文件）：
+
+```bash
+brew install tmux
+```
 
 ### 第 4 步：写机器配置
 
-把 `src/control_switch/switches.example.toml` 复制成同目录的 `switches.toml`（这个文件不进 git，每台电脑一份），里面每种接法都有注释掉的例子。照自己的接法取消注释一节 `[switch.名字]`，名字自己起，启动、重启时用这个名字指定机器。各项的意思见下面「机器配置」。
+把 `src/control_switch/switches.example.toml` 复制成同目录的 `switches.toml`（这个文件不进 git，每台电脑一份），里面每种接法都有注释掉的例子。照自己的接法取消注释一节 `[switch.名字]`，名字自己起，在 `main.toml` 的 `team` 里用这个名字指定机器。各项的意思见下面「机器配置」。
 
 ```bash
 cp src/control_switch/switches.example.toml src/control_switch/switches.toml
 open -e src/control_switch/switches.toml
 ```
 
-要收 Discord 通知的，再复制一份 `.env`，填 `DISCORD_WEBHOOK_URL`：
+要跑 `sv_outbreak`、或者要收 Discord 通知的，再复制一份 `.env`。要收通知的填 `DISCORD_WEBHOOK_URL`：
 
 ```bash
 cp .env.example .env
 open -e .env
 ```
 
-### 第 5 步：找 Switch 的 ip（只有 WiFi 连接要做）
+### 第 5 步：找 Switch 的 ip（可选）
+
+只有 WiFi 连接要做，USB 连接和没破解的跳过。
 
 机器那一节写好 `mac` 之后：
 
@@ -72,25 +87,126 @@ open -e .env
 
 参数是这台机器的 `mac`。找到后打印 ip，再 ping 一下打印延迟，把 ip 填进这台的 `ip`。要用系统自带的 `/usr/bin/python3` 跑，macOS 上只有它读得到 ARP 表。
 
-### 第 6 步：启动 PKHeX 服务
+### 第 6 步：启动 PKHeX 服务（可选）
 
-`swsh/lair` 和 `sv/outbreak` 要用 PKHeX 服务解析游戏内存里的宝可梦数据，`sv/egg` 不用。
+只有跑 `sv_outbreak` 要做，它用 PKHeX 服务解析从内存读到的存档数据。别的脚本不用，跳过。
 
 ```bash
 docker compose -f docker/pkhex-reader/compose.yaml up -d --build
 ```
 
-服务地址是 `http://127.0.0.1:8787`。服务在别的机器或端口上时，在 `.env` 里写 `PKHEX_API_URL`。接口说明见 `docker/pkhex-reader/API.md`。项目只用固定接口，`execute` 只给临时测试用。
+服务地址是 `http://127.0.0.1:8787`，`.env` 里的 `PKHEX_API_URL` 要写它，不写启动时会报错。服务在别的机器或端口上时改成那个地址。接口说明见 `docker/pkhex-reader/API.md`。
 
 ### 第 7 步：开始运行
 
-在 Switch 上打开要刷的游戏，按脚本目录下 README 写的准备好，然后：
+先建一次运行，`script` 是脚本名，`name` 自己起，不能和已有的重名：
 
 ```bash
-make start script=swsh/lair switch=living
+make take script=swsh_max_lair name=test
 ```
 
-`script=` 换成要跑的脚本：`swsh/lair`、`sv/outbreak`、`sv/egg`，`switch=` 写在哪台机器上跑。两个脚本用不同的机器时，开两个终端各跑一个，可以分别停止和启动。启动时会先检查设备，没通过会打印报错并退出，报错的意思见「启动时的检查」。按 `Ctrl+C` 停止。
+它会建好 `runs/swsh_max_lair/test/main.toml`。打开这个文件，在 `team` 里写用哪几台机器，再照里面的注释填这个脚本的设置：
+
+```toml
+team = ["living"]
+```
+
+在 Switch 上打开游戏，按下面「脚本」里写的准备好，然后启动：
+
+```bash
+make start name=test
+```
+
+- 装了 tmux 时会进到 tmux 里，最上面一格是主程序，下面每台机器一格日志。按 `Ctrl+B` 再按 `D` 退出查看，脚本在后台接着跑；再运行一次 `make start name=test` 就能连回去看。
+- 在主程序那一格按 `Ctrl+C` 停止，所有机器都会停下。
+- 一台机器出错时，所有机器都会停下，并发 Discord 通知。
+- 同一台机器同时只能给一次运行用，已经被占着时报错退出。用不同机器的几次运行可以同时跑。
+- 停了以后要接着跑，用同一个名字再 `make start`，不用重新 `make take`。
+
+## 脚本
+
+### `restart_game`
+
+游戏要开着，停在游戏里或者 HOME 菜单都可以。关掉游戏重新打开，一直按 A 到开场画面变黑。`main.toml` 只填 `team`。
+
+极巨大冒险途中重启，下次和研究员说话要付极矿石罚款。
+
+### `sv_outbreak`
+
+开始前：
+
+- 游戏版本 4.0.0，机器能读内存，PKHeX 服务开着。
+- 人在野外，站在要刷的大量出现那里。脚本不会移动人的位置。
+- 包包里有做三明治的材料。
+
+| `main.toml` 的项 | 写什么 |
+|---|---|
+| `region` | 哪张地图：`paldea`（帕底亚）、`kitakami`（北上乡）、`blueberry`（蓝莓学园） |
+| `sandwich_power` | 三明治的食力：`遭遇力`、`大大力`、`小小力` 里的一种 |
+| `sandwich_type` | 三明治的属性，和要刷的宝可梦一样 |
+
+| 步骤 | 做什么 |
+|---|---|
+| `initialize` | 存档，看这张地图的大量出现的击败数，不够 60 的重启游戏改成 64 |
+| `sandwich` | 开野餐做三明治吃掉 |
+| `check` | 存档后读身边的宝可梦。没有闪光就开收一次野餐，让它们重新生成，再来一次；三明治吃了 28 分钟后重新做 |
+
+刷到闪光后，把地图上的目的地标记设在它的位置，存档，发通知，然后停下，要自己去抓。
+
+### `sv_incubator`
+
+开始前：
+
+- 人在零区里的野外。
+- 队伍第 1 只是百变怪，第 2 只是亲代，后面 4 格空着。
+- 盒子按顺序准备连着的三个，打开盒子时停在第一个：
+  1. 第 1 行第 1 格放一只特性是火焰之躯的宝可梦，它右边一格空着。
+  2. 用来放蛋，要空着。**这个盒子里的宝可梦会被放生，不要放别的。**
+  3. 用来放孵出来要留下的，留出空位。
+- 包包里有生菜和秘传：甜味料，每次拿蛋做一个三明治，用两份甜味料。
+
+| `main.toml` 的项 | 写什么 |
+|---|---|
+| `iv_target` | 要的个体，6 个判定词，顺序是 HP、攻击、防御、特攻、特防、速度。可以写的词见文件里的注释 |
+| `nature_target` | 要的性格，空的是不管 |
+| `ability_target` | 要的特性，空的是不管 |
+
+| 步骤 | 做什么 |
+|---|---|
+| `initialize` | 打开盒子，看队伍和蛋的情况，决定从哪一步接着做 |
+| `fetch` | 野餐，做三明治，拿满 30 个蛋 |
+| `hatch` | 飞到零之大门，一列一列地孵 |
+| `release` | 孵出来的比亲代好就换亲代，闪光留下并发通知，其余的放生或者重启游戏回到上次存档 |
+
+一直循环，按 `Ctrl+C` 才停。
+
+### `swsh_max_lair`
+
+开始前：站在极巨大冒险的研究员面前。上一次停在打首领、选要带走的宝可梦的画面时，也能接着跑。
+
+| `main.toml` 的项 | 写什么 |
+|---|---|
+| `team` | 写几台就是几台一起组队，第一台是房主。队伍不满 4 个的由电脑队友补上 |
+| `connection` | `local` 本地连接，`online` 互联网。破解的机器不能联网，只能用 `local` |
+| `boss` | 打哪只首领，写中文名；空的是选「不指定」 |
+| `[machines.机器名]` | 这台机器有多少极矿石、用什么球、还有几个。可以不填；要填就把 `xxxx` 换成机器名，一台写一段 |
+
+| 步骤 | 做什么 |
+|---|---|
+| `initialize` | 看停在哪个画面，决定从哪一步开始 |
+| `join` | 选首领，组队，选首发，读路线图 |
+| `path` | 走岔路口，处理路上的研究员、背包客、树果 |
+| `battle` | 战斗 |
+| `catch` | 抓宝可梦，决定换不换 |
+| `select_pokemon` | 查闪光，有就带走，没有就不带，发战报，决定下一局用不用 keep path |
+
+接着打下一局。选的是「不指定」时只打一局；有一台一局里出了不止一只闪光时也会停下，等人自己选。
+
+能读内存的机器按 seed 算首发和路线，不能读的看画面算。
+
+什么时候用 keep path（保留路线图再打一次）写在 `src/control_switch/games/swsh/max_lair/config.py`。
+
+真机上出过的问题见 `docs/记录-大冒险-真机跑出的问题和修复.md`，要做还没做的见 `docs/记录-大冒险-优化和功能列表.md`。
 
 ## 命令
 
@@ -98,17 +214,19 @@ make start script=swsh/lair switch=living
 
 | 命令 | 作用 |
 |---|---|
-| `make start script=… switch=…` | 在这台机器上开始自动刷，两个都必须写，例如 `make start script=sv/egg switch=lite` |
-| `make restart switch=…` | 重启这台机器上的游戏，回到游戏里可以操作为止。极巨大冒险途中重启，下次和科学家说话要付极矿石罚款 |
+| `make take script=… name=…` | 建一次运行，写好 `main.toml` 等你填 |
+| `make start name=…` | 启动建好的一次运行 |
+| `make view switch=…` | 开一个窗口看这台机器采集卡的画面，在窗口里按 `q` 关掉 |
+| `make inject` | 给进了 RCM 的 Switch 注入 hekate，Switch 关机后再开机要跑一次 |
 | `make format` | 格式化代码 |
-| `make lint` | 检查代码 |
-| `make test` | 跑测试 |
+| `make lint` | 检查代码写法和目录之间的引用方向 |
 | `make typecheck` | 类型检查 |
-| `make coverage` | 跑测试并打印覆盖率 |
+
+`make test`、`make test-integration`、`make coverage` 现在用不了：旧的测试已经删了，新的还没写。
 
 ## 机器配置
 
-写在 `src/control_switch/switches.toml`，在 `src/control_switch/device/switches.py` 里读，只有 `device/` 用它。每台 Switch 一节 `[switch.名字]`。写了不在可选值里的值或者不认识的项，启动时报错退出并说明可以写什么。
+写在 `src/control_switch/switches.toml`，在 `src/control_switch/clients/device/device.py` 里读。每台 Switch 一节 `[switch.名字]`。写了不在可选值里的值或者不认识的项，启动时报错退出并说明可以写什么。
 
 | 项 | 可以写 | 不写时 | 作用 |
 |---|---|---|---|
@@ -118,7 +236,7 @@ make start script=swsh/lair switch=living
 | `port` | 整数 | 无 | WiFi 连接时 sys-botbase 的端口，一般是 `6000`。WiFi 连接没写会报错 |
 | `screen` | `botbase`、`capture` | `botbase` | 用什么取图：botbase 或采集卡（见「采集卡」） |
 | `controller` | `botbase`、`serial` | `botbase` | 用什么按键：botbase 或单片机（见「用单片机按键」） |
-| `memory` | `botbase`、`none` | `botbase` | 用什么读写内存；`none` 是不读写，只能跑不读内存的脚本（`sv/egg`） |
+| `memory` | `botbase`、`none` | `botbase` | 用什么读写内存；`none` 是不读写，这时不能跑 `sv_outbreak` |
 | `capture_device` | 不小于 0 的整数 | `0` | `screen = "capture"` 时采集卡在 OpenCV 里的序号 |
 | `serial_port` | 串口路径 | 无 | `controller = "serial"` 时单片机的串口，例如 `/dev/cu.usbserial-xxxx`，这时必须写 |
 | `serial_baud` | 整数 | `9600` | 单片机串口的波特率 |
@@ -129,10 +247,8 @@ make start script=swsh/lair switch=living
 
 | 变量 | 不写时 | 作用 |
 |---|---|---|
-| `DISCORD_WEBHOOK_URL` | 不发通知 | Discord 频道的 Webhook，发每局战报、超时和出错的通知 |
-| `PKHEX_API_URL` | `http://127.0.0.1:8787` | PKHeX 服务的地址，服务在别的机器或端口上才要改 |
-
-极巨大冒险的 keep path 开关在 `src/control_switch/games/swsh/lair/game_config.py` 的 `keep_path`。
+| `DISCORD_WEBHOOK_URL` | 不发通知 | Discord 频道的 Webhook，发极巨大冒险的战报、刷到闪光和出错的通知 |
+| `PKHEX_API_URL` | `sv_outbreak` 启动时报错 | PKHeX 服务的地址，在本机启动的是 `http://127.0.0.1:8787` |
 
 ## 采集卡
 
@@ -172,83 +288,75 @@ capture_device = 0   # 采集卡的序号，不写是 0
 
 ## 启动时的检查
 
-每个脚本在 `__init__.py` 的 `REQUIRES` 里写明要用取图、按键、内存里的哪几样，`TITLE_IDS` 写明能跑的游戏。`control-switch run` 开始时先检查，`restart` 只检查取图，没通过就把报错写进日志和终端、以非 0 退出，不发通知。报错开头是哪一类，就是哪一类设备没通过：
+启动后每台机器依次做这些检查，没通过就写进日志、停下所有机器、发通知：
 
-| 报错开头 | 意思 |
+| 报错 | 意思 |
 |---|---|
-| `取图、按键、内存：botbase（USB）连接失败` | 连不上 Switch，前面写的是用 botbase 的那几类，括号里是 USB 或 WiFi，后面是原来的报错 |
-| `内存：这个脚本要读内存` | 脚本要读内存，这台机器的 `memory` 不能是 `none`。连上设备之后检查时报 |
-| `取图：` | 取不到画面、画面是空的、不是图片，或者宽高比不是 16:9（报错里有实际的宽高）。画面全黑不报错，只在终端打一条警告，可能是没有画面输出 |
-| `内存：` | 读不到前台游戏的 Title ID，或者没有游戏在运行，或者前台不是这个脚本的游戏（报错里有读到的 Title ID） |
-| `按键：` | 只有 `run` 检查：按一下 HOME，画面没有变化，按键可能没有送到，或者取图和按键接的不是同一台 Switch。检查会按两次 HOME，第一次让画面切到 HOME 或回到游戏，第二次切回来 |
+| `没有 …/switches.toml`、`… 里没有 [switch.名字]` | 没写机器配置，或者 `team` 里的名字和 `switches.toml` 里的不一样 |
+| `机器 … 已经被别的运行占着` | 另一次运行正在用这台机器，先停掉它 |
+| `取图、按键、内存：botbase（…）连接失败` | 连不上 Switch，前面写的是用 botbase 的那几样 |
+| `… 要内存，switches.toml 里 [switch.名字] 没有` | 脚本要读内存，这台机器的 `memory` 不能是 `none` |
+| `按键：按 HOME …，画面没有变化` | 按键没有送到，或者取图和按键接的不是同一台 Switch |
+| `没有打开游戏，先打开游戏再跑` | HOME 菜单上没有正在运行的游戏 |
 
-`restart` 不检查游戏，也不按 HOME：重启时游戏可能已经崩了。
+`main.toml` 写错、`.env` 缺了要写的项，在终端直接报错退出。
+
+## 日志和截图
+
+都在这次运行的目录里，不进 git：
+
+```
+runs/
+├── locks/                    机器的锁，防止两次运行同时用一台
+└── <脚本>/<名字>/
+    ├── main.toml             这次运行的设置，和脚本自己记的、下次启动还要用的数据
+    └── <机器名>/
+        ├── logs/             每次启动一个日志文件，latest.log 是最新的那个
+        ├── failed/           出错时的截图，最后一张画着检查过的区域
+        ├── screenshots/      等画面时截到的图
+        ├── shiny/            极巨大冒险抓到的闪光的截图
+        └── results/          极巨大冒险每局抓到的最后一只的截图
+```
 
 ## 目录
 
 ```
 src/control_switch/
-├── __main__.py        命令行入口：control-switch run、control-switch restart
-├── session.py         Session：步骤里的 sw，带着配置、当前步骤、这一局的截图、通知和三个设备
-├── switches.example.toml    机器配置的示例，复制成 switches.toml（不进 git）写每台 Switch 用什么设备
-├── config.py          BaseConfig：所有脚本共用的配置（路径、等画面、摇杆、.env 里的服务地址），每个脚本的配置继承它
-├── types.py           共用的类型：区域 Rect、颜色 Hsv
-├── clients/           调外部服务，不引用包里其他模块
-│   ├── log.py             日志：输出到终端和 runs/logs 下的文件，一次运行一个文件夹，里面 main.log 加每一轮一个文件
-│   ├── notifier.py        发 Discord 通知
-│   └── pkhex.py           调本机的 PKHeX 服务解析宝可梦数据
-├── device/            和 Switch 打交道的硬件：取图、按键、读写内存
-│   ├── base.py            三个接口：Screen（取图）、Controller（按键）、Memory（读写内存）
-│   ├── botbase.py         用 Switch 上的 sys-botbase / usb-botbase 实现这三个接口
-│   ├── capture_card.py    用采集卡取图（screen = "capture"）
-│   ├── serial_pad.py      用单片机当手柄按键（controller = "serial"）
-│   ├── factory.py         按机器配置创建、关闭设备，用 botbase 的几样共用一个连接
-│   ├── switches.py        读 switches.toml
-│   ├── errors.py          设备检查没通过的报错
-│   └── check.py           启动时检查设备齐不齐、能不能用、前台是不是这个脚本的游戏
-├── verify/            看截图，只判断不操作
-│   ├── image.py           ImageChecker：认字、算颜色占比、比对图片、判断光标选中哪一项
-│   ├── text.py            认出来的文字和要找的文字做比较
-│   └── system.py          Switch 系统画面的判断：HOME 菜单、开机后的彩色画面
-├── actions/           所有游戏通用的操作流程：一边按键一边看画面
-│   ├── screen.py          截图、等到画面出现、一直按到画面出现，出错时把这一局的截图写进 failed/
-│   ├── restart.py         关掉游戏重新打开，等到开场画面
-│   ├── follow.py          推摇杆、按路线走（一串推摇杆和按键）
-│   └── check_buttons.py   启动时按 HOME，确认按键送到了画面上的这台 Switch，最后停在游戏里
-└── games/             各个游戏的脚本
-    ├── registry.py        脚本表：按「游戏/脚本」的名字找到脚本
-    ├── swsh/              《宝可梦 剑/盾》
-    │   ├── data/              宝可梦、招式、路线的数据和属性图标
-    │   ├── verify.py          剑盾菜单的画面判断：右侧白框的菜单、深色底的选中项
-    │   ├── actions/           剑盾的菜单：认出选项，把光标移到目标选项
-    │   ├── pokemon.py、field.py、scoring.py、pk8.py    剑盾脚本共用：宝可梦和对战类型、对战打分、读 PK8
-    │   └── lair/              极巨大冒险刷闪
-    │       ├── steps/             步骤：initialize、join、path、battle、catch、select_pokemon
-    │       ├── game_config.py     配置：路径、界面区域、游戏参数
-    │       ├── session.py         极巨大冒险的 Session，带着这一局的状态和游戏数据
-    │       ├── game_state.py      这一局的状态，每台机器存成 runs/state/game.机器名.yaml
-    │       └── 其余文件            按 seed 算对手、读路线图、给首发和路线打分
-    └── sv/                《宝可梦 朱/紫》
-        ├── data/              图片数据（box_egg.png、sandwich_hand_free.png、sandwich_hand_grabbing.png）
-        ├── config.py          朱紫脚本共用的配置：认画面用的区域和颜色、存档和野餐的等待
-        ├── screens.py         朱紫脚本共用的画面判断：对话框、选择框、野外、野餐、主菜单
-        ├── actions/           存档、开野餐、收野餐、从主菜单进某一项，每一步看画面，一个操作一个文件
-        ├── outbreak/          大量出现刷闪：config、session，steps/ 下每个步骤一个文件，读写存档块 blocks.py
-        └── egg/               孵蛋刷闪：config、session，steps/ 下每个步骤一个文件，画面判断 screens.py，盒子里的操作 box.py，飞到闸口 fly.py
+├── __main__.py                命令行入口：take 建一次运行，run 启动
+├── games/                     每个游戏、每个脚本自己的东西
+│   ├── script.py              基类 Script：每台机器一条线程，开关设备，出错时停下所有机器
+│   ├── restart_game/          重启游戏
+│   ├── sv/                    《宝可梦 朱/紫》，两个脚本共用的流程和画面也在这里
+│   │   ├── outbreak/          大量出现刷闪
+│   │   └── incubator/         孵蛋刷闪
+│   └── swsh/                  《宝可梦 剑/盾》，data/ 是宝可梦、招式、路线的数据和图标
+│       └── max_lair/          极巨大冒险刷闪
+├── flows/                     所有游戏通用的流程：一边按键一边等画面
+├── session.py                 一次运行的状态：配置、main.toml、叫停的信号
+├── screens/                   Switch 系统的画面，一个画面一个类，只判断不按键
+├── clients/                   设备、截图、文字识别、日志、Discord、PKHeX
+│   └── device/                采集卡、单片机、botbase
+├── data/                      文字识别的模型、全部宝可梦的中文名
+├── config.py                  所有脚本共用的配置和路径
+├── types.py                   共用的类型
+└── switches.example.toml      机器配置的示例
 
-runs/                  运行时生成的，不进 git
-├── logs/              日志，按「脚本名/机器名」分目录，比如 swsh/lair/living/、sv/incubator/lite/；重启是 restart/机器名/
-│                      里面 start/启动时间/ 是这次运行的日志（main.log 加每一轮一个文件）；出错时这一局的截图写进 failed/；
-│                      极巨大冒险不是闪光的战果截图在 results/，路线图在 maps/
-├── shinys/            闪光宝可梦的截图
-└── state/             极巨大冒险这一局的状态 game.机器名.yaml（每台机器一个），用来断线恢复和 keep path
-
-scripts/               不属于包的脚本：找 Switch、离线算 seed 和伤害表、路由器查询、测速
-tests/                 测试，目录结构和 src/control_switch 对应；images/ 是测试用的真机截图
-docs/                  实测记录和待测试的事项
-docker/                PKHeX 服务的容器
+scripts/                       单独运行的脚本：找 Switch、看采集卡画面、注入 hekate、路由器查询、测速
+docs/                          实测记录、问题记录
+docker/                        PKHeX 服务的容器
+data/                          接线图、注入 hekate 用的文件
 ```
 
-`control-switch run` 按名字在脚本表里找到脚本，从 `initialize` 这一步开始一步一步跑，每一步返回下一步的名字。
+上层可以引用下层，反过来不行，`make lint` 会检查：
 
-加脚本：在 `games/<游戏>/<脚本>/__init__.py` 里写 `STEPS`（必须有 `initialize`，从它开始跑）、`SESSION`、`REQUIRES`、`TITLE_IDS`，再在 `games/registry.py` 的脚本表里加一行。
+```
+__main__ → games → flows → session → screens → clients → config → types
+```
+
+每个脚本的目录里也按同样的规则分，最上面是 `script.py`。
+
+## 加脚本
+
+1. 在 `games/<游戏>/<脚本>/` 下写 `script.py`，继承 `Script`，写上 `NAME`（脚本名）、`REQUIRES`（要不要操作、看图、内存）、`session_class()`、`switch_class()`、`run_machine()`。
+2. 在 `games/__init__.py` 里导出，在 `__main__.py` 的 `_SCRIPTS` 里加一行。
+3. 在 `pyproject.toml` 第二条分层规则的 `containers` 里加上这个目录。
