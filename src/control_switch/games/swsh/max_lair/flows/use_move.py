@@ -54,12 +54,13 @@ class UseMove(Flow[MaxLairSession, MaxLairSwitch, None]):
     def _choose(self, menu: MoveMenu) -> MoveChoice:
         """算出用哪个招式，写进日志。一个能用的都没有抛 FlowError。"""
         # 百变怪没变身，只有「变身」一个招式：场上有化学变化气体
-        if menu.has_one_move():
+        if menu.only_transform():
             self._war.has_gas = True
-        pp = menu.pp(self._war.move_count)
-        choice = self._war.best_move(pp, menu.can_dynamax())
+        selectable = menu.usable(self._war.move_count)
+        choice = self._war.best_move(selectable, menu.can_dynamax())
         if choice is None:
-            raise FlowError(f"没有能用的招式，PP 是 {pp}", menu.screenshot)
+            marks = "、".join("能选" if can else "不能选" for can in selectable)
+            raise FlowError(f"没有能用的招式，每个招式：{marks}", menu.screenshot)
         score = "没法算分" if choice.score is None else f"{choice.score:.2f} 分"
         logging.info(f"用{choice.name}，{score}{'，先极巨化' if choice.dynamax else ''}")
         return choice

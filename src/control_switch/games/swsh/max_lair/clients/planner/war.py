@@ -65,13 +65,13 @@ class War:
         if self._dynamax_turns:
             self._dynamax_turns = 0
 
-    def best_move(self, pp: Sequence[int | None], can_dynamax: bool) -> MoveChoice | None:
+    def best_move(self, selectable: Sequence[bool], can_dynamax: bool) -> MoveChoice | None:
         """分最高的招式，没有能用的返回 None。不知道自己或者对手是谁时，用第一个能用的。
 
-        pp 是每个招式还剩多少 PP，没读到的 None 当成还有；can_dynamax 是现在能不能极巨化，极巨化之后分更高就极巨化。
+        selectable 是每个招式现在能不能选（PP 用完的不能）；can_dynamax 是现在能不能极巨化，极巨化之后分更高就极巨化。
         """
         usable = [
-            index for index, left in enumerate(pp) if left != 0 and index not in self._blocked
+            index for index, can in enumerate(selectable) if can and index not in self._blocked
         ]
         if not usable:
             return None

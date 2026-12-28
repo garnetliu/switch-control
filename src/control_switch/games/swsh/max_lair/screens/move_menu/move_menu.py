@@ -1,8 +1,8 @@
 """MoveMenu：在招式列表上选招式。"""
 
-import re
+from pathlib import Path
 
-from control_switch.clients import Screenshot
+from control_switch.clients import Screenshot, Template
 from control_switch.games.swsh.screens import LargeDialogMenu
 from control_switch.types import Rect
 
@@ -21,45 +21,53 @@ class MoveMenu(MoveList, LargeDialogMenu):
     interval = 3.0
     FIRST_ARROW: Rect = ((0.635, 0.59), (0.70, 0.69))
     ROW_HEIGHT = 0.0975
-    FIRST_PP: Rect = ((0.885, 0.613), (0.972, 0.676))
-    # 极巨化按钮上半部分的标志，能极巨化时是白色：能的时候 0.26 以上，还不能的不到 0.003
-    DYNAMAX_MARK: Rect = ((0.575, 0.80), (0.61, 0.84))
-    MIN_DYNAMAX_MARK = 0.1
+    # 每个招式右边写 PP 的那一格，整块在黑底上。能选的招式这一格是黑底、亮的字，黑色占 0.70 以上；
+    # PP 是 0 的招式整条变成半透明的，透出后面的场景，黑色不到 0.4（2026-12-28 存下来的图上量的）。
+    # 不读上面的字：PP 是 0 时字是暗红色的，读不出来（2026-12-28 living 当成还有 PP，选了它）
+    FIRST_PP: Rect = ((0.905, 0.618), (0.973, 0.672))
+    MIN_PP_BLACK = 0.6
+    # 最后一行招式的名字
+    LAST_NAME: Rect = ((0.715, 0.905), (0.835, 0.96))
+    TRANSFORM = "变身"
+    # 极巨化按钮在招式列表左边，是深红色的圆，上半部分是标志，下半部分写着「极巨化」。
+    # 能极巨化时标志是白色的，还不能的时候按钮一样、标志是暗的，有人极巨化了就没有按钮。
+    # dynamax_button.png 是能极巨化时的按钮（720p 上圆心 (760, 626)、半径 62），圆外是透明的，
+    # 光标移到按钮上时盖住的左边那一小块也是透明的。
+    # 转成灰度比，存下来的图上：能极巨化 0.98 以上，标志是暗的最高 0.52，没有按钮最高 0.41。
+    # 只看标志那一块白不白会认错：没有按钮的时候，电气场地的闪电闪到这一块也是白的（2026-12-28 lite 认错过）
+    DYNAMAX_BUTTON = Template(Path(__file__).with_name("dynamax_button.png"))
+    DYNAMAX_AREA: Rect = ((690 / 1280, 556 / 720), (831 / 1280, 697 / 720))
+    MIN_DYNAMAX_SCORE = 0.75
 
     def row(self, index: int, count: int) -> int:
         """一共 count 个招式时，第 index 个在第几行。"""
         return self.ITEMS - count + index
 
-    def pp(self, count: int) -> tuple[int | None, ...]:
-        """一共 count 个招式时，每个还剩多少 PP，没读到的是 None。"""
-        return tuple(self._read_pp(self.row(index, count)) for index in range(count))
+    def usable(self, count: int) -> tuple[bool, ...]:
+        """一共 count 个招式时，每个现在能不能选：PP 用完的不能选。只看有招式的那几行。"""
+        return tuple(self._is_usable(self.row(index, count)) for index in range(count))
 
-    def has_one_move(self) -> bool:
-        """只有最下面一行有招式。"""
-        *others, last = self.pp(self.ITEMS)
-        return last is not None and all(left is None for left in others)
+    def only_transform(self) -> bool:
+        """是不是只有「变身」一个招式：最后一行的名字正好是「变身」。
+
+        要整个一样才算，差一个字也算的话「替身」会被认成「变身」。
+        """
+        name = self.screenshot.read_text(self.LAST_NAME, label="最后一个招式的名字")
+        return name == self.TRANSFORM
 
     def can_dynamax(self) -> bool:
-        """现在能不能极巨化。"""
-        mark = self.screenshot.color_ratio(
-            self.DYNAMAX_MARK, (0, 0, 200), (180, 50, 255), label="极巨化按钮"
+        """现在能不能极巨化：招式列表左边有极巨化按钮，并且按钮上的标志是亮的。"""
+        score = self.screenshot.similarity(
+            self.DYNAMAX_AREA, self.DYNAMAX_BUTTON, label="极巨化按钮", gray=True
         )
-        return mark > self.MIN_DYNAMAX_MARK
+        return score >= self.MIN_DYNAMAX_SCORE
 
-    def _read_pp(self, row: int) -> int | None:
-        """写的是「2/5」，前面会多读出标点，例如「. 0/5」。
-
-        「0/5」的「/」会读成数字，例如「075」；「0」会读成字母 o 或者 9，剩下的比上限多就是 0。
-        """
-        text = self.screenshot.read_text(self._row(self.FIRST_PP, row), label="PP")
-        text = re.sub("[Oo]", "0", text)
-        if re.match(r"\D*0", text):
-            return 0
-        found = re.search(r"(\d+)\s*/\s*(\d+)", text)
-        if found is None:
-            return None
-        left, limit = int(found[1]), int(found[2])
-        return left if left <= limit else 0
+    def _is_usable(self, row: int) -> bool:
+        """第 row 行的招式能不能选。这一行要有招式。"""
+        black = self.screenshot.color_ratio(
+            self._row(self.FIRST_PP, row), (0, 0, 0), (180, 255, 60), label="PP 的黑底"
+        )
+        return black >= self.MIN_PP_BLACK
 
     def _check(self, screenshot: Screenshot) -> bool:
         return self._selected(screenshot) is not None and super()._check(screenshot)
