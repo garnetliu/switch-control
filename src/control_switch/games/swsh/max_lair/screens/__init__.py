@@ -9,8 +9,15 @@ from .catch_menu import CatchMenu
 from .code_keypad import CodeKeypad, CodeKeypadSelected, CodeKeypadTyped
 from .defeated import Defeated
 from .dialog_battle import (
+    DialogBattle,
     DialogBattleText,
+    DialogFainted,
+    DialogFaintedGone,
+    DialogGas,
     DialogMoveBlocked,
+    DialogTerrain,
+    DialogWeather,
+    DialogWin,
     PokemonAppeared,
 )
 from .dialog_berry import DialogBerry, DialogBerryGone
@@ -62,15 +69,22 @@ __all__ = [
     "CodeKeypadSelected",
     "CodeKeypadTyped",
     "Defeated",
+    "DialogBattle",
     "DialogBattleText",
     "DialogBerry",
     "DialogBerryGone",
     "DialogBossFound",
+    "DialogFainted",
+    "DialogFaintedGone",
+    "DialogGas",
     "DialogMoveBlocked",
     "DialogScientistGift",
     "DialogScientistNoSwap",
     "DialogSwapNone",
     "DialogSwapTaken",
+    "DialogTerrain",
+    "DialogWeather",
+    "DialogWin",
     "DynamaxSelected",
     "Fork",
     "ForkCursor",

@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 from control_switch.flows import Flow
 from control_switch.screens import Screen
@@ -11,7 +12,14 @@ from ..screens import (
     ActionChosen,
     BattleMenu,
     Defeated,
+    DialogBattle,
     DialogBattleText,
+    DialogFainted,
+    DialogFaintedGone,
+    DialogGas,
+    DialogTerrain,
+    DialogWeather,
+    DialogWin,
     MoveMenu,
     OpponentList,
 )
@@ -49,10 +57,19 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
     def _cases(self) -> list[tuple[Screen, Callable[[], str]]]:
         """战斗里等的画面和等到之后做什么，做完返回下一步，还没打完的是 battle。"""
         menu = BattleMenu()
+        win, gas = DialogWin(), DialogGas()
+        fainted = DialogFainted(self._faint_names())
+        weather, terrain = DialogWeather(), DialogTerrain()
         dialog = DialogBattleText(self._text)
         return [
             # 等多久按排在第一个的算
-            (dialog, lambda: self._read_dialog(dialog)),
+            (win, lambda: self._win(win)),
+            (fainted, lambda: self._count_faint(fainted)),
+            (gas, lambda: self._find_gas(gas)),
+            (weather, lambda: self._change_weather(weather)),
+            (terrain, lambda: self._change_terrain(terrain)),
+            # 上面几句要做事的排在前面，各自等到时自己把话写进日志
+            (dialog, lambda: self._log_dialog(dialog)),
             (menu, lambda: self._take_turn(menu)),
             # UseMove 当成已经选好了，招式列表又出来的，接着选
             (MoveMenu(), self._use_move),
@@ -86,53 +103,63 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
 
     # 战斗里的文字
 
-    def _read_dialog(self, dialog: DialogBattleText) -> str:
-        """把写着的话写进日志，看写的是什么，做对应的事。"""
+    def _log_dialog(self, dialog: DialogBattle) -> str:
+        """把写着的话写进日志。"""
         self._text = dialog.text()
         logging.info(f"战斗文字：{self._text}")
-        # 打赢了
-        if dialog.is_win():
-            return "catch"
-        if self._is_faint(dialog):
-            return self._count_faint()
-        if dialog.has_gas():
-            self._war.has_gas = True
-        self._change_field(dialog.change_field(self._war.field))
         return "battle"
 
-    def _is_faint(self, dialog: DialogBattleText) -> bool:
-        """这一句是不是「凛香的直冲熊倒下了！」，自己的、队友的都是；是的话把倒下的是哪只写进日志。
+    def _log_new(self, dialog: DialogBattle) -> None:
+        """dialog 等到的那张图上是新的一句话就写进日志，还是上一句的不写。"""
+        if DialogBattleText(self._text).matches(dialog.screenshot):
+            self._log_dialog(dialog)
 
-        拿队伍里四只的名字去比。队伍里有不知道是哪只的，那只倒下比不出来，这时只看有没有「倒下」两个字。
-        """
-        names = self._team_names()
-        if len(names) < self._sw.run_file.PLAYERS:
-            return "倒下" in self._text
-        name = dialog.fainted(names)
-        if name is not None:
-            logging.info(f"{name}倒下了")
-        return name is not None
+    def _win(self, win: DialogWin) -> str:
+        self._log_new(win)
+        logging.info("打赢了")
+        return "catch"
 
-    def _team_names(self) -> list[str]:
-        """队伍里知道是哪只的那几只，游戏里写的名字。"""
+    def _faint_names(self) -> list[str]:
+        """认倒下用的名字：队伍里四只在游戏里写的名字。有不知道是哪只的，那只倒下比不出来，返回空的。"""
         data = self._sw.pokemon
-        ids = (data.find_rental(member.pokemon) for member in self._sw.run_file.round.team)
-        return [data.pokemon(name_id).card_name for name_id in ids if name_id is not None]
+        ids = [data.find_rental(member.pokemon) for member in self._sw.run_file.round.team]
+        names = [data.pokemon(name_id).card_name for name_id in ids if name_id is not None]
+        return names if len(names) == self._sw.run_file.PLAYERS else []
 
-    def _count_faint(self) -> str:
-        """有一只倒下了，次数用完就是输了。"""
+    def _count_faint(self, fainted: DialogFainted) -> str:
+        """有一只倒下了，记一次，次数用完就是输了。等这句话走了再接着打，同一句不记两次。"""
+        self._log_new(fainted)
+        name = fainted.name()
+        if name:
+            logging.info(f"{name}倒下了")
         run_file = self._sw.run_file
         run_file.add_faint(self._switch.name)
-        return "battle" if run_file.lives_left > 0 else "select_pokemon"
+        if run_file.lives_left <= 0:
+            return "select_pokemon"
+        self.wait_for(DialogFaintedGone([name] if name else []))
+        return "battle"
 
-    def _change_field(self, field: Field) -> None:
-        """天气、场地变了的，记下来，写进日志。"""
-        if field == self._war.field:
-            return
-        weather = WEATHER_NAMES[field.weather] if field.weather else "没有"
-        terrain = TERRAIN_NAMES[field.terrain] if field.terrain else "没有"
-        logging.info(f"天气：{weather}，场地：{terrain}")
-        self._war.field = field
+    def _find_gas(self, gas: DialogGas) -> str:
+        self._log_new(gas)
+        self._war.has_gas = True
+        return "battle"
+
+    def _change_weather(self, weather: DialogWeather) -> str:
+        self._log_new(weather)
+        return self._change_field(replace(self._war.field, weather=weather.weather()))
+
+    def _change_terrain(self, terrain: DialogTerrain) -> str:
+        self._log_new(terrain)
+        return self._change_field(replace(self._war.field, terrain=terrain.terrain()))
+
+    def _change_field(self, field: Field) -> str:
+        """天气、场地变成了 field，和原来不一样就记下来，写进日志。"""
+        if field != self._war.field:
+            weather = WEATHER_NAMES[field.weather] if field.weather else "没有"
+            terrain = TERRAIN_NAMES[field.terrain] if field.terrain else "没有"
+            logging.info(f"天气：{weather}，场地：{terrain}")
+            self._war.field = field
+        return "battle"
 
     @staticmethod
     def _lose() -> str:
