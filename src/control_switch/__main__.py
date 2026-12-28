@@ -22,6 +22,7 @@ from control_switch.games import (
     IncubatorScript,
     MaxLairScript,
     OutbreakScript,
+    RegiScript,
     RestartGameScript,
     Script,
 )
@@ -32,6 +33,7 @@ _SCRIPTS: dict[str, type[Script[Any, Any]]] = {
     OutbreakScript.NAME: OutbreakScript,
     IncubatorScript.NAME: IncubatorScript,
     MaxLairScript.NAME: MaxLairScript,
+    RegiScript.NAME: RegiScript,
 }
 
 

@@ -8,5 +8,13 @@ from .script import Script
 from .sv.incubator import IncubatorScript
 from .sv.outbreak import OutbreakScript
 from .swsh.max_lair import MaxLairScript
+from .swsh.regi import RegiScript
 
-__all__ = ["IncubatorScript", "MaxLairScript", "OutbreakScript", "RestartGameScript", "Script"]
+__all__ = [
+    "IncubatorScript",
+    "MaxLairScript",
+    "OutbreakScript",
+    "RegiScript",
+    "RestartGameScript",
+    "Script",
+]
