@@ -1,6 +1,5 @@
 """极巨大冒险的画面。区域是比例坐标，720p 和 1080p 通用。"""
 
-from .action_chosen import ActionChosen
 from .backpacker_menu import BackpackerMenu, BackpackerMenuGone
 from .ball_menu import BallChanged, BallMenu, BallMenuGone
 from .battle_menu import BattleMenu, BattleMenuTeam
@@ -55,7 +54,6 @@ from .swap_menu import SwapMenu
 from .target_menu import TargetCursorMoved, TargetMenu
 
 __all__ = [
-    "ActionChosen",
     "BackpackerMenu",
     "BackpackerMenuGone",
     "BallChanged",

@@ -9,10 +9,8 @@ class PokemonOptions(DialogMenu):
     """在第一只上弹出的「选择 / 查看能力 / 取消」。不管选着哪一项。"""
 
     description = "「选择 / 查看能力 / 取消」"
-    # 菜单是淡入的
-    stable_count = 3
-    # 太快补按会选中「选择」
-    interval = 2.0
+    # 太快补按会选中「选择」。按 A 到菜单出来最慢 0.42 秒
+    interval = 1.2
     ITEMS = 3
     # 「查看能力」是第几项
     VIEW = 1

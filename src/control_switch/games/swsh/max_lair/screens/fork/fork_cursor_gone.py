@@ -9,9 +9,7 @@ from .fork_cursor import ForkCursor
 class ForkCursorGone(ForkCursor):
     """岔路口的箭头没有了：按 A 选好了，或者倒计时到了。"""
 
-    # 偶尔一张图认不出来不算
-    stable_count = 3
-    # 按 A 之后，实测半秒左右箭头才没有
+    # 按 A 之后，实测半秒左右箭头才没有。和 ForkCursor 一起等，两个要一样
     interval = 1.0
 
     def __init__(self, map_type: MapType, start: tuple[int, int]):

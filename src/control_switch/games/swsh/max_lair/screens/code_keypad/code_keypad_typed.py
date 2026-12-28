@@ -13,6 +13,7 @@ class CodeKeypadTyped(CodeKeypad):
     TYPED: Rect = ((911 / 1280, 252 / 720), (930 / 1280, 283 / 720))
     TOTAL: Rect = ((942 / 1280, 252 / 720), (962 / 1280, 283 / 720))
     TOTAL_TEXT = "8"
+    interval = 0.2
 
     def __init__(self, count: int) -> None:
         super().__init__()

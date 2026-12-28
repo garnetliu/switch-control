@@ -17,8 +17,8 @@ class MoveMenu(MoveList, LargeDialogMenu):
 
     description = "招式列表，光标在招式上"
     ITEMS = 4
-    # 按 A 到列表和光标画出来不到 1 秒，按早了会直接选中招式
-    interval = 3.0
+    # 按 A 到列表和光标画出来平均不到 0.94 秒，按早了会直接选中招式
+    interval = 1.8
     FIRST_ARROW: Rect = ((0.635, 0.59), (0.70, 0.69))
     ROW_HEIGHT = 0.0975
     # 每个招式右边写 PP 的那一格，整块在黑底上。能选的招式这一格是黑底、亮的字，黑色占 0.70 以上；

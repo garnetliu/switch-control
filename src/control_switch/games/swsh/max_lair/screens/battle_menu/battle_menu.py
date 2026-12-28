@@ -13,6 +13,7 @@ class BattleMenu(LargeDialogMenu):
 
     description = "战斗菜单"
     ITEMS = 3
+    interval = 1.5
     # 箭头左右晃，实测占 x 999～1052、y 494～544（720p），四周留 5 像素
     FIRST_ARROW: Rect = ((994 / 1280, 489 / 720), (1057 / 1280, 549 / 720))
     FIRST_TEXT: Rect = ((0.815, 0.685), (0.895, 0.76))

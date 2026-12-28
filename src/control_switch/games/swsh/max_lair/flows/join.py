@@ -151,12 +151,12 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
         self.press_until(lambda: self._switch.controller.click("A", 0), LobbyGone())
 
     def _open_room(self) -> None:
-        """房主：随机一个密码，开房间，看到「正在等待连接」再叫队友进来，等队友都准备好了自己再准备，然后开始。
+        """房主：随机一个数字，密码每一位都是它（光标只用移一次，输得快），开房间，看到「正在等待连接」再叫队友进来，等队友都准备好了自己再准备，然后开始。
 
         本地连接时等自己的机器，用互联网时等满四个人；等到 LobbyReady 的 timeout 还没都准备好，也直接开始。空的位置补上电脑队友。
         """
         run_file = self._sw.run_file
-        run_file.link_code = "".join(random.choices(string.digits, k=self.CODE_LENGTH))
+        run_file.link_code = random.choice(string.digits) * self.CODE_LENGTH
         self._enter_link_code()
         self.press_until(lambda: self._switch.controller.click("A", 0), LobbyConnecting())
         logging.info("房间开好了")
@@ -191,10 +191,10 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
         """按 + 打开数字键盘，输入这一局的密码，确认，回到大厅。每一下都看画面确认。"""
         code = self._sw.run_file.link_code
         click = self._switch.controller.click
-        self.press_until(lambda: click("PLUS", 0), CodeKeypadSelected(None))
-        for count, digit in enumerate(code, start=1):
-            self._select_digit(digit)
-            self.press_until(lambda: click("A", 0), CodeKeypadTyped(count))
+        self.press_until(lambda: click("PLUS", 0), CodeKeypad())
+        # 每一位都是同一个数字，光标只移一次，一直按 A 到输满
+        self._select_digit(code[0])
+        self.press_until(lambda: click("A", 0), CodeKeypadTyped(len(code)))
         self.press_until(lambda: click("PLUS", 0), LobbyCodeMenu(code))
         self.press_until(lambda: click("A", 0), LobbyCodeSet(code))
         logging.info(f"组队密码是 {code}")

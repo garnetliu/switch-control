@@ -45,6 +45,7 @@ class DecideSwap(Reader[int], Flow[MaxLairSession, MaxLairSwitch, bool]):
         taker = Planner(data).swap_taker(
             data.find_boss(run_file.round_boss),
             run_file.round.team,
+            run_file.PLAYERS,
             machines,
             run_file.lives_left,
             swap,

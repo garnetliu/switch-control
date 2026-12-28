@@ -119,8 +119,8 @@ class ForkCursor(Fork):
     }
     # 箭头的白色至少占多少
     MIN_WHITE = 0.02
-    # 推一下摇杆之后箭头要移一会儿
-    interval = 0.5
+    # 推一下摇杆，箭头平均 0.36 秒移到。和 ForkCursorGone 一起等，两个要一样
+    interval = 1.0
 
     def __init__(self, map_type: MapType, start: tuple[int, int], last: int | None = None):
         """start 是现在在第几层第几列。"""

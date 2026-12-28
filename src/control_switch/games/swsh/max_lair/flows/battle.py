@@ -9,7 +9,6 @@ from control_switch.screens import Screen
 
 from ..clients import MaxLairSwitch, War
 from ..screens import (
-    ActionChosen,
     BattleMenu,
     Defeated,
     DialogBattle,
@@ -93,7 +92,7 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
             return self._use_move()
         logging.info("自己倒下了，助威")
         self._war.faint()
-        self.press_until(lambda: self._switch.controller.click("A", 0), ActionChosen())
+        self.press_until(lambda: self._switch.controller.click("A", 0), DialogBattle())
         return "battle"
 
     def _use_move(self) -> str:
@@ -214,11 +213,11 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
         """
         controller = self._switch.controller
         opponents = OpponentList()
-        reached = self.press_until(lambda: controller.click("Y", 0), opponents, ActionChosen())
+        reached = self.press_until(lambda: controller.click("Y", 0), opponents, DialogBattle())
         if reached is not opponents:
             return None
         name_id = opponents.opponent(name_ids, self._sw.pokemon)
-        self.press_until(lambda: controller.click("B", 0), BattleMenu(), ActionChosen())
+        self.press_until(lambda: controller.click("B", 0), BattleMenu(), DialogBattle())
         return name_id
 
     def _chosen_opponent(self) -> str:

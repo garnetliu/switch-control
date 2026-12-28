@@ -10,7 +10,6 @@ class SelectPokemonMenuDrawn(SelectPokemonMenu):
     """箭头在第 item 只上，左边的宝可梦也画出来了。"""
 
     description = "列表左边的宝可梦画出来了"
-    stable_count = 2
     POKEMON: Rect = ((0.02, 0.18), (0.55, 0.86))
     # 背景是粉色的，不是粉色的超过这么多就是画出来了。粉色的宝可梦最少 0.038
     MIN_NOT_PINK = 0.02

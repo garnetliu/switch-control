@@ -14,6 +14,8 @@ class BallMenu(LargeDialogMenu):
 
     description = "选球"
     ITEMS = 1
+    # 选「捕捉」按 A 之后平均 0.47 秒菜单才变，补按早了会把球直接扔出去
+    interval = 1.0
     # 箭头左右晃，实测占 x 855～910、y 600～650（720p），四周留 5 像素
     FIRST_ARROW: Rect = ((850 / 1280, 595 / 720), (915 / 1280, 655 / 720))
     ROW_HEIGHT = 0.0

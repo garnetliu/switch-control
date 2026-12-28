@@ -9,8 +9,6 @@ class LobbyJoinedGone(LobbyJoined):
     """菜单不是「准备就绪！ / 退出」，或者变灰、没有箭头了。"""
 
     description = "按了准备就绪"
-    # 偶尔一张图认不出来不算
-    stable_count = 3
 
     def _check(self, screenshot: Screenshot) -> bool:
         return not super()._check(screenshot)

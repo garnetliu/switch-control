@@ -11,6 +11,8 @@ class SaveMenu(DialogBlack, YesNoMenu):
 
     description = "问要不要保存"
     TEXTS = ("要保存目前为止的",)
+    # 和 BossMenu、OreCount 一起等，三个要一样
+    interval = 0.3
 
     def _check(self, screenshot: Screenshot) -> bool:
         return YesNoMenu._check(self, screenshot) and DialogBlack._check(self, screenshot)

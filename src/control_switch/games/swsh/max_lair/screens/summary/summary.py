@@ -9,9 +9,8 @@ class Summary(Screen):
     """左边第一行是「名字」，下面白条的最左边，闪光的有红色的星星。"""
 
     description = "资料页"
-    # 名字和星星都画完了再判断，免得漏掉闪光
-    stable_count = 3
-    interval = 1.5
+    # 按 A 到资料页出来最慢 1.72 秒
+    interval = 2.5
     LABEL: Rect = ((0.05, 0.11), (0.17, 0.19))
     LABEL_TEXT = "名字"
     # 只框写名字的白格，按最长的 5 个字留

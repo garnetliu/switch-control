@@ -97,14 +97,20 @@ class Planner:
         )
 
     def swap_taker(
-        self, boss: str | None, team: Sequence[Member], machines: int, lives: int, swap: Swap
+        self,
+        boss: str | None,
+        team: Sequence[Member],
+        players: int,
+        machines: int,
+        lives: int,
+        swap: Swap,
     ) -> int:
         """刚抓到的、研究员给的由谁换，返回队伍里第几个位置，从 1 开始，没有人换是 0。
 
         每台机器换、机器都不换让想换的电脑队友换，哪种队伍打首领的分最高选哪种，一样高机器不换。
         不知道能换上哪只的，按全部租借宝可梦的平均分算。
-        team 是现在队伍里的四只，前面 machines 只是机器的；lives 是还能倒下几次。
-        不知道队伍、队伍里有不知道是谁的算不了，当成机器都不换。
+        team 是现在队伍里的，满 players 只时前面 machines 只是机器的；lives 是还能倒下几次。
+        队伍不满 players 只（有没认出来的）、队伍里有不知道是谁的算不了，当成机器都不换。
         """
         # 位置在机器里面的，那台机器不会自己换，不算
         teammate = swap.if_skipped
@@ -113,7 +119,7 @@ class Planner:
         skipped = 0 if teammate is None else teammate.position
         find = self._data.find_rental
         name_ids = [name_id for member in team if (name_id := find(member.pokemon)) is not None]
-        if not team or len(name_ids) != len(team):
+        if len(name_ids) != players:
             return skipped
         scorer = self._scorer(boss)
         taken = find(swap.pokemon)

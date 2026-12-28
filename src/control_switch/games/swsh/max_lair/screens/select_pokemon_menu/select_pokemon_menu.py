@@ -11,8 +11,8 @@ class SelectPokemonMenu(LargeDialogMenu):
     description = "选要带走的宝可梦"
     # 首领抓完要半分多钟才出来
     timeout = 120.0
-    # 在列表上移箭头也按这个间隔补按，用的是 main 上移箭头的 1 秒；更短的会不会多移一格没在真机上试过
-    interval = 1.0
+    # 资料页按 B 回到列表平均不到 1.63 秒，补按早了会弹出「不带宝可梦回去了」
+    interval = 2.5
     HINT: Rect = ((0.58, 0.20), (0.95, 0.29))
     HINT_TEXT = "选1只要带回去的宝可梦"
     ITEMS = 4

@@ -9,7 +9,7 @@ from control_switch.types import Button
 
 from ..clients import MaxLairSwitch, War
 from ..screens import (
-    ActionChosen,
+    DialogBattle,
     DialogMoveBlocked,
     DynamaxSelected,
     MoveMenu,
@@ -40,14 +40,14 @@ class UseMove(Flow[MaxLairSession, MaxLairSwitch, None]):
             self._dynamax()
         row = menu.row(choice.index, self._war.move_count)
         MenuMoveCursor(self._sw, self._switch, MoveMenu(), row).run()
-        blocked, target = DialogMoveBlocked(), TargetMenu()
-        reached = self.press_until(
-            lambda: controller.click("A", 0), blocked, target, ActionChosen()
-        )
+        target, blocked, dialog = TargetMenu(), DialogMoveBlocked(), DialogBattle()
+        # 有的招式不用选对象，直接出现对话框
+        reached = self.press_until(lambda: controller.click("A", 0), target, blocked, dialog)
         if reached is target:
             self._choose_target(target)
-            reached = self.press_until(lambda: controller.click("A", 0), blocked, ActionChosen())
-        if reached is blocked:
+            # 能选对象的招式就能用，出现对话框就是选好了
+            self.press_until(lambda: controller.click("A", 0), dialog)
+        elif reached is blocked:
             logging.info(f"{choice.name}用不了，换一个招式")
             self._war.block(choice.index)
 

@@ -10,8 +10,8 @@ class LeaveNoneMenu(DialogBlackNarrow, YesNoMenu):
     """「不带宝可梦回去了，/ 你确定吗？」，选着「是」。"""
 
     description = "问是不是不带宝可梦回去"
-    # 太快补按 B 会把它关掉
-    interval = 3.0
+    # 按 B 之后平均 0.53 秒弹出来，太快补按 B 会把它关掉
+    interval = 1.5
     TEXTS = ("不带宝可梦回去",)
 
     def _check(self, screenshot: Screenshot) -> bool:

@@ -20,8 +20,8 @@ class BossMenu(DialogWhite, DialogMenu):
     FIRST_EDGE: Rect = ((1048 / 1280, 350 / 720), (1055 / 1280, 382 / 720))
     MIN_WHITE = 0.9
     LAST_TEXT = "不指定"
-    # 按 A 之后菜单要一会儿才出来，太快补按会选中第一项
-    interval = 1.0
+    # 研究员的话要连按 A 按掉，间隔越长越慢。和 SaveMenu、OreCount 一起等，三个要一样
+    interval = 0.3
 
     def items(self) -> int:
         return self._count(self.screenshot)

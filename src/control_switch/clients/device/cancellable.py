@@ -3,8 +3,10 @@
 检查在两条命令之间做，不会把一条命令打断在一半（USB 命令发到一半被打断，下次就连不上）。
 close 和松开按键、摇杆（release、release_stick）不检查：叫停之后设备照样要关，
 按住的键也要松开，不然机器上会一直按着（转圈的摇杆停了脚本人还在转）。
+每次按键、推摇杆做完都用 logging.debug 记一行，用来算按键之后多久出画面。
 """
 
+import logging
 import threading
 
 from control_switch.types import Button, Picture, Side
@@ -39,24 +41,30 @@ class CancellableController(Controller):
     def click(self, button: Button, delay: float = 0.15) -> None:
         _check(self._cancelled)
         self._controller.click(button, delay)
+        logging.debug(f"按完 {button}，之后等了 {delay} 秒")
 
     def stick(self, side: Side, x: int, y: int, hold: float) -> None:
         _check(self._cancelled)
         self._controller.stick(side, x, y, hold)
+        logging.debug(f"推完摇杆 {side}（{x}，{y}），推了 {hold} 秒")
 
     def press(self, button: Button) -> None:
         _check(self._cancelled)
         self._controller.press(button)
+        logging.debug(f"按住 {button}")
 
     def release(self, button: Button) -> None:
         self._controller.release(button)
+        logging.debug(f"松开 {button}")
 
     def press_stick(self, side: Side, x: int, y: int) -> None:
         _check(self._cancelled)
         self._controller.press_stick(side, x, y)
+        logging.debug(f"推住摇杆 {side}（{x}，{y}）")
 
     def release_stick(self, side: Side) -> None:
         self._controller.release_stick(side)
+        logging.debug(f"松开摇杆 {side}")
 
     def close(self) -> None:
         self._controller.close()

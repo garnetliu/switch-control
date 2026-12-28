@@ -17,6 +17,8 @@ from control_switch.config import BaseConfig
 from control_switch.screens import Screen
 from control_switch.session import Session
 
+from .wait_timing import WaitTiming
+
 
 class Flow[SessionT: Session[BaseConfig, RunFile], SwitchT: Switch, T](ABC):
     """一个跨画面的流程：构造时收 (sw, switch)，run() 执行。
@@ -78,17 +80,20 @@ class Flow[SessionT: Session[BaseConfig, RunFile], SwitchT: Switch, T](ABC):
             screen, handle = case if isinstance(case, tuple) else (case, None)
             screens.append(screen)
             handlers.append(handle)
+        timing = WaitTiming(type(self).__name__, screens)
         deadline = time.monotonic() + screens[0].timeout
         screenshots: list[Screenshot] = []
         while True:
             reached, taken = self._detect_stable(screens)
             screenshots.extend(taken)
             if reached is not None:
+                timing.finish(reached, screenshots)
                 if save:
                     self._save_waited(reached, screenshots)
                 handle = handlers[screens.index(reached)]
                 return None if handle is None else handle()
             if time.monotonic() >= deadline:
+                timing.finish(None, screenshots)
                 expected = self._descriptions(screens)
                 raise WaitTimeoutError(
                     f"等了 {screens[0].timeout} 秒，没有等到：{expected}", expected, screenshots
@@ -107,10 +112,12 @@ class Flow[SessionT: Session[BaseConfig, RunFile], SwitchT: Switch, T](ABC):
         """
         timeout = max(screen.timeout for screen in screens)
         interval = min(screen.interval for screen in screens)
+        timing = WaitTiming(type(self).__name__, screens)
         deadline = time.monotonic() + timeout
         reached, screenshots = self._detect_stable(screens)
         while reached is None:
             action()
+            timing.pressed()
             # 到了总超时就不再看了，不然会比 timeout 多等一整个 interval
             retry_at = min(time.monotonic() + interval, deadline)
             while True:
@@ -121,10 +128,12 @@ class Flow[SessionT: Session[BaseConfig, RunFile], SwitchT: Switch, T](ABC):
                 # 两次看画面之间等一下：采集卡一秒能截几十帧，不等会一帧接一帧地识别，白占 CPU
                 self._sw.pause(self._sw.config.capture_interval)
             if reached is None and time.monotonic() >= deadline:
+                timing.finish(None, screenshots)
                 expected = self._descriptions(screens)
                 raise WaitTimeoutError(
                     f"等了 {timeout} 秒，没有等到：{expected}", expected, screenshots
                 )
+        timing.finish(reached, screenshots)
         if save:
             self._save_waited(reached, screenshots)
         return reached

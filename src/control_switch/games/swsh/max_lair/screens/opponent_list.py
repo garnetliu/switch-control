@@ -12,8 +12,6 @@ class OpponentList(TargetMenu):
     """上面一张对手的卡片，下面一排自己和队友的四张，和选招式的对象是一样的排法。"""
 
     description = "宝可梦列表"
-    # 打开时有动画
-    stable_count = 3
     # 对手卡片上的图标，四周留了挪动的位置
     OPPONENT_ICON: Rect = ((448 / 1280, 172 / 720), (645 / 1280, 337 / 720))
 

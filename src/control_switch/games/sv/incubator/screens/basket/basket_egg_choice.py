@@ -16,6 +16,8 @@ class BasketEggChoice(DialogPrompt):
     # 按 A 后过了 interval 秒还没出选择框就再按。实测按 A 后 0.31～0.34 秒出选择框，
     # 间隔要比它长，不然选择框刚出来又按一下就选了「是」
     interval = 0.4
+    # 实测按上、下后 0.18～0.21 秒箭头换到另一项
+    move_interval = 0.4
 
     def _check(self, screenshot: Screenshot) -> bool:
         return super()._check(screenshot) and self._says(screenshot, self.LINE, self.TEXTS)

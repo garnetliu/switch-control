@@ -11,7 +11,8 @@ class BallChanged(BallMenu):
     description = "换了一种球"
     # 按了这么久都没变，就是只有这一种球
     timeout = 5.0
-    interval = 1.0
+    # 换一种球平均 0.25 秒
+    interval = 0.3
 
     def __init__(self, before: str):
         """before 是按之前的那种球。"""

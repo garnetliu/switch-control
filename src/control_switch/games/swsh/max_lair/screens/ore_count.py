@@ -15,6 +15,8 @@ class OreCount(Reader[int], Screen):
     ONE_READER = False
 
     description = "极矿石数量"
+    # 和 BossMenu、SaveMenu 一起等，三个要一样
+    interval = 0.3
     # 牌子的下边，从左下角到画面最右边
     BOTTOM_LINE: Rect = ((868 / 1280, 45 / 720), (1.0, 51 / 720))
     # 有牌子的都是 1.0，没有的最高 0.4

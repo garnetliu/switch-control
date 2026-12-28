@@ -9,8 +9,8 @@ from ..yes_no_menu import YesNoMenu
 class LobbyCodeMenu(DialogBlackNarrow, YesNoMenu):
     """「确定要使用 1234 5678 作为密码吗？」，密码是 code，选着「是」。"""
 
-    # 键盘收起来要一会儿，太快补按会按到组队页面上
-    interval = 3.0
+    # 键盘收起来要一会儿，太快补按会按到组队页面上。最慢 0.96 秒
+    interval = 1
 
     def __init__(self, code: str) -> None:
         super().__init__()

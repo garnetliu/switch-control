@@ -11,8 +11,8 @@ class Lobby(Screen):
     description = "组队页面"
     TITLE: Rect = ((20 / 1280, 30 / 720), (400 / 1280, 92 / 720))
     TITLE_TEXT = "极巨大冒险"
-    # 按键之后画面要变一会儿，太快补按会按到下一个画面上
-    interval = 3.0
+    # 按键之后画面要变一会儿，太快补按会按到下一个画面上。最慢 0.7 秒
+    interval = 2.0
 
     def _check(self, screenshot: Screenshot) -> bool:
         text = screenshot.read_text(self.TITLE, label="组队页面的标题")

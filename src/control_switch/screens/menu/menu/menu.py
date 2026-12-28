@@ -21,6 +21,10 @@ class Menu(Screen):
     ARROW = Template(Path(__file__).with_name("menu_arrow.png"))
     # 选中的那一项 0.98～0.995，别的位置和别的画面最高 0.919
     ARROW_MIN_SCORE = 0.96
+    # 按一下方向键之后最多看几秒，箭头还没动就再按（MenuMoveCursor 用）。要比箭头移一格的时间长，不然会多移一格。
+    # 和 interval 是两回事：interval 是等这个菜单出来时多久补按。
+    # 按日志算的：选首发移一格平均 lite 0.48 秒、living 0.25 秒；0.5 秒在选首领的菜单上多移过一格
+    move_interval = 0.8
 
     @abstractmethod
     def _arrow_areas(self) -> tuple[Rect, ...]:
