@@ -53,10 +53,13 @@ class DecideKeepPath(Flow[MaxLairSession, MaxLairSwitch, KeepPath]):
         """还没用的，看这一局打得好不好。"""
         run_file, config = self._sw.run_file, self._sw.config
         minutes = (time.time() - run_file.round.started) / 60
+        max_minutes = config.keep_max_minutes
+        if len(run_file.team) > 1:
+            max_minutes *= config.keep_team_time_ratio
         if not run_file.won:
             return KeepPath(False, "不用，这一局输了")
         if sum(run_file.round.faints) > config.keep_max_faints:
             return KeepPath(False, f"不用，倒下超过 {config.keep_max_faints} 次")
-        if minutes > config.keep_max_minutes:
-            return KeepPath(False, f"不用，超过 {config.keep_max_minutes:.0f} 分钟")
+        if minutes > max_minutes:
+            return KeepPath(False, f"不用，超过 {max_minutes:.0f} 分钟")
         return KeepPath(True, "下一局开始用")

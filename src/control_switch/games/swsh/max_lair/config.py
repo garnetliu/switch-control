@@ -11,6 +11,8 @@ class MaxLairConfig(BaseConfig):
     # 还没用 keep path 的路线图：打赢、倒下不超过几次、不超过几分钟，就用 keep path
     keep_max_faints = 1
     keep_max_minutes = 10.0
+    # 组队比单人慢，上面的分钟数乘这个倍数。实测同样的回合数，组队平均多用 17% 的时间
+    keep_team_time_ratio = 1.2
     # 正在用 keep path 的路线图：打满 keep_rounds 局之前，输了 keep_max_losses 局就不再用；
     # 打满之后，胜率低于 keep_min_win_rate 就不再用
     keep_rounds = 10
