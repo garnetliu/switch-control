@@ -39,10 +39,10 @@ class StarterSeed(Reader[Plan], Starter):
         seed = None if self._run_file.route is not None else self._seed(memory)
         if seed is None:
             return self._read_screen()
-        machines = len(self._run_file.team)
+        players = self._run_file.round.player_count
         boss = self._data.find_boss(self._run_file.chosen_boss)
         return Planner(self._data).plan(
-            seed, boss, self._run_file.PLAYERS, machines, memory, self._switch.game
+            seed, boss, self._run_file.PLAYERS, players, memory, self._switch.game
         )
 
     def _read_screen(self) -> Plan:
@@ -53,7 +53,7 @@ class StarterSeed(Reader[Plan], Starter):
 
     def _seed(self, memory: Memory) -> int | None:
         """这一局的 seed，读不到是 None。"""
-        if len(self._run_file.team) == 1:
+        if self._run_file.round.player_count == 1:
             value = memory.peek(self._ALONE, self._SIZE)
         else:
             value = memory.peek_absolute(memory.pointer_all(list(self._TEAM)), self._SIZE)

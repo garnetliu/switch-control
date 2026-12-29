@@ -151,7 +151,7 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
         self.press_until(lambda: self._switch.controller.click("A", 0), LobbyGone())
 
     def _open_room(self) -> None:
-        """房主：随机一个数字，密码每一位都是它（光标只用移一次，输得快），开房间，看到「正在等待连接」再叫队友进来，等队友都准备好了自己再准备，然后开始。
+        """房主：随机一个数字，密码每一位都是它（光标只用移一次，输得快），开房间，看到「正在等待连接」再叫队友进来，等队友都准备好了，数好有几个玩家，再准备、开始。
 
         等自己的机器和 main.toml 里写的几个真人，要等真人的把密码发到 Discord。等到 LobbyReady 的 timeout 还没都准备好，也直接开始。空的位置补上电脑队友。
         """
@@ -164,15 +164,20 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
             self._sw.link_code_discord.send(f"组队密码：{run_file.link_code}")
         # 队友在 _join_room 里等着，都到了就一起往下走，队友这时才去取密码
         run_file.all_ready.wait()
-        players = len(run_file.team) + run_file.humans
-        # 房主按了「准备就绪！」别人就进不来了，所以等别人都准备好了再按
+        # 房主自己还没准备，不算
         try:
-            self.wait_for(LobbyReady(players - 1))
+            self.wait_for(LobbyReady(run_file.round.player_count - 1))
         except WaitTimeoutError:
             logging.warning("队友没有都准备好，不等了，直接开始")
-        self._get_ready()
-        # 人不够时会问要不要补上电脑队友，选着「是」，也是按 A
+        self._count_players()
+        # 「准备就绪！」「开始探险」都是按 A；人不够时会问要不要补上电脑队友，选着「是」，也是按 A
         self.press_until(lambda: self._switch.controller.click("A", 0), LobbyGone())
+
+    def _count_players(self) -> None:
+        """房主准备之前，数有几个队友准备好了，加上自己，记成这一局的玩家数。"""
+        lobby = LobbyReady(0)
+        self.wait_for(lobby)
+        self._sw.run_file.save_player_count(self._switch.name, lobby.ready() + 1)
 
     def _join_room(self) -> None:
         """队友：等房主开好房间，再输入房主的密码进去，准备好，等房主开始。"""
@@ -184,7 +189,7 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
         self.wait_for(LobbyGone())
 
     def _get_ready(self) -> None:
-        """从「正在等待连接」开始，等到和别的机器进了同一个房间，按「准备就绪！」。房主和队友都要按。"""
+        """从「正在等待连接」开始，等到和别的机器进了同一个房间，按「准备就绪！」。"""
         self.wait_for(LobbyJoined())
         self.press_until(lambda: self._switch.controller.click("A", 0), LobbyJoinedGone())
         logging.info("准备好了")

@@ -26,8 +26,12 @@ class LobbyReady(Lobby):
     def _check(self, screenshot: Screenshot) -> bool:
         return self._ready(screenshot) >= self._players and super()._check(screenshot)
 
-    def _ready(self, screenshot: Screenshot) -> int:
+    def ready(self) -> int:
         """有几个人准备好了。"""
+        return self._ready(self.screenshot)
+
+    def _ready(self, screenshot: Screenshot) -> int:
+        """screenshot 上有几个勾。"""
         (left, top), (right, bottom) = self.FIRST_CHECK
         rows = [
             ((left, top + self.ROW_HEIGHT * row), (right, bottom + self.ROW_HEIGHT * row))

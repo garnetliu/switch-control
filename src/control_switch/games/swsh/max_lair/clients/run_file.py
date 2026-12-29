@@ -177,7 +177,14 @@ class MaxLairRunFile(RunFile):
         # 记下新的一局开始了：现在在 join 这一步，赢了 0 场，开始时间是现在
         # 脚本中途停了，下次启动时 Initialize 看它决定接着打还是重新开始
         # 首领先留着上一局的，save_plan 知道了这一局的，比过是不是同一只再换掉
-        new_round = Round(step="join", wins=0, started=time.time(), boss=self.round_boss)
+        # 玩家先按要等的人数写，save_player_count 数到了实际的再改
+        new_round = Round(
+            step="join",
+            wins=0,
+            started=time.time(),
+            boss=self.round_boss,
+            player_count=len(self.team) + self.humans,
+        )
         self.round = new_round
         self._update_table("round", asdict(new_round))
 
@@ -198,6 +205,12 @@ class MaxLairRunFile(RunFile):
         if self.record.keep_path and boss != self.round_boss:
             self._update_record(keep_path=False, path_results=())
             self._clear_route()
+
+    def save_player_count(self, machine: str, count: int) -> None:
+        """记下队伍里实际有几个玩家，机器和真人都算。只记房主数的。要在 clear_round 之后、save_plan 之前调。"""
+        if self.is_host(machine):
+            self._update_round(player_count=count)
+            logging.info(f"队伍里有 {count} 个玩家")
 
     def save_plan(self, machine: str, plan: Plan | None) -> None:
         """记下这一局实际打的首领、路线图、首发的分。不由这台读的 plan 是 None。队伍不在这里记，每场战斗开头从画面上读。
