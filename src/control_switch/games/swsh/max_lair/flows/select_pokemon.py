@@ -26,10 +26,12 @@ from .decide_keep_path import DecideKeepPath
 
 
 class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
-    """每台机器都查自己抓到的，有闪光就带走，没有就不带。战报和闪光由负责读的那台发，写的是所有机器的。
+    """每台机器都查自己抓到的，有闪光就带走，没有就不带。战报和闪光由负责读的那台发，写的是所有机器的，
+    先发再带走或者重启游戏，不等发完。
 
     下一局用 keep path 的，房主不选，重启游戏，别的机器照常选。
-    带走、不带走都按到黑屏为止，后面研究员说的话由 join 按掉。接着打下一局返回 join。
+    带走、不带走都按到黑屏为止，后面研究员说的话由 join 按掉。
+    每台都带走、不带走或者重启完了，才一起结束。接着打下一局返回 join。
     不打了返回 None：选的是「不指定」，或者有一台出了不止一只闪光，那一台停在列表上等人选。
     """
 
@@ -37,25 +39,28 @@ class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
         run_file, machine = self._sw.run_file, self._switch.name
         logging.info(f"select_pokemon => 抓到 {len(run_file.round.caught)} 只")
         run_file.save_step(machine, "select_pokemon")
-        return self._select() if run_file.round.caught else self._no_catch()
+        next_step = self._select() if run_file.round.caught else self._no_catch()
+        # 每台都走完了再一起开始下一局。开始下一局会清掉这一局的数据，这时候每台都用完了
+        run_file.all_ready.wait()
+        return next_step
 
     def _no_catch(self) -> str | None:
         """一只都没抓到：没有列表，打完直接回到研究员面前。"""
         messages, stop = self._finish_round()
+        self._send(messages)
         if self._should_restart():
             self._restart()
-        self._send(messages)
         return None if stop else "join"
 
     def _select(self) -> str | None:
         """抓到了：在列表上查闪光，带走或者不带走。"""
         self._sw.run_file.shiny_checks[self._switch.name] = self._check_caught()
         messages, stop = self._finish_round()
+        self._send(messages)
         if self._should_restart():
             self._restart()
         else:
             self._leave()
-        self._send(messages)
         return None if stop else "join"
 
     # 查闪光
@@ -131,12 +136,8 @@ class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
             run_file.finish_round(machine, keep, reason)
         # 战报要写战绩和 keep path，等记好了再写
         run_file.all_ready.wait()
-        # 别的机器开始下一局会清掉自己这一局的数据，趁都还在先把要发的备好
         messages = self._messages() if run_file.is_reader(machine) else None
-        stop = self._should_stop()
-        # 房主开始下一局会清掉这一局的数据，等每台都写好了再走
-        run_file.all_ready.wait()
-        return messages, stop
+        return messages, self._should_stop()
 
     def _messages(self) -> RoundMessages:
         """要发到 Discord 的两条：战报带每台机器最后一只在列表上的图；每只闪光一段，带它在列表上的图和资料页。"""
@@ -218,6 +219,6 @@ class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
         """负责读的那台发：先发战报，有闪光再发一条闪光，@所有人只加在闪光那条的开头。战报放在代码块里才对得齐。"""
         if messages is None:
             return
-        self._sw.notify(f"```\n{messages.report}\n```", images=messages.last_lists)
+        self._sw.discord.send(f"```\n{messages.report}\n```", images=messages.last_lists)
         if messages.shinies:
-            self._sw.notify_sections(messages.shinies, everyone=True)
+            self._sw.discord.send_sections(messages.shinies, everyone=True)

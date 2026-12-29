@@ -88,7 +88,7 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
     def _warn(self, text: str) -> None:
         """写警告，发到 Discord。"""
         logging.warning(text)
-        self._sw.notify(text, everyone=True)
+        self._sw.discord.send(text, everyone=True)
 
     def _choose_boss(self) -> None:
         """选好神兽，保存，进大厅。房主选了哪只记进 main.toml。
@@ -136,10 +136,10 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
     # 2. 组队
 
     def _form_team(self) -> None:
-        """在大厅里：房主开房间，队友等开好了进去，都准备好就开始。一个人打的直接开始。"""
+        """在大厅里：房主开房间，队友等开好了进去，都准备好就开始。一台机器、不等真人的直接开始。"""
         if not self._sw.run_file.is_host(self._switch.name):
             self._join_room()
-        elif len(self._sw.run_file.team) == 1 and self._sw.run_file.connection == "local":
+        elif len(self._sw.run_file.team) == 1 and self._sw.run_file.humans == 0:
             self._start_alone()
         else:
             self._open_room()
@@ -153,16 +153,18 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
     def _open_room(self) -> None:
         """房主：随机一个数字，密码每一位都是它（光标只用移一次，输得快），开房间，看到「正在等待连接」再叫队友进来，等队友都准备好了自己再准备，然后开始。
 
-        本地连接时等自己的机器，用互联网时等满四个人；等到 LobbyReady 的 timeout 还没都准备好，也直接开始。空的位置补上电脑队友。
+        等自己的机器和 main.toml 里写的几个真人，要等真人的把密码发到 Discord。等到 LobbyReady 的 timeout 还没都准备好，也直接开始。空的位置补上电脑队友。
         """
         run_file = self._sw.run_file
         run_file.link_code = random.choice(string.digits) * self.CODE_LENGTH
         self._enter_link_code()
         self.press_until(lambda: self._switch.controller.click("A", 0), LobbyConnecting())
         logging.info("房间开好了")
+        if run_file.humans > 0:
+            self._sw.link_code_discord.send(f"组队密码：{run_file.link_code}")
         # 队友在 _join_room 里等着，都到了就一起往下走，队友这时才去取密码
         run_file.all_ready.wait()
-        players = len(run_file.team) if run_file.connection == "local" else run_file.PLAYERS
+        players = len(run_file.team) + run_file.humans
         # 房主按了「准备就绪！」别人就进不来了，所以等别人都准备好了再按
         try:
             self.wait_for(LobbyReady(players - 1))

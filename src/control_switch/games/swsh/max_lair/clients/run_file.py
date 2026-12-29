@@ -50,6 +50,8 @@ class MaxLairRunFile(RunFile):
     _UNKNOWN = "没认出来"
 
     SETTINGS: ClassVar[str] = (
+        "# 等几个真人加入队伍，不等就写 0；加上 team 里的机器超过 4 个时，只等到满 4 个\n"
+        "humans = 0\n"
         '# 用什么连接组队："local" 本地连接，"online" 互联网\n'
         'connection = "local"\n'
         '# 打哪只首领，写中文名，例如 "盖欧卡"，房主的研究员给选的里面没有它就打第一只；留着 "" 就是选「不指定」\n'
@@ -159,7 +161,7 @@ class MaxLairRunFile(RunFile):
 
         不清的：每台机器的极矿石、用什么球、球的数量。
         """
-        # 只清自己的：别的机器可能还没离开上一局，还要用
+        # 每台机器清自己的
         self.shiny_checks.pop(machine, None)
         self.list_images.pop(machine, None)
         self.shiny_images.pop(machine, None)
@@ -420,8 +422,16 @@ class MaxLairRunFile(RunFile):
 
     def _load(self, settings: Mapping[str, Any]) -> None:
         super()._load(settings)
+        if len(self.team) > self.PLAYERS:
+            unused = "、".join(self.team[self.PLAYERS :])
+            logging.warning(f"team 只用前 {self.PLAYERS} 台机器，{unused} 不用")
+            self.team = self.team[: self.PLAYERS]
         self.connection: Connection = self._choice(
             "connection", settings.get("connection", "local"), CONNECTIONS
+        )
+        # 等几个真人加入，最多等到队伍满
+        self.humans = min(
+            self._count("humans", settings.get("humans", 0)), self.PLAYERS - len(self.team)
         )
         # 想打哪只首领，中文名，空的是选「不指定」
         self.boss = self._text("boss", settings.get("boss", ""))

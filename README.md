@@ -186,7 +186,8 @@ make start name=test
 
 | `main.toml` 的项 | 写什么 |
 |---|---|
-| `team` | 写几台就是几台一起组队，第一台是房主。队伍不满 4 个的由电脑队友补上 |
+| `team` | 写几台就是几台一起组队，第一台是房主，最多 4 台，多写的不用。队伍不满 4 个的由电脑队友补上 |
+| `humans` | 等几个真人加入队伍，不写或者写 `0` 是不等；加上 `team` 里的机器超过 4 个时，只等到满 4 个。最多等 100 秒，没等到的由电脑队友补上 |
 | `connection` | `local` 本地连接，`online` 互联网。破解的机器不能联网，只能用 `local` |
 | `boss` | 打哪只首领，写中文名；空的是选「不指定」 |
 | `[machines.机器名]` | 这台机器有多少极矿石、用什么球、还有几个。可以不填；要填就把 `xxxx` 换成机器名，一台写一段 |
@@ -243,11 +244,12 @@ make start name=test
 
 同时跑两台时，最多只能有一台用 USB 连 botbase：usb-botbase 只会连第一个找到的 USB 设备。
 
-`.env` 里只有两项，`.env.example` 是模板：
+`.env` 里只有三项，`.env.example` 是模板：
 
 | 变量 | 不写时 | 作用 |
 |---|---|---|
 | `DISCORD_WEBHOOK_URL` | 不发通知 | Discord 频道的 Webhook，发极巨大冒险的战报、刷到闪光和出错的通知 |
+| `DISCORD_LINK_CODE_WEBHOOK_URL` | 不发密码 | Discord 频道的 Webhook，极巨大冒险等真人加入（`humans` 大于 0）时，每局开好房间后发组队密码 |
 | `PKHEX_API_URL` | `sv_outbreak` 启动时报错 | PKHeX 服务的地址，在本机启动的是 `http://127.0.0.1:8787` |
 
 ## 采集卡
