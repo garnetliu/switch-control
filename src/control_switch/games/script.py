@@ -220,15 +220,12 @@ class Script[SessionT: Session[BaseConfig, RunFile], SwitchT: Switch](ABC):
             self._failed.append(switch.name)
 
     def _notify_failure(self, switch: str, error: Exception, image: bytes | None = None) -> None:
-        """往 Discord 发这台出错了，image 是跟着发的图（JPEG 字节）。发不出去只记日志。"""
-        try:
-            self.sw.discord.send(
-                f"{switch} 出错，已叫停所有机器\n{type(error).__name__}: {error}",
-                everyone=True,
-                images=() if image is None else (image,),
-            )
-        except RuntimeError:
-            logging.exception("出错的通知发不出去")
+        """往 Discord 发这台出错了，image 是跟着发的图（JPEG 字节）。"""
+        self.sw.discord.send(
+            f"{switch} 出错，已叫停所有机器\n{type(error).__name__}: {error}",
+            everyone=True,
+            images=() if image is None else (image,),
+        )
 
     def _save_failed_screenshots(
         self, switch: str, label: str, screenshots: list[Screenshot]

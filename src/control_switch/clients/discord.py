@@ -1,19 +1,27 @@
 """Discord：往 Discord 频道发消息。"""
 
 import json
+import logging
 import time
 import urllib.request
 import uuid
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
+from http.client import HTTPException
 
 
 class Discord:
-    """用频道的 Webhook 发文字消息，可以带图。发不出去重试，都失败抛 RuntimeError。没有 Webhook 地址时不发。"""
+    """用频道的 Webhook 发文字消息，可以带图。没有 Webhook 地址时不发。
 
-    # 发不出去时每次重试前等几秒
-    RETRY_DELAYS = (5, 15, 30)
+    调 send、send_sections 不等发完，马上返回。消息在一条后台线程里按调用的先后一条发完再发下一条，
+    发不出去重试，每次失败都写日志，不抛错。程序退出前会把还没发完的发完。
+    """
+
+    # 发不出去时每次重试前等几秒，越等越久；重试 9 次，加上第一次一共发 10 次
+    RETRY_DELAYS = (5, 15, 30, 45, 60, 75, 90, 105, 120)
     # 一次请求最多等几秒
-    REQUEST_TIMEOUT = 10
+    REQUEST_TIMEOUT = 120
     # Discord 一条消息最多 2000 个字
     MAX_LENGTH = 2000
     # Discord 一条消息最多带 10 个附件
@@ -26,6 +34,8 @@ class Discord:
 
     def __init__(self, webhook_url: str | None):
         self._url = webhook_url
+        # 只有一条线程，先调的先发
+        self._sender = ThreadPoolExecutor(max_workers=1, thread_name_prefix="discord")
 
     def send(self, text: str, *, everyone: bool = False, images: Sequence[bytes] = ()) -> None:
         """发一条消息；everyone 为真时前面加 @everyone，频道里每个人都会收到提醒。超长的截掉。
@@ -69,7 +79,7 @@ class Discord:
         self._send(payload, images, query="?with_components=true")
 
     def _send(self, message: dict[str, object], images: Sequence[bytes], query: str = "") -> None:
-        """把 message 和图发出去，发不出去重试，都失败抛 RuntimeError。没有 Webhook 地址时不发。"""
+        """把 message 和图交给后台线程发。没有 Webhook 地址时不发。"""
         if self._url is None:
             return
         payload = json.dumps(message).encode()
@@ -83,16 +93,21 @@ class Discord:
             headers={"Content-Type": content_type, "User-Agent": "control-switch"},
             method="POST",
         )
-        for delay in self.RETRY_DELAYS:
+        # 带上调用的线程的上下文，发不出去的日志才写进那台机器的文件
+        self._sender.submit(copy_context().run, self._post_with_retry, request)
+
+    def _post_with_retry(self, request: urllib.request.Request) -> None:
+        """在后台线程里发一次请求，发不出去重试，每次失败都写日志。"""
+        count = len(self.RETRY_DELAYS) + 1
+        # 最后一次失败之后不用再等
+        for attempt, delay in enumerate((*self.RETRY_DELAYS, 0), start=1):
             try:
                 self._post(request)
                 return
-            except OSError:
-                time.sleep(delay)
-        try:
-            self._post(request)
-        except OSError as error:
-            raise RuntimeError(f"Discord 消息发不出去：{error}") from error
+            except (OSError, HTTPException) as error:
+                logging.warning(f"Discord 消息第 {attempt} 次没发出去（最多发 {count} 次）：{error}")
+            time.sleep(delay)
+        logging.error(f"Discord 消息发了 {count} 次都没发出去，不发了")
 
     @staticmethod
     def _multipart(payload: bytes, images: Sequence[bytes]) -> tuple[bytes, str]:
@@ -116,6 +131,6 @@ class Discord:
         return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
     def _post(self, request: urllib.request.Request) -> None:
-        """发一次请求，发不出去抛 OSError。"""
+        """发一次请求，发不出去抛 OSError，回应不完整抛 HTTPException。"""
         with urllib.request.urlopen(request, timeout=self.REQUEST_TIMEOUT):
             pass
