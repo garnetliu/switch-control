@@ -152,12 +152,12 @@ class RoundReport:
         return outcome
 
     def _types(self, name: str) -> str:
-        """中文名是 name 的宝可梦的属性，写成「（水/地面）」，没认出来的是空的。"""
+        """中文名是 name 的宝可梦的属性，写成「·水/地面」，没认出来的是空的。"""
         name_id = self._data.find_rental(name) or self._data.find_boss(name)
         if name_id is None:
             return ""
         types = (TYPE_NAMES[type_id] for type_id in self._data.pokemon(name_id).type_ids)
-        return f"（{'/'.join(types)}）"
+        return f"·{'/'.join(types)}"
 
     def _items(self, machine: str) -> str:
         """machine 还有多少球，房主还有多少极矿石，一样一行。"""

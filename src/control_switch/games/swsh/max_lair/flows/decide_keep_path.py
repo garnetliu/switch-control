@@ -46,7 +46,7 @@ class DecideKeepPath(Flow[MaxLairSession, MaxLairSwitch, KeepPath]):
             keep = results.count(False) < config.keep_max_losses
         else:
             keep = rate >= config.keep_min_win_rate
-        text = f"这张路线图打了 {len(results)} 局，胜率 {rate:.0%}"
+        text = f"累计 {len(results)} 局，胜率 {rate:.0%}"
         return KeepPath(keep, f"{'接着用' if keep else '不再用'}，{text}")
 
     def _check_round(self) -> KeepPath:
