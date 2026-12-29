@@ -38,9 +38,7 @@ class Lair:
         self._data = data
         rng = Xoroshiro(seed)
         # 队伍里只有自己一个人时，先在还能遇到的首领里抽一只；选「不指定」打的就是它
-        self.unspecified_boss = (
-            legends[rng.draw(len(legends) - 1)] if npcs == players - 1 else None
-        )
+        self.unspecified_boss = legends[rng.draw(len(legends) - 1)] if npcs == players - 1 else None
         picked: list[LairRow] = []
 
         def pick() -> LairRow:

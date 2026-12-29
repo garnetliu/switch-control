@@ -26,7 +26,9 @@ def capture_device(name: str) -> int:
         sys.exit(f"{SWITCHES_FILE} 里没有 [switch.{name}]，有：{'、'.join(switches)}")
     table = switches[name]
     if table.get("screen") != "capture":
-        sys.exit(f"[switch.{name}] 不是用采集卡取图的（screen = {table.get('screen')!r}），没有画面可以看")
+        sys.exit(
+            f"[switch.{name}] 不是用采集卡取图的（screen = {table.get('screen')!r}），没有画面可以看"
+        )
     return table.get("capture_device", 0)
 
 

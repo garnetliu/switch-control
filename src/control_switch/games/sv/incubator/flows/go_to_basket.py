@@ -56,7 +56,8 @@ class GoToBasket(Flow[IncubatorSession, IncubatorSwitch, None]):
             if attempt < self.ATTEMPTS:
                 self._back_to_table()
         raise FlowError(
-            f"走了 {self.ATTEMPTS} 次都没走到篮子前，请确认游戏设置里「镜头辅助」是开的", self._grab()
+            f"走了 {self.ATTEMPTS} 次都没走到篮子前，请确认游戏设置里「镜头辅助」是开的",
+            self._grab(),
         )
 
     def _walk(self) -> None:

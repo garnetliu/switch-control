@@ -93,7 +93,9 @@ class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
             drawn = SummaryDrawn(caught.name)
             self.wait_for(drawn)
             self._save_image(drawn.screenshot, caught.name, is_shiny=True)
-            self._sw.run_file.shiny_images.setdefault(self._switch.name, {})[index] = drawn.screenshot
+            self._sw.run_file.shiny_images.setdefault(self._switch.name, {})[index] = (
+                drawn.screenshot
+            )
         return caught
 
     def _save_list(self, caught: list[CaughtPokemon]) -> None:
@@ -105,7 +107,9 @@ class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
             drawn = SelectPokemonMenuDrawn(index)
             self.wait_for(drawn)
             self._save_image(drawn.screenshot, f"{pokemon.name}-列表", is_shiny=pokemon.is_shiny)
-            self._sw.run_file.list_images.setdefault(self._switch.name, {})[index] = drawn.screenshot
+            self._sw.run_file.list_images.setdefault(self._switch.name, {})[index] = (
+                drawn.screenshot
+            )
 
     def _save_image(self, image: Screenshot, name: str, *, is_shiny: bool) -> None:
         """存图。闪光的 Switch 自己也截一张。"""

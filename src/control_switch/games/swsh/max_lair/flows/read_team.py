@@ -35,7 +35,9 @@ class ReadTeam(Flow[MaxLairSession, MaxLairSwitch, None]):
     def _team(self, allies: list[str]) -> dict[int, str]:
         """队伍里每个位置是哪只，中文名，没认出来的是空的。allies 是这台机器看到的三个队友。"""
         run_file = self._sw.run_file
-        team = {run_file.position(name): run_file.own_pokemon.get(name, "") for name in run_file.team}
+        team = {
+            run_file.position(name): run_file.own_pokemon.get(name, "") for name in run_file.team
+        }
         machines = set(team.values())
         npcs = [ally for ally in allies if ally not in machines or not ally]
         positions = range(len(run_file.team) + 1, run_file.PLAYERS + 1)

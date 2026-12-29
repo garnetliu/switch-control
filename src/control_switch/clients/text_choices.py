@@ -87,7 +87,9 @@ class TextChoices:
         known = np.where(labels >= 0, labels, self._blank)
         # 「什么都行」的状态概率是 1，对数是 0
         other = np.where(labels == self._ANYTHING, 0.0, any_char[:, None, None])
-        emit = np.where(labels >= 0, log_probabilities[:, known], other)  # (位数, 项数, 展开后的长度)
+        emit = np.where(
+            labels >= 0, log_probabilities[:, known], other
+        )  # (位数, 项数, 展开后的长度)
         kept = self._missing(emit, top, rows) <= self._MAX_DIFFERENT
         if not kept.any():
             return None
@@ -122,7 +124,9 @@ class TextChoices:
                 [
                     score,
                     np.concatenate([one, score[:, :-1]], axis=1),
-                    np.where(can_skip, np.concatenate([two, score[:, :-2]], axis=1), self._IMPOSSIBLE),
+                    np.where(
+                        can_skip, np.concatenate([two, score[:, :-2]], axis=1), self._IMPOSSIBLE
+                    ),
                 ]
             )
             moves[step] = options.argmax(axis=0)

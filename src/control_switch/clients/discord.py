@@ -61,7 +61,9 @@ class Discord:
         if components:
             self._send_components(components, images)
 
-    def _send_components(self, components: list[dict[str, object]], images: Sequence[bytes]) -> None:
+    def _send_components(
+        self, components: list[dict[str, object]], images: Sequence[bytes]
+    ) -> None:
         """发一条用消息组件排的消息。要带上 _COMPONENTS_FLAG，地址后面加 with_components，不然组件会被丢掉。"""
         payload = {"flags": self._COMPONENTS_FLAG, "components": components}
         self._send(payload, images, query="?with_components=true")

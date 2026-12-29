@@ -19,9 +19,7 @@ class OpponentList(TargetMenu):
         """对手的图标最像 name_ids 里的哪一只，返回 name_id。图标整个是红色的，转成灰度比。"""
         scores = {
             name_id: max(
-                self.screenshot.similarity(
-                    self.OPPONENT_ICON, icon, label="对手的图标", gray=True
-                )
+                self.screenshot.similarity(self.OPPONENT_ICON, icon, label="对手的图标", gray=True)
                 for icon in data.opponent_icons[name_id]
             )
             for name_id in name_ids
