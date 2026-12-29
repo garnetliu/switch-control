@@ -232,37 +232,38 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
     # 4. 选首发
 
     def _choose_starter(self) -> None:
-        """等轮到这台机器，选画面上打首领分最高的那只，记进这台机器的数据。都没认出来选第一只。"""
+        """等轮到这台机器，选画面上打首领分最高的那只，记进这台机器的数据。"""
         menu = StarterMenu()
         self.wait_for(menu)
         starters = self._score_starters(menu.starters(self._sw.pokemon))
-        texts = [f"{name or '没认出来'} {score:.2f}" for name, score in starters]
+        texts = [f"{name} {score:.2f}" for name, score in starters]
         logging.info(f"能选的首发和打首领的分：{'、'.join(texts)}")
         item = max(range(len(starters)), key=lambda index: starters[index][1])
         name = starters[item][0]
         MenuMoveCursor(self._sw, self._switch, menu, item).run()
         self.press_until(
-            lambda: self._switch.controller.click("A", 0), StarterMenu(item, menu.name(item))
+            lambda: self._switch.controller.click("A", 0),
+            StarterMenu(item, menu.name(item)),
         )
         self._sw.run_file.add_used_pokemon(self._switch.name, name)
         logging.info(f"选了第 {item + 1} 只{name}")
 
-    def _score_starters(self, shown: Sequence[str | None]) -> list[tuple[str, float]]:
-        """画面上三只的中文名和打首领的分，顺序不变；没认出来的是空名字、0 分。
+    def _score_starters(self, shown: Sequence[str]) -> list[tuple[str, float]]:
+        """画面上三只的中文名和打首领的分，顺序不变。
 
         main.toml 里已经有分的直接用，没有的现在算，记进去。
         """
         run_file, data = self._sw.run_file, self._sw.pokemon
-        names = [data.pokemon(name_id).name if name_id else "" for name_id in shown]
+        names = [data.pokemon(name_id).name for name_id in shown]
         new = [
             name_id
             for name_id, name in zip(shown, names, strict=True)
-            if name_id and name not in run_file.starters
+            if name not in run_file.starters
         ]
         if new:
             boss = data.find_boss(run_file.round_boss)
             run_file.save_starters(Planner(data).score_starters(boss, new))
-        return [(name, run_file.starters.get(name, 0.0)) for name in names]
+        return [(name, run_file.starters[name]) for name in names]
 
     # 5. 读路线图
 

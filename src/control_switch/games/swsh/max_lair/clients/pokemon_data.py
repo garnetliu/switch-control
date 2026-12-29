@@ -205,7 +205,11 @@ class PokemonData:
         return icon[top : top + height, left : left + width]
 
     def _pokemon(self, file: str) -> dict[str, Pokemon]:
-        return {name_id: self._create(raw) for name_id, raw in self._load(file).items()}
+        """读 file 里的宝可梦，中文名和游戏里写的不一样的，换成游戏里写的。"""
+        raws = self._load(file)
+        for name_id in raws.keys() & self._screen_names.keys():
+            raws[name_id]["names"][self._LANGUAGE] = self._screen_names[name_id]
+        return {name_id: self._create(raw) for name_id, raw in raws.items()}
 
     def _create(self, raw: Mapping[str, Any]) -> Pokemon:
         name_id: str = raw["name_id"]
@@ -216,7 +220,7 @@ class PokemonData:
             name=name if form is None else f"{name}（{form}）",
             species=raw["id_num"],
             ability=raw["ability_name_id"],
-            card_name=self._screen_names.get(name_id, name),
+            card_name=name,
             type_ids=tuple(raw["type_ids"]),
             level=raw["level"],
             base_stats=self._numbers(raw["base_stats"]),

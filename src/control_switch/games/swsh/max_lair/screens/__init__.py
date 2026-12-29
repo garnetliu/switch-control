@@ -23,8 +23,6 @@ from .dialog_berry import DialogBerry, DialogBerryGone
 from .dialog_boss_found import DialogBossFound
 from .dialog_scientist_gift import DialogScientistGift
 from .dialog_scientist_no_swap import DialogScientistNoSwap
-from .dialog_swap_none import DialogSwapNone
-from .dialog_swap_taken import DialogSwapTaken
 from .fork import Fork, ForkCursor, ForkCursorGone
 from .internet_menu import InternetConnecting, InternetMenu, InternetMenuGone
 from .leave_none_menu import LeaveNoneMenu
@@ -78,8 +76,6 @@ __all__ = [
     "DialogMoveBlocked",
     "DialogScientistGift",
     "DialogScientistNoSwap",
-    "DialogSwapNone",
-    "DialogSwapTaken",
     "DialogTerrain",
     "DialogWeather",
     "DialogWin",

@@ -4,6 +4,7 @@ import logging
 
 from control_switch.clients import WaitTimeoutError
 from control_switch.flows import Flow
+from control_switch.games.swsh.screens import DialogBlackNarrow
 
 from ..clients import MaxLairSwitch
 from ..screens import (
@@ -11,8 +12,6 @@ from ..screens import (
     BallMenu,
     BallMenuGone,
     CatchMenu,
-    DialogSwapNone,
-    DialogSwapTaken,
     SwapMenu,
 )
 from ..session import MaxLairSession
@@ -98,21 +97,20 @@ class Catch(Flow[MaxLairSession, MaxLairSwitch, str]):
     # 换不换
 
     def _swap(self) -> None:
-        """回答换不换，换按 A，不换按 B，一直按到有人换了，或者没有人换。"""
+        """回答换不换，换按 A，不换按 B，一直按到出现对话框，不管写的是什么。"""
         menu = SwapMenu()
         self.wait_for(menu)
         self._save_hps(menu)
         swapping = DecideSwap(self._sw, self._switch, "catch", self._place).run()
         logging.info(f"{'换成' if swapping else '不换成'}刚抓到的{self._caught}")
         button = "A" if swapping else "B"
-        taken = DialogSwapTaken()
-        reached = self.press_until(
-            lambda: self._switch.controller.click(button, 0),
-            taken,
-            DialogSwapNone(),
+        dialog = self.press_until(
+            lambda: self._switch.controller.click(button, 0), DialogBlackNarrow()
         )
-        if reached is taken:
-            self._record_swap(swapping)
+        logging.info(f"选完之后的对话框：{dialog.text()}")
+        if swapping:
+            # 队伍等下一场战斗开头再读
+            self._sw.run_file.add_used_pokemon(self._switch.name, self._caught)
 
     def _save_hps(self, menu: SwapMenu) -> None:
         """记下四只的血量。画面上第一行是自己，后面是别人，按位置排。"""
@@ -126,11 +124,6 @@ class Catch(Flow[MaxLairSession, MaxLairSwitch, str]):
             self._switch.name,
             dict(zip(positions, menu.hps(), strict=True)),
         )
-
-    def _record_swap(self, swapping: bool) -> None:
-        """有人换上了刚抓到的。swapping 是这台机器换，记进自己用过的宝可梦。队伍等下一场战斗开头再读。"""
-        if swapping:
-            self._sw.run_file.add_used_pokemon(self._switch.name, self._caught)
 
     @property
     def _place(self) -> str:

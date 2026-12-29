@@ -274,12 +274,12 @@ class Pokemon:
     """一只租借宝可梦或者首领。name_id 是数据文件里的名字，不同样子的各一个。"""
 
     name_id: str
-    # 中文名，同名不同样子的在后面标出来
+    # 游戏里写的名字，中文，同名不同样子的在后面标出来
     name: str
     # 全国图鉴的编号
     species: int
     ability: str
-    # 游戏里写的名字，中文，不带样子；和数据文件里的不一样的见 name_aliases.json
+    # 游戏里写的名字，中文，不带样子
     card_name: str
     type_ids: tuple[str, ...]
     level: int
