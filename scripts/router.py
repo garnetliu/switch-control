@@ -84,7 +84,8 @@ def query(base, stok, body):
     return post(base, f"/stok={stok}/ds", body)
 
 
-def main():
+def connect():
+    """用 .env 或环境变量里的地址和账号登录，返回 (路由器地址, stok)。"""
     # 绕开代理，直连路由器
     for k in ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
         os.environ.pop(k, None)
@@ -94,8 +95,11 @@ def main():
     pwd = os.environ.get("ROUTER_PASSWORD", env.get("ROUTER_PASSWORD"))
     if not pwd:
         raise SystemExit("缺少 ROUTER_PASSWORD（.env 或环境变量）")
+    return base, login(base, user, pwd)
 
-    stok = login(base, user, pwd)
+
+def main():
+    base, stok = connect()
 
     args = [a for a in sys.argv[1:]]
     if "--stok" in args:
