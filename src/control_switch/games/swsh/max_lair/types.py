@@ -94,8 +94,6 @@ class Round:
     caught: tuple[str, ...] = ()
     # 每一场倒下了几次，还没有倒下过的场次不写
     faints: tuple[int, ...] = ()
-    # 每一场打了几回合，还没打到的场次不写
-    turns: tuple[int, ...] = ()
     # 每一场开头队伍里的四只，中文名，按位置排，没认出来的是「没认出来」；没读到队伍的场次是空的
     teams: tuple[tuple[str, ...], ...] = ()
     # 现在队伍里的四只，按位置排，还不知道是空的
@@ -235,6 +233,8 @@ class MachineData:
     pokemon_ball_count: int = 100
     # 这一局用过哪些宝可梦，中文名，按使用的先后，第一个是首发，最后一个是现在用的；还没选首发是空的
     used_pokemon: tuple[str, ...] = ()
+    # 这一局每一场这台看到了几次战斗菜单，还没打到的场次不写。用逆鳞、弹跳这类招式的下一回合不出菜单，会少一次
+    turns: tuple[int, ...] = ()
 
     @property
     def balls(self) -> tuple[tuple[str, int], ...]:

@@ -171,7 +171,7 @@ class MaxLairRunFile(RunFile):
             self._clear_route()
 
         for name in list(self.machines):
-            self.update_machine(name, used_pokemon=())
+            self.update_machine(name, used_pokemon=(), turns=())
         # 记下新的一局开始了：现在在 join 这一步，赢了 0 场，开始时间是现在
         # 脚本中途停了，下次启动时 Initialize 看它决定接着打还是重新开始
         # 首领先留着上一局的，save_plan 知道了这一局的，比过是不是同一只再换掉
@@ -340,9 +340,12 @@ class MaxLairRunFile(RunFile):
         logging.info(f"有一只倒下了，还能倒下 {self.lives_left} 次")
 
     def add_turn(self, machine: str) -> None:
-        """现在这一场又开始了一回合。"""
-        if self.is_reader(machine):
-            self._update_round(turns=self._count_battle(self.round.turns))
+        """machine 在现在这一场又开始了一回合。每台机器各记各的。"""
+        self.update_machine(machine, turns=self._count_battle(self.machine(machine).turns))
+
+    def battle_turns(self, index: int) -> int:
+        """第 index 场（从 0 开始）打了几回合，取每台机器记的里面最多的。"""
+        return max(sum(self.machine(name).turns[index : index + 1]) for name in self.team)
 
     def _count_battle(self, counts: tuple[int, ...]) -> tuple[int, ...]:
         """counts 是每一场的次数，现在这一场加 1。"""
@@ -477,5 +480,6 @@ class MaxLairRunFile(RunFile):
             values[key] = self._count(f"{table}.{key}", values[key])
         for key in ("boss_ball", "pokemon_ball"):
             values[key] = self._choice(f"{table}.{key}", values[key], BALLS)
-        values["used_pokemon"] = tuple(values["used_pokemon"])
+        for key in ("used_pokemon", "turns"):
+            values[key] = tuple(values[key])
         return MachineData(**values)

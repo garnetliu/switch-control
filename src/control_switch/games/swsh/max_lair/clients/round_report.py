@@ -11,19 +11,20 @@ from .run_file import MaxLairRunFile
 class RoundReport:
     """把这一局写成文字，所有机器写在一份里。要在 finish_round 之后写，局数、胜率才算上这一局。
 
-    机器不写名字，按队伍里的顺序叫一号、二号……（一号是房主），只在第一行写明各是哪台：
+    机器不写名字，按队伍里的顺序叫一号、二号……（一号是房主），只在第二行写明各是哪台：
     名字长短不一样，用半角空格补不齐，Discord 里一个汉字也不等于两个半角空格那么宽。
     分机器写的地方一台一行，第二行起前面用全角空格补，和上一行对齐。
 
-    第 N 轮战报（一号 living，二号 lite）：
-    胜/负，倒下 X 次，Y 分钟，抓到 n/4，总胜率 P；输了但是还能倒下的是回合用完了，写成「负（超回合）」
+    第 N 轮战报：
+    一号 living，二号 lite 胜/负·总胜率 P；输了但是还能倒下的是回合用完了，写成「负（超回合）」
+    倒下 X 次，每一关加起来 Z 回合，Y 分钟，抓到 n/4
     路线：A → B → C
     逐关：每一关抓到、团灭还是超回合，对手和属性，打了几回合；没打的关不写。
     下面各另起一行，和「抓到」对齐：打这一关的队伍，按位置排，机器在前、电脑队友在后；抓到的每台机器写是闪光还是非闪、星星那一块有颜色的占百分之多少；这一关有倒下的写倒下几次
     处理：每台机器怎么处理抓到的。一只闪光带走；不止一只停下来等人选；没有闪光不带走，
     一只都没抓到另外写明；要重启游戏保留路线的在后面加一句
     锁定：下一局用不用 keep path 和原因
-    剩余：每台机器的极矿石和球的数量
+    剩余：每台机器的球的数量，房主再加上极矿石（keep path 只看房主的），一样东西一行
     """
 
     # 每一关的名字，都是三个汉字那么宽
@@ -45,11 +46,11 @@ class RoundReport:
 
     def text(self) -> str:
         """整份战报。"""
-        machines = "，".join(f"{number} {name}" for name, number in self._numbers.items())
         return "\n".join(
             (
-                f"第 {len(self._record.results)} 轮战报（{machines}）：",
-                self._summary(),
+                f"第 {len(self._record.results)} 轮战报：",
+                self._result(),
+                self._totals(),
                 f"路线：{' → '.join(self._route())}",
                 "逐关：",
                 *self._stages(),
@@ -60,24 +61,36 @@ class RoundReport:
         )
 
     def _each(self, title: str, text: Callable[[str], str]) -> list[str]:
-        """分机器写的一项：一台一行，第一行前面是「title：」，后面的行用全角空格空出一样宽。"""
-        starts = [f"{title}：", *[self._WIDE * (len(title) + 1)] * (len(self._numbers) - 1)]
-        return [
-            f"{start}{number} {text(machine)}"
-            for start, (machine, number) in zip(starts, self._numbers.items(), strict=True)
-        ]
+        """分机器写的一项：每台另起一行，第一行前面是「title：」，后面的行用全角空格空出一样宽。
 
-    def _summary(self) -> str:
-        """胜负、倒下几次、几分钟、抓到几只、总胜率。"""
+        一台有好几行的，第二行起和这台的第一行对齐。
+        """
+        blank = self._WIDE * (len(title) + 1)
+        starts = [f"{title}：", *[blank] * (len(self._numbers) - 1)]
+        lines = []
+        for start, (machine, number) in zip(starts, self._numbers.items(), strict=True):
+            first, *others = text(machine).split("\n")
+            lines.append(f"{start}{number} {first}")
+            lines += [f"{blank}{self._WIDE * len(number)} {other}" for other in others]
+        return lines
+
+    def _result(self) -> str:
+        """每个号是哪台机器，胜负，总胜率。"""
         run_file, results = self._run_file, self._record.results
+        machines = "，".join(f"{number} {name}" for name, number in self._numbers.items())
         # 输了但是还能倒下的，是回合用完了
         lost = "负（超回合）" if run_file.lives_left > 0 else "负"
-        minutes = (time.time() - self._round.started) / 60
         rate = results.count(True) / len(results)
+        return f"{machines} {'胜' if run_file.won else lost}·总胜率 {rate:.0%}"
+
+    def _totals(self) -> str:
+        """这一局一共倒下几次、几回合、几分钟、抓到几只。"""
+        run_file, round_ = self._run_file, self._round
+        turns = sum(run_file.battle_turns(index) for index in range(len(round_.opponents)))
+        minutes = (time.time() - round_.started) / 60
         return (
-            f"{'胜' if run_file.won else lost}，"
-            f"倒下 {sum(self._round.faints)} 次，{minutes:.1f} 分钟，"
-            f"抓到 {len(self._round.caught)}/{run_file.BOSS_WINS + 1}，总胜率 {rate:.0%}"
+            f"倒下 {sum(round_.faints)} 次，{turns} 回合，{minutes:.1f} 分钟，"
+            f"抓到 {len(round_.caught)}/{run_file.BOSS_WINS + 1}"
         )
 
     def _route(self) -> list[str]:
@@ -99,7 +112,7 @@ class RoundReport:
                 result = lost
             else:
                 result = "抓到" if is_caught else "没抓"
-            turns = sum(round_.turns[index : index + 1])
+            turns = self._run_file.battle_turns(index)
             lines.append(
                 f"  {self._STAGES[index]} {result} {opponent}{self._types(opponent)}·{turns} 回合"
             )
@@ -147,7 +160,7 @@ class RoundReport:
         return f"（{'/'.join(types)}）"
 
     def _items(self, machine: str) -> str:
-        """machine 还有多少极矿石和球。"""
+        """machine 还有多少球，房主还有多少极矿石，一样一行。"""
         data = self._run_file.machine(machine)
-        balls = (f"{ball} {count} 个" for ball, count in data.balls)
-        return f"极矿石 {data.ore} 个，{'，'.join(balls)}"
+        items = [*data.balls, *([("极矿石", data.ore)] if self._run_file.is_host(machine) else [])]
+        return "\n".join(f"{item} {count} 个" for item, count in items)
