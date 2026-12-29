@@ -80,6 +80,7 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
     def _take_turn(self, menu: BattleMenu) -> str:
         """新的一回合：自己倒下了就助威，没倒下就出招。这一场的第一回合先读队伍。"""
         self._war.start_turn()
+        self._sw.run_file.add_turn(self._switch.name)
         if not self._team_read:
             ReadTeam(self._sw, self._switch).run()
             self._war.set_team(self._own(), self._teammates())

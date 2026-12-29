@@ -18,9 +18,8 @@ class RoundReport:
     第 N 轮战报（一号 living，二号 lite）：
     胜/负，倒下 X 次，Y 分钟，抓到 n/4，总胜率 P；输了但是还能倒下的是回合用完了，写成「负（超回合）」
     路线：A → B → C
-    首发：每台机器的首发（打首领的分）
-    逐关：每一关抓到、团灭还是超回合，对手和属性；没打的关不写。
-    下面各另起一行，和「抓到」对齐：抓到的每台机器写是闪光还是非闪、星星那一块有颜色的占百分之多少；这一关有倒下的写倒下几次
+    逐关：每一关抓到、团灭还是超回合，对手和属性，打了几回合；没打的关不写。
+    下面各另起一行，和「抓到」对齐：打这一关的队伍，按位置排，机器在前、电脑队友在后；抓到的每台机器写是闪光还是非闪、星星那一块有颜色的占百分之多少；这一关有倒下的写倒下几次
     处理：每台机器怎么处理抓到的。一只闪光带走；不止一只停下来等人选；没有闪光不带走，
     一只都没抓到另外写明；要重启游戏保留路线的在后面加一句
     锁定：下一局用不用 keep path 和原因
@@ -33,7 +32,7 @@ class RoundReport:
     _NUMBERS = ("一号", "二号", "三号", "四号")
     # 全角空格，和一个汉字一样宽
     _WIDE = "\u3000"
-    # 闪光、倒下那几行前面空多少，和上一行的「抓到」对齐：开头 2 格、关的名字三个汉字、后面 1 格
+    # 队伍、闪光、倒下那几行前面空多少，和上一行的「抓到」对齐：开头 2 格、关的名字三个汉字、后面 1 格
     _BLANK = f"  {_WIDE * 3} "
 
     def __init__(self, run_file: MaxLairRunFile, data: PokemonData):
@@ -52,7 +51,6 @@ class RoundReport:
                 f"第 {len(self._record.results)} 轮战报（{machines}）：",
                 self._summary(),
                 f"路线：{' → '.join(self._route())}",
-                *self._each("首发", self._starter),
                 "逐关：",
                 *self._stages(),
                 *self._each("处理", self._outcome),
@@ -88,12 +86,6 @@ class RoundReport:
         nodes = [row[column] for row, column in zip(route.nodes, route.path, strict=True)]
         return [node.pokemon or node.shown_type or "没读到" for node in nodes]
 
-    def _starter(self, machine: str) -> str:
-        """machine 的首发和它的分。"""
-        starter = "".join(self._run_file.machine(machine).used_pokemon[:1]) or "不知道"
-        score = self._run_file.starters.get(starter)
-        return starter + ("" if score is None else f"（{score:.2f} 分）")
-
     def _stages(self) -> list[str]:
         """打过的每一关。"""
         round_ = self._round
@@ -107,7 +99,12 @@ class RoundReport:
                 result = lost
             else:
                 result = "抓到" if is_caught else "没抓"
-            lines.append(f"  {self._STAGES[index]} {result} {opponent}{self._types(opponent)}")
+            turns = sum(round_.turns[index : index + 1])
+            lines.append(
+                f"  {self._STAGES[index]} {result} {opponent}{self._types(opponent)}·{turns} 回合"
+            )
+            for team in filter(None, round_.teams[index : index + 1]):
+                lines.append(f"{self._BLANK}队伍 {'、'.join(team)}")
             if is_caught:
                 lines += self._checks(caught_index)
                 caught_index += 1

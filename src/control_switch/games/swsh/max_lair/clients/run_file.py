@@ -255,9 +255,9 @@ class MaxLairRunFile(RunFile):
             self.swap_taker = taker
 
     def save_team(self, machine: str, names: Mapping[int, str]) -> None:
-        """记下队伍里每个位置现在是哪只（中文名），位置从 1 开始。没认出来的是空的，那个位置不改。
+        """记下队伍里每个位置现在是哪只（中文名），位置从 1 开始。没认出来的是空的，那个位置不改。每场开头调。
 
-        和原来是同一只的血量不动，换了的满血。
+        和原来是同一只的血量不动，换了的满血。也记成现在这一场的队伍，战报用。
         """
         if not self.is_reader(machine):
             return
@@ -269,7 +269,13 @@ class MaxLairRunFile(RunFile):
                 member = Member(position, name, hp=1.0)
             if member is not None:
                 team.append(member)
-        self._update_round(team=tuple(team))
+        known = {member.position: member.pokemon for member in team}
+        names_now = tuple(
+            known.get(position, self._UNKNOWN) for position in range(1, self.PLAYERS + 1)
+        )
+        self._update_round(
+            team=tuple(team), teams=(*self._battles_before(self.round.teams, ()), names_now)
+        )
 
     def save_hps(self, machine: str, hps: Mapping[int, float | None]) -> None:
         """记下队伍里每个位置的血量比例，没读到的是 None，不改。"""
@@ -286,10 +292,8 @@ class MaxLairRunFile(RunFile):
         """记下现在这一场的对手（中文名），写进日志，已经记过的换掉；name 是空的是没认出来。"""
         if not self.is_reader(machine):
             return
-        # 前面有哪一场没记过的，补上，不然和第几场对不上
-        before = self.round.opponents[: self.round.wins]
-        missing = (self._UNKNOWN,) * (self.round.wins - len(before))
-        self._update_round(opponents=(*before, *missing, name or self._UNKNOWN))
+        before = self._battles_before(self.round.opponents, self._UNKNOWN)
+        self._update_round(opponents=(*before, name or self._UNKNOWN))
         if name:
             logging.info(f"第 {self.round.wins + 1} 场的对手是{name}")
 
@@ -332,12 +336,22 @@ class MaxLairRunFile(RunFile):
         """现在这一场又倒下了一只，写进日志。"""
         if not self.is_reader(machine):
             return
-        faints = list(self.round.faints)
-        # 前面没倒下过的场次、这一场第一次倒下的，先补 0
-        faints += [0] * (self.round.wins + 1 - len(faints))
-        faints[-1] += 1
-        self._update_round(faints=tuple(faints))
+        self._update_round(faints=self._count_battle(self.round.faints))
         logging.info(f"有一只倒下了，还能倒下 {self.lives_left} 次")
+
+    def add_turn(self, machine: str) -> None:
+        """现在这一场又开始了一回合。"""
+        if self.is_reader(machine):
+            self._update_round(turns=self._count_battle(self.round.turns))
+
+    def _count_battle(self, counts: tuple[int, ...]) -> tuple[int, ...]:
+        """counts 是每一场的次数，现在这一场加 1。"""
+        return (*self._battles_before(counts, 0), sum(counts[self.round.wins :]) + 1)
+
+    def _battles_before[T](self, values: tuple[T, ...], missing: T) -> tuple[T, ...]:
+        """values 是每一场记的，取现在这一场之前的。有哪一场没记过的补上 missing，不然和第几场对不上。"""
+        before = values[: self.round.wins]
+        return before + (missing,) * (self.round.wins - len(before))
 
     def add_gift(self, machine: str, gift: ScientistGift) -> None:
         """记下路上的研究员给了哪只、给了谁，写进日志。"""
