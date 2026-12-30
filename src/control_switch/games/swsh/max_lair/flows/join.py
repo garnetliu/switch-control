@@ -112,16 +112,17 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
 
     def _select_boss(self, menu: BossMenu, wanted: str) -> str:
         """把光标移到要选的那一项，返回选的神兽，空的是「不指定」。"""
-        if wanted:
-            logging.info(f"能选的神兽：{'、'.join(menu.bosses())}")
         boss = wanted
         # 「不指定」是最后一项
-        item = menu.find(wanted) if wanted else menu.items() - 1
-        if item is None:
-            # 菜单里没有 main.toml 里写的：选第一只
-            item = 0
-            boss = menu.first([boss.name for boss in self._sw.pokemon.bosses.values()])
-            logging.warning(f"能选的神兽里没有{wanted}，这一局改成打{boss}")
+        item = menu.items() - 1
+        if wanted:
+            bosses = menu.bosses(self._sw.pokemon.boss_card_names)
+            logging.info(f"能选的神兽：{'、'.join(bosses)}")
+            if wanted not in bosses:
+                # 菜单里没有 main.toml 里写的：选第一只
+                boss = bosses[0]
+                logging.warning(f"能选的神兽里没有{wanted}，这一局改成打{boss}")
+            item = bosses.index(boss)
         MenuMoveCursor(self._sw, self._switch, menu, item).run()
         logging.info(f"选了{boss or '不指定'}")
         return boss

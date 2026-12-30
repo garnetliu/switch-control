@@ -162,18 +162,19 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
         ]
 
     def _find_opponent(self, menu: BattleMenu) -> Pokemon | None:
-        """对手是谁：读画面上方的名字，读不出来或者有重名的按 Y 比图标，不知道是 None。
+        """对手是谁：读画面上方的名字，有重名的按 Y 比图标，没比出来是 None。
 
         认出来的和 main.toml 里记的比，不一样记警告，没记的不比。
         """
         wins = self._round.wins
         is_boss = wins == self._sw.run_file.BOSS_WINS
         title = "首领" if is_boss else "对手"
-        pool = self._sw.pokemon.bosses if is_boss else self._sw.pokemon.rentals
-        name = menu.opponent(pokemon.card_name for pokemon in pool.values())
+        data = self._sw.pokemon
+        pool = data.bosses if is_boss else data.rentals
+        name = menu.opponent(data.boss_card_names if is_boss else data.rental_card_names)
         # 例如野蛮鲈鱼有红条纹、蓝条纹两只
         same = [name_id for name_id, pokemon in pool.items() if pokemon.card_name == name]
-        name_id = same[0] if len(same) == 1 else self._compare_icons(same or list(pool))
+        name_id = same[0] if len(same) == 1 else self._compare_icons(same)
         if name_id is None:
             logging.warning(f"没认出第 {wins + 1} 场的{title}是谁")
             return None

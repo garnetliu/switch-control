@@ -17,12 +17,19 @@ class DialogScientistGift(DialogWhite):
         ((262 / 1280, 638 / 720), (1020 / 1280, 690 / 720)),
     )
     TEXTS = ("我就把",)
+    # 第一行名字前面的话，每次都一样
+    BEFORE_NAME = "这次，我就把"
 
     def pokemon(self, data: PokemonData) -> str:
-        """换的是哪只，中文名，不带样子；对不上租借宝可梦的返回读到的字。"""
-        text = self._line_text(0)
-        name = re.sub(r"^.*把", "", text)
-        return self._match_text(name, {row.card_name for row in data.rentals.values()}) or name
+        """换的是哪只，中文名，不带样子。认不出抛 ScreenMismatchError。
+
+        拿整行比，不在这一行里找名字：那样名字前后可以有别的字，两个字的名字只对上一个字也算。
+        """
+        lines = tuple(f"{self.BEFORE_NAME}{name}" for name in data.rental_card_names)
+        line = self.screenshot.read_choice(self.TEXT_AREAS[0], lines, label=self.description)
+        if line is None:
+            raise self._unreadable(f"换的是哪只宝可梦，读到的是「{self._line_text(0)}」")
+        return line.removeprefix(self.BEFORE_NAME)
 
     def trainer(self) -> str:
         """换给谁，训练家的名字，原样返回，可能有读错的字。"""

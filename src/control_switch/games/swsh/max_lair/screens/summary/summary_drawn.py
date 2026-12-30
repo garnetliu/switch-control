@@ -1,5 +1,7 @@
 """SummaryDrawn：资料页右边的宝可梦画出来了。"""
 
+from collections.abc import Sequence
+
 from control_switch.clients import Screenshot
 from control_switch.types import Rect
 
@@ -18,8 +20,9 @@ class SummaryDrawn(Summary):
     # 空着的不到 18，画出来的 48 以上
     MIN_SPREAD = 30.0
 
-    def __init__(self, name: str):
-        """name 是要等的这一只，资料页上写的名字。"""
+    def __init__(self, names: Sequence[str], name: str):
+        """names 见 Summary；name 是要等的这一只，资料页上写的名字。"""
+        super().__init__(names)
         self._name = name
 
     def _check(self, screenshot: Screenshot) -> bool:

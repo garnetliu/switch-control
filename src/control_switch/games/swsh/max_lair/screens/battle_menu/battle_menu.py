@@ -1,6 +1,6 @@
 """BattleMenu：轮到自己时的战斗菜单。"""
 
-from collections.abc import Iterable
+from collections.abc import Sequence
 from pathlib import Path
 
 from control_switch.clients import Screenshot, Template, TextMatcher
@@ -33,11 +33,14 @@ class BattleMenu(LargeDialogMenu):
         text = self.screenshot.read_text(self.FIRST_TEXT, label=f"{self.description}的第一项")
         return self.CHEER_TEXT in TextMatcher.normalize(text)
 
-    def opponent(self, names: Iterable[str]) -> str | None:
-        """画面上方对手的名字是 names 里的哪一个，没读到是 None。"""
-        return self.screenshot.read_choice(
-            self.OPPONENT_NAME, tuple(dict.fromkeys(names)), label="对手的名字"
-        )
+    def opponent(self, names: Sequence[str]) -> str:
+        """画面上方对手的名字是 names 里的哪一个。认不出抛 ScreenMismatchError。"""
+        label = "对手的名字"
+        name = self.screenshot.read_choice(self.OPPONENT_NAME, names, label=label)
+        if name is None:
+            text = self.screenshot.read_text(self.OPPONENT_NAME, label=label)
+            raise self._unreadable(f"{label}，读到的是「{text}」")
+        return name
 
     def _check(self, screenshot: Screenshot) -> bool:
         if not super()._check(screenshot):

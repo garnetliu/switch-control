@@ -59,10 +59,13 @@ class StarterMenu(Starter, LargeDialogMenu):
 
     def _starter(self, item: int, by_name: Mapping[str, Sequence[str]], data: PokemonData) -> str:
         """第 item 张卡片是哪只：先读名字，有同名的在同名的里面比图标。"""
-        text = self.name(item)
-        name = self._match_text(text, by_name)
+        name = self.screenshot.read_choice(
+            self._row(self.FIRST_TEXT, item), data.rental_card_names, label="宝可梦的名字"
+        )
         if name is None:
-            raise self._unreadable(f"第 {item + 1} 张卡片是哪只宝可梦，名字读到的是「{text}」")
+            raise self._unreadable(
+                f"第 {item + 1} 张卡片是哪只宝可梦，名字读到的是「{self.name(item)}」"
+            )
         name_ids = by_name[name]
         if len(name_ids) == 1:
             return name_ids[0]

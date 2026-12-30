@@ -1,6 +1,6 @@
 """BossMenu：研究员问要去找哪个宝可梦时的菜单。"""
 
-from collections.abc import Iterable
+from collections.abc import Sequence
 
 from control_switch.clients import Screenshot
 from control_switch.games.swsh.screens import DialogMenu, DialogWhite
@@ -29,24 +29,20 @@ class BossMenu(DialogWhite, DialogMenu):
     def cursor(self) -> int:
         return super().cursor() - (self.ITEMS - self.items())
 
-    def bosses(self) -> list[str]:
-        """从上往下每一项首领的名字，不含「不指定」。"""
+    def bosses(self, names: Sequence[str]) -> list[str]:
+        """从上往下每一项是 names 里的哪一个，不含「不指定」。有一项认不出就抛 ScreenMismatchError。"""
         first = self.ITEMS - self.items()
-        return [self._text(self.screenshot, row) for row in range(first, self.ITEMS - 1)]
+        return [self._boss(row, names) for row in range(first, self.ITEMS - 1)]
 
-    def find(self, boss: str) -> int | None:
-        """名字是 boss 的是第几项，没有是 None。"""
-        for item, text in enumerate(self.bosses()):
-            if self._match_text(text, (boss,)) is not None:
-                return item
-        return None
-
-    def first(self, names: Iterable[str]) -> str:
-        """第一只是 names 里的哪一个。"""
-        boss = self._match_text(self.bosses()[0], names)
-        if boss is None:
-            raise self._unreadable("第一只神兽")
-        return boss
+    def _boss(self, row: int, names: Sequence[str]) -> str:
+        """第 row 行是 names 里的哪一个。"""
+        name = self.screenshot.read_choice(
+            self._row(self.FIRST_TEXT, row), names, label=f"{self.description}第 {row} 行"
+        )
+        if name is None:
+            text = self._text(self.screenshot, row)
+            raise self._unreadable(f"第 {row} 行是哪只神兽，读到的是「{text}」")
+        return name
 
     def _check(self, screenshot: Screenshot) -> bool:
         if not super()._check(screenshot):

@@ -17,7 +17,9 @@ class TextChoices:
     比如「千」被读成「干」时，分不出原来是「千针鱼」还是「万针鱼」。
     这里对每一项用 CTC 前向算法算「这一行字是它」的概率，按那一位上各个字的概率分出谁更像。
 
-    候选项里有模型字表里没有的字时，那一位当作任意一个字（不是空白的概率），模型永远读不出这个字，只能这样比。
+    候选项里有模型字表里没有的字时，模型永远读不出这个字，那一位按「有字，又不像字表里的哪个字」算：
+    有字（不是空白）的概率，减去最像的那个字的概率。不减的话，模型已经认准是「金」了，这里的分数也不比「金」低，
+    「金鱼王」会挑成「鲶鱼王」（「鲶」不在字表里）。
 
     part 为真时不拿候选项和整行比，看这一行里有没有这一段：候选项前面、后面可以有别的字。
     做法是每一项展开时，开头、结尾各多一个「什么都行」的状态，这一行里不属于候选项的那些位都落在这两个状态上。
@@ -81,12 +83,15 @@ class TextChoices:
         if not len(rows):
             return None
         log_probabilities = np.log(np.maximum(probabilities, self._MIN_PROBABILITY))
-        # 任意一个字：这一位不是空白的概率
-        any_char = np.log(np.maximum(1 - probabilities[:, self._blank], self._MIN_PROBABILITY))
+        # 字表里没有的字：这一位有字的概率，减去最像的那个字的概率
+        likeliest = np.delete(probabilities, self._blank, axis=1).max(axis=1)
+        unknown = np.log(
+            np.maximum(1 - probabilities[:, self._blank] - likeliest, self._MIN_PROBABILITY)
+        )
         labels = self._labels[rows]
         known = np.where(labels >= 0, labels, self._blank)
         # 「什么都行」的状态概率是 1，对数是 0
-        other = np.where(labels == self._ANYTHING, 0.0, any_char[:, None, None])
+        other = np.where(labels == self._ANYTHING, 0.0, unknown[:, None, None])
         emit = np.where(
             labels >= 0, log_probabilities[:, known], other
         )  # (位数, 项数, 展开后的长度)

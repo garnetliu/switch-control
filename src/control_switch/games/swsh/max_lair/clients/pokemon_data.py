@@ -58,6 +58,21 @@ class PokemonData:
         return self._pokemon("boss_pokemon.json")
 
     @cached_property
+    def rental_card_names(self) -> tuple[str, ...]:
+        """租借宝可梦在画面上写的名字，不带样子，同名的只写一次。"""
+        return tuple(dict.fromkeys(pokemon.card_name for pokemon in self.rentals.values()))
+
+    @cached_property
+    def boss_card_names(self) -> tuple[str, ...]:
+        """首领在画面上写的名字。"""
+        return tuple(dict.fromkeys(pokemon.card_name for pokemon in self.bosses.values()))
+
+    @cached_property
+    def card_names(self) -> tuple[str, ...]:
+        """能抓到的全部宝可梦在画面上写的名字：租借宝可梦和首领。"""
+        return tuple(dict.fromkeys((*self.rental_card_names, *self.boss_card_names)))
+
+    @cached_property
     def icons(self) -> Mapping[str, tuple[Template, ...]]:
         """租借宝可梦在选首发的卡片上的图标：name_id → 每种样子一张。"""
         return self._icons(self.rentals, self._ICON_SCALE, self._SHARP_ICON_SCALES)

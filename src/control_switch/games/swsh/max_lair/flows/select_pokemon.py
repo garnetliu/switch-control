@@ -72,14 +72,15 @@ class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
         MenuMoveCursor(self._sw, self._switch, menu, 0).run()
         options = self.press_until(lambda: click("A", 0), PokemonOptions())
         MenuMoveCursor(self._sw, self._switch, options, options.VIEW).run()
-        summary = self.press_until(lambda: click("A", 0), Summary())
+        names = self._sw.pokemon.card_names
+        summary = self.press_until(lambda: click("A", 0), Summary(names))
         count = len(self._sw.run_file.round.caught)
         caught: list[CaughtPokemon] = []
         for index in range(count):
             caught.append(self._check_summary(summary, index))
             # 最后一只不用再翻
             if index < count - 1:
-                summary = self.press_until(self._push_down, SummaryChanged(summary.name()))
+                summary = self.press_until(self._push_down, SummaryChanged(names, summary.name()))
         self.press_until(lambda: click("B", 0), menu)
         self._save_list(caught)
         return tuple(caught)
@@ -95,7 +96,7 @@ class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
         text = f"第 {index + 1} 只{caught.name}{'是' if caught.is_shiny else '不是'}闪光"
         logging.info(f"{text}（{caught.star_ratio:.1%}）")
         if caught.is_shiny:
-            drawn = SummaryDrawn(caught.name)
+            drawn = SummaryDrawn(self._sw.pokemon.card_names, caught.name)
             self.wait_for(drawn)
             self._save_image(drawn.screenshot, caught.name, is_shiny=True)
             self._sw.run_file.shiny_images.setdefault(self._switch.name, {})[index] = (
