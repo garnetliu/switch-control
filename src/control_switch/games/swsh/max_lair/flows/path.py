@@ -109,17 +109,37 @@ class Path(Flow[MaxLairSession, MaxLairSwitch, str]):
         button = "A" if swapping else "B"
         self.press_until(lambda: self._switch.controller.click(button, 0), ScientistMenuGone())
         gift = DialogScientistGift()
-        self.wait_for((gift, lambda: self._record_gift(gift, swapping)), DialogScientistNoSwap())
+        self.wait_for(
+            (gift, lambda: self._record_gift(gift, swapping)),
+            (DialogScientistNoSwap(), lambda: self._check_gift("")),
+        )
         return "path"
 
     def _record_gift(self, dialog: DialogScientistGift, swapping: bool) -> None:
-        """记下研究员实际给了哪只、给了谁。swapping 是这台机器换，再记进自己用过的宝可梦。队伍等下一场战斗开头再读。"""
+        """记下研究员实际给了哪只、给了谁。swapping 是这台机器换，再记进自己用过的宝可梦。"""
         run_file, machine = self._sw.run_file, self._switch.name
         shown = dialog.pokemon(self._sw.pokemon)
         name = self._full_name(shown)
         run_file.add_gift(machine, ScientistGift(self._place, shown, dialog.trainer()))
+        self._check_gift(shown)
+        # swaps 里没有这一次的，换之前不知道给哪只，读到了才能写进队伍
+        if run_file.find_swap("scientist", self._place) is None and run_file.swap_taker:
+            run_file.replace_member(machine, run_file.swap_taker, name)
         if swapping:
             run_file.add_used_pokemon(machine, name)
+
+    def _check_gift(self, shown: str) -> None:
+        """研究员给的 shown（画面上的名字，没有人换是空的）和 swaps 里记的不一样就写警告，没记的不比。"""
+        run_file, data = self._sw.run_file, self._sw.pokemon
+        swap = run_file.find_swap("scientist", self._place)
+        if swap is None or swap.taker is None or not run_file.is_reader(self._switch.name):
+            return
+        name_id = data.find_rental(swap.taken)
+        expected = "" if name_id is None else data.pokemon(name_id).card_name
+        if shown != expected:
+            logging.warning(
+                f"{self._place} 的研究员应该给{expected or '不出去'}，实际{f'给了{shown}' if shown else '没有人换'}"
+            )
 
     def _full_name(self, shown: str) -> str:
         """画面上的名字 shown 不带样子；按 seed 算到过这只的，返回带样子的名字。"""

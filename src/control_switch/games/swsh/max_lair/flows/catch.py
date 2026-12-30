@@ -109,7 +109,6 @@ class Catch(Flow[MaxLairSession, MaxLairSwitch, str]):
         )
         logging.info(f"选完之后的对话框：{dialog.text()}")
         if swapping:
-            # 队伍等下一场战斗开头再读
             self._sw.run_file.add_used_pokemon(self._switch.name, self._caught)
 
     def _save_hps(self, menu: SwapMenu) -> None:

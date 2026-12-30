@@ -147,8 +147,11 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
 
     def _own(self) -> str:
         """自己现在用的，中文名，不知道是空的。"""
-        used = self._sw.run_file.machine(self._switch.name).used_pokemon
-        return used[-1] if used else ""
+        run_file = self._sw.run_file
+        own = run_file.position(self._switch.name)
+        return next(
+            (member.pokemon for member in run_file.round.team if member.position == own), ""
+        )
 
     def _teammates(self) -> list[str]:
         """三个队友，中文名，不知道是哪只的是空的。"""

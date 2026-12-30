@@ -174,7 +174,7 @@ class Planner:
         if swap.if_skipped is not None:
             position, name = swap.if_skipped
             teammate = Teammate(position, self._name(name))
-        return Swap(swap.event, swap.place, self._name(swap.pokemon), teammate)
+        return Swap(swap.event, swap.place, self._name(swap.pokemon), teammate, swap.taker)
 
     def _name(self, name_id: str) -> str:
         """中文名。"""

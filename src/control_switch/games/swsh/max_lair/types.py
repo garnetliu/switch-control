@@ -138,6 +138,20 @@ class Swap:
     pokemon: str
     # 机器都不换的话哪个队友换，没有队友想换是 None
     if_skipped: Teammate | None = None
+    # 队伍里第几个位置换，从 1 开始，0 是没有人换；没记是 None，到了那里再算
+    taker: int | None = None
+
+    @property
+    def taken(self) -> str:
+        """记了的换法里换上的是哪只，中文名，没有人换、没记是空的。"""
+        return self.pokemon_for(self.taker) if self.taker else ""
+
+    def pokemon_for(self, taker: int) -> str:
+        """第 taker 个位置换的话换上哪只，中文名，不知道是空的。"""
+        teammate = self.if_skipped
+        if teammate is not None and teammate.position == taker:
+            return teammate.pokemon
+        return self.pokemon
 
 
 @dataclass(frozen=True)

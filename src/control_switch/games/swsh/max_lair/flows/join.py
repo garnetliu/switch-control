@@ -254,6 +254,7 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
             StarterMenu(item, menu.name(item)),
         )
         self._sw.run_file.add_used_pokemon(self._switch.name, name)
+        self._sw.run_file.own_pokemon[self._switch.name] = name
         logging.info(f"选了第 {item + 1} 只{name}")
 
     def _score_starters(self, shown: Sequence[str]) -> list[tuple[str, float]]:
@@ -276,6 +277,10 @@ class Join(Flow[MaxLairSession, MaxLairSwitch, str]):
     # 5. 读路线图
 
     def _read_map(self) -> None:
-        """由一台机器看画面读路线图，选好路线，所有机器等它读完。"""
+        """由一台机器看画面读路线图，选好路线，把选的首发写进队伍，所有机器等它写完。"""
+        run_file = self._sw.run_file
         ReadMap(self._sw, self._switch).run()
-        self._sw.run_file.all_ready.wait()
+        # 到齐了，每台的首发都选好了
+        run_file.all_ready.wait()
+        run_file.save_starter_team(self._switch.name)
+        run_file.all_ready.wait()

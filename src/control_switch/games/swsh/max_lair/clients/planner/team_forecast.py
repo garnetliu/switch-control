@@ -21,6 +21,8 @@ class ForecastSwap(NamedTuple):
     pokemon: str
     # 机器都不换的话（第几个位置的队友，换上哪只），位置从 1 开始；没有队友想换是 None
     if_skipped: tuple[int, str] | None
+    # 推的时候是第几个位置换的，从 1 开始，没有人换是 0
+    taker: int
 
 
 class TeamForecast:
@@ -88,13 +90,17 @@ class TeamForecast:
             assert swap is not None
             pokemon = swap[1]
             if_skipped = None if skip is None else (skip[0] + 1, skip[1])
+            taken = self._advance(
+                scorer.best_machine(self._team, self._machines, scorer.pokemon(pokemon), skip)
+            )
             swaps.append(
                 ForecastSwap(
-                    "catch" if event == "catch" else "scientist", place, pokemon, if_skipped
+                    "catch" if event == "catch" else "scientist",
+                    place,
+                    pokemon,
+                    if_skipped,
+                    taker=0 if taken is None else taken[0] + 1,
                 )
-            )
-            self._advance(
-                scorer.best_machine(self._team, self._machines, scorer.pokemon(pokemon), skip)
             )
         return tuple(swaps)
 

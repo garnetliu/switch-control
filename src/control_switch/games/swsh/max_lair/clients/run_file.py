@@ -27,6 +27,7 @@ from ..types import (
     ScientistGift,
     Shiny,
     Swap,
+    SwapEvent,
     Teammate,
 )
 from .pokemon_data import PokemonData
@@ -74,8 +75,10 @@ class MaxLairRunFile(RunFile):
     round: Round
     # 这一局的路线图和选的路线，还不知道是 None
     route: Route | None
-    # 路上依次可以换宝可梦的地方，按 seed 算的才有。后面的是按前面算出来的换不换推的；组队时的还没在真机上核对过
+    # 路上依次可以换宝可梦的地方，按 seed 算的才有。记了谁换的到了那里直接用，不重新算
     swaps: tuple[Swap, ...]
+    # 开局按 seed 推的开始时的四只，按位置排，没有 seed 是空的。swaps 是按这四只推的，实际选的不一样要写警告
+    starter_team: tuple[Member, ...]
     # 租借宝可梦的中文名 → 打这一局的首领的分，每台机器选首发时看它。按 seed 算的一次有六只，没算的看到一只算一只
     starters: dict[str, float]
     # 战绩，一局都没开始过是空的
@@ -90,7 +93,7 @@ class MaxLairRunFile(RunFile):
         self.all_ready = threading.Barrier(len(self.team))
         # 这一局组队用的密码，8 位数字，房主开房间时定
         self.link_code = ""
-        # 刚抓到的、研究员给的由队伍里第几个位置换，从 1 开始，没有人换是 0。每次都重新算
+        # 刚抓到的、研究员给的由队伍里第几个位置换，从 1 开始，没有人换是 0
         self.swap_taker = 0
         # 机器名 → 它这一局查闪光的结果，按抓到的先后，打完一局时每台自己记，一只没抓的没有
         self.shiny_checks: dict[str, tuple[CaughtPokemon, ...]] = {}
@@ -98,7 +101,7 @@ class MaxLairRunFile(RunFile):
         self.list_images: dict[str, dict[int, Screenshot]] = {}
         # 机器名 →（抓到的第几只，从 0 开始 → 它的资料页的图），只有闪光的有
         self.shiny_images: dict[str, dict[int, Screenshot]] = {}
-        # 机器名 → 它这一场战斗开头在自己画面上读到的自己那只，中文名，没认出来是空的。读队伍时用来分出哪只是机器的
+        # 机器名 → 它自己那只，中文名，没认出来是空的：选首发时是选的那只，每场战斗开头换成在自己画面上读到的。读队伍时用来分出哪只是机器的
         self.own_pokemon: dict[str, str] = {}
         # 下一局用不用 keep path 和原因，写战报用
         self.keep_path_reason = ""
@@ -213,7 +216,7 @@ class MaxLairRunFile(RunFile):
             logging.info(f"队伍里有 {count} 个玩家")
 
     def save_plan(self, machine: str, plan: Plan | None) -> None:
-        """记下这一局实际打的首领、路线图、首发的分。不由这台读的 plan 是 None。队伍不在这里记，每场战斗开头从画面上读。
+        """记下这一局实际打的首领、路线图、首发的分、推的开始时的四只。不由这台读的 plan 是 None。
 
         和上一局打的不是同一只，战绩从头记。要在 save_chosen_boss 之后调。
         """
@@ -228,14 +231,18 @@ class MaxLairRunFile(RunFile):
         if plan.route is not None:
             self.save_route(machine, plan.route)
         self._save_swaps(plan.swaps)
+        self.starter_team = plan.team
+        self._replace_tables("starter_team", map(asdict, plan.team))
         self.save_starters(plan.starters)
 
     def _clear_route(self) -> None:
-        """清掉路线图、路上可以换宝可梦的地方和首发的分。"""
+        """清掉路线图、路上可以换宝可梦的地方、推的开始时的四只和首发的分。"""
         self.route = None
         self._delete_table("route")
         self.swaps = ()
         self._replace_tables("swaps", ())
+        self.starter_team = ()
+        self._replace_tables("starter_team", ())
         self.starters = {}
         self._delete_table("starters")
 
@@ -269,14 +276,44 @@ class MaxLairRunFile(RunFile):
         if taker is not None and self.is_reader(machine):
             self.swap_taker = taker
 
+    def find_swap(self, event: SwapEvent, place: str) -> Swap | None:
+        """swaps 里在 place 的 event 这一次，没有是 None。"""
+        return next(
+            (swap for swap in self.swaps if (swap.event, swap.place) == (event, place)), None
+        )
+
+    def replace_member(self, machine: str, position: int, name: str) -> None:
+        """队伍里第 position 个位置换成 name（中文名），满血；原来不知道是哪只的加上。"""
+        if not self.is_reader(machine):
+            return
+        members = {member.position: member for member in self.round.team}
+        members[position] = Member(position, name, hp=1.0)
+        self._update_round(team=tuple(members[number] for number in sorted(members)))
+
+    def save_starter_team(self, machine: str) -> None:
+        """记下开始时的队伍：机器的是实际选的，电脑队友的是推的，没推过的不知道。要等每台都选好、记进 own_pokemon 再调。
+
+        机器选的和推的不一样写警告。电脑队友的等第一场开头读到队伍，save_team 再比。
+        """
+        if not self.is_reader(machine):
+            return
+        members = {member.position: member for member in self.starter_team}
+        chosen = {self.position(name): self.own_pokemon[name] for name in self.team}
+        self._warn_changed(members, chosen)
+        members |= {number: Member(number, name, hp=1.0) for number, name in chosen.items()}
+        self._update_round(team=tuple(members[number] for number in sorted(members)))
+
     def save_team(self, machine: str, names: Mapping[int, str]) -> None:
         """记下队伍里每个位置现在是哪只（中文名），位置从 1 开始。没认出来的是空的，那个位置不改。每场开头调。
 
         和原来是同一只的血量不动，换了的满血。也记成现在这一场的队伍，战报用。
+        swaps 里记了谁换的，这时队伍应该和原来记的一样，不一样写警告，按读到的改。
         """
         if not self.is_reader(machine):
             return
         old = {member.position: member for member in self.round.team}
+        if self.swaps and all(swap.taker is not None for swap in self.swaps):
+            self._warn_changed(old, names)
         team = []
         for position in range(1, self.PLAYERS + 1):
             member, name = old.get(position), names.get(position, "")
@@ -291,6 +328,16 @@ class MaxLairRunFile(RunFile):
         self._update_round(
             team=tuple(team), teams=(*self._battles_before(self.round.teams, ()), names_now)
         )
+
+    @staticmethod
+    def _warn_changed(expected: Mapping[int, Member], names: Mapping[int, str]) -> None:
+        """读到的队伍 names 和记的 expected 不一样的位置写警告，没认出来的、没记的不比。"""
+        for position, member in expected.items():
+            name = names.get(position, "")
+            if name and name != member.pokemon:
+                logging.warning(
+                    f"队伍第 {position} 个位置应该是{member.pokemon}，实际是{name}，按实际的改"
+                )
 
     def save_hps(self, machine: str, hps: Mapping[int, float | None]) -> None:
         """记下队伍里每个位置的血量比例，没读到的是 None，不改。"""
@@ -401,6 +448,8 @@ class MaxLairRunFile(RunFile):
     def _swap_table(swap: Swap) -> dict[str, Any]:
         """一个 Swap 在文件里的写法：if_skipped 写成一行，是 None 的不写。"""
         table = asdict(swap)
+        if swap.taker is None:
+            del table["taker"]
         if (teammate := table.pop("if_skipped")) is not None:
             table["if_skipped"] = tomlkit.inline_table()
             table["if_skipped"].update(teammate)
@@ -464,6 +513,9 @@ class MaxLairRunFile(RunFile):
             self.round = Round(**round_) if round_ else Round(step="", wins=0, started=0.0)
             self.route = self._load_route(route) if route else None
             self.swaps = tuple(map(self._load_swap, settings.get("swaps", ())))
+            self.starter_team = tuple(
+                Member(**member) for member in settings.get("starter_team", ())
+            )
             self.record = Record(**record)
         except (KeyError, TypeError) as error:
             raise RunFileError(f"{self.path} 格式不对：{error}") from None

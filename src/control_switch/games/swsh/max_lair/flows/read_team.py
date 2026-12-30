@@ -31,6 +31,8 @@ class ReadTeam(Flow[MaxLairSession, MaxLairSwitch, None]):
             run_file.save_team(machine, team)
             names = (team.get(position) or "没认出来" for position in sorted(team))
             logging.info(f"队伍：{'、'.join(names)}")
+        # 等写好了再一起往下走，后面选招式要看队伍
+        run_file.all_ready.wait()
 
     def _team(self, allies: list[str]) -> dict[int, str]:
         """队伍里每个位置是哪只，中文名，没认出来的是空的。allies 是这台机器看到的三个队友。"""
