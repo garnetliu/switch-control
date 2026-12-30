@@ -6,12 +6,10 @@ from .battle_menu import BattleMenu, BattleMenuTeam
 from .boss_menu import BossMenu
 from .catch_menu import CatchMenu
 from .code_keypad import CodeKeypad, CodeKeypadSelected, CodeKeypadTyped
-from .defeated import Defeated
 from .dialog_battle import (
     DialogBattle,
     DialogBattleText,
     DialogFainted,
-    DialogFaintedGone,
     DialogGas,
     DialogMoveBlocked,
     DialogTerrain,
@@ -64,14 +62,12 @@ __all__ = [
     "CodeKeypad",
     "CodeKeypadSelected",
     "CodeKeypadTyped",
-    "Defeated",
     "DialogBattle",
     "DialogBattleText",
     "DialogBerry",
     "DialogBerryGone",
     "DialogBossFound",
     "DialogFainted",
-    "DialogFaintedGone",
     "DialogGas",
     "DialogMoveBlocked",
     "DialogScientistGift",

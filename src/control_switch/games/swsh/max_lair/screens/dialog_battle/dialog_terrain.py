@@ -3,13 +3,11 @@
 from collections.abc import Mapping
 from typing import ClassVar
 
-from control_switch.clients import Screenshot
-
 from ...types import Terrain
-from .dialog_battle import DialogBattle
+from .dialog_battle_text import DialogBattleText
 
 
-class DialogTerrain(DialogBattle):
+class DialogTerrain(DialogBattleText):
     """说场地变了的话，例如「脚下传来了奇妙的感觉！」「脚下的电光消失不见了！」。
 
     这种话停得短，一张对上就算；字还没出完的那张对不上，出完了的下一张对得上。
@@ -28,16 +26,15 @@ class DialogTerrain(DialogBattle):
 
     def terrain(self) -> Terrain | None:
         """场地变成了什么，没有场地了是 None。"""
-        word = self._word(self.screenshot)
+        word = self._word(self.text())
         assert word is not None
         return self.TERRAINS[word]
 
-    def _texts_match(self, screenshot: Screenshot) -> bool:
-        return self._word(screenshot) is not None
+    def _is_wanted(self, text: str) -> bool:
+        return self._word(text) is not None
 
-    def _word(self, screenshot: Screenshot) -> str | None:
-        """写着 TERRAINS 里的哪一个，不是说场地的、都没有返回 None。"""
-        text = self._read(screenshot)
+    def _word(self, text: str) -> str | None:
+        """text 里有 TERRAINS 里的哪一个，不是说场地的、都没有返回 None。"""
         if self.TERRAIN_TEXT not in text:
             return None
         return next((word for word in self.TERRAINS if word in text), None)

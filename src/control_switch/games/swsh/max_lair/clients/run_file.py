@@ -43,7 +43,7 @@ class MaxLairRunFile(RunFile):
     # 一个队伍几个人，人不够的由电脑队友补上
     PLAYERS = 4
     # 一局里整个队伍一共倒下几次就输
-    _LIVES = 4
+    LIVES = 4
     # 赢了几场之后打首领
     BOSS_WINS = 3
     # 没认出来的宝可梦在文件里的写法
@@ -127,7 +127,7 @@ class MaxLairRunFile(RunFile):
     @property
     def lives_left(self) -> int:
         """这一局整个队伍还能倒下几次。"""
-        return self._LIVES - sum(self.round.faints)
+        return self.LIVES - sum(self.round.faints)
 
     @property
     def opponent(self) -> str:
@@ -347,12 +347,13 @@ class MaxLairRunFile(RunFile):
             if pokemon.is_shiny
         ]
 
-    def add_faint(self, machine: str) -> None:
-        """现在这一场又倒下了一只，写进日志。"""
-        if not self.is_reader(machine):
+    def save_faints(self, machine: str, total: int) -> None:
+        """记下这一局一共倒下了 total 次，写进日志。比已经记的多的算在现在这一场，不比它多的不改。"""
+        added = total - sum(self.round.faints)
+        if not self.is_reader(machine) or added <= 0:
             return
-        self._update_round(faints=self._count_battle(self.round.faints))
-        logging.info(f"有一只倒下了，还能倒下 {self.lives_left} 次")
+        self._update_round(faints=self._count_battle(self.round.faints, added))
+        logging.info(f"一共倒下 {total} 次，还能倒下 {self.lives_left} 次")
 
     def add_turn(self, machine: str) -> None:
         """machine 在现在这一场又开始了一回合。每台机器各记各的。"""
@@ -362,9 +363,9 @@ class MaxLairRunFile(RunFile):
         """第 index 场（从 0 开始）打了几回合，取每台机器记的里面最多的。"""
         return max(sum(self.machine(name).turns[index : index + 1]) for name in self.team)
 
-    def _count_battle(self, counts: tuple[int, ...]) -> tuple[int, ...]:
-        """counts 是每一场的次数，现在这一场加 1。"""
-        return (*self._battles_before(counts, 0), sum(counts[self.round.wins :]) + 1)
+    def _count_battle(self, counts: tuple[int, ...], added: int = 1) -> tuple[int, ...]:
+        """counts 是每一场的次数，现在这一场加上 added。"""
+        return (*self._battles_before(counts, 0), sum(counts[self.round.wins :]) + added)
 
     def _battles_before[T](self, values: tuple[T, ...], missing: T) -> tuple[T, ...]:
         """values 是每一场记的，取现在这一场之前的。有哪一场没记过的补上 missing，不然和第几场对不上。"""

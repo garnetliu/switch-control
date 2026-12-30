@@ -16,10 +16,10 @@ class RoundReport:
     分机器写的地方一台一行，第二行起前面用全角空格补，和上一行对齐。
 
     第 N 轮战报：
-    一号 living，二号 lite 胜/负·总胜率 P；输了但是还能倒下的是回合用完了，写成「负（超回合）」
+    一号 living，二号 lite 胜/负·总胜率 P
     倒下 X 次，每一关加起来 Z 回合，Y 分钟，抓到 n/4
     路线：A → B → C
-    逐关：每一关抓到、团灭还是超回合，对手和属性，打了几回合；没打的关不写。
+    逐关：每一关抓到还是团灭，对手和属性，打了几回合；没打的关不写。
     下面各另起一行，和「抓到」对齐：打这一关的队伍，按位置排，机器在前、电脑队友在后；抓到的每台机器写是闪光还是非闪、星星那一块有颜色的占百分之多少；这一关有倒下的写倒下几次
     处理：每台机器怎么处理抓到的。一只闪光带走；不止一只停下来等人选；没有闪光不带走，
     一只都没抓到另外写明；要重启游戏保留路线的在后面加一句
@@ -78,10 +78,8 @@ class RoundReport:
         """每个号是哪台机器，胜负，总胜率。"""
         run_file, results = self._run_file, self._record.results
         machines = "，".join(f"{number} {name}" for name, number in self._numbers.items())
-        # 输了但是还能倒下的，是回合用完了
-        lost = "负（超回合）" if run_file.lives_left > 0 else "负"
         rate = results.count(True) / len(results)
-        return f"{machines} {'胜' if run_file.won else lost}·总胜率 {rate:.0%}"
+        return f"{machines} {'胜' if run_file.won else '负'}·总胜率 {rate:.0%}"
 
     def _totals(self) -> str:
         """这一局一共倒下几次、几回合、几分钟、抓到几只。"""
@@ -102,14 +100,13 @@ class RoundReport:
     def _stages(self) -> list[str]:
         """打过的每一关。"""
         round_ = self._round
-        lost = "团灭" if self._run_file.lives_left == 0 else "超回合"
         lines = []
         # 已经写到抓到的第几只，从 0 开始
         caught_index = 0
         for index, opponent in enumerate(round_.opponents):
             is_caught = opponent in round_.caught[caught_index : caught_index + 1]
             if index >= round_.wins:
-                result = lost
+                result = "团灭"
             else:
                 result = "抓到" if is_caught else "没抓"
             turns = self._run_file.battle_turns(index)
