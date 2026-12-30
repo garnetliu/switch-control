@@ -1,7 +1,8 @@
-"""PokemonData：极巨大冒险里的宝可梦和路线图，从 games/swsh/data 的数据文件里读。"""
+"""PokemonData：极巨大冒险里的宝可梦和路线图，从 games/swsh/data 的数据文件里读，走过的新位置写回事件表。"""
 
 import json
-from collections.abc import Iterable, Mapping
+import logging
+from collections.abc import Iterable, Mapping, Sequence
 from functools import cached_property
 from pathlib import Path
 from typing import Any, ClassVar
@@ -18,6 +19,7 @@ class PokemonData:
     """极巨大冒险的数据文件：租借宝可梦、首领、图标、遭遇表、路上的事件。用到哪个文件才读哪个，只读一次。"""
 
     _DIRECTORY = Path(__file__).resolve().parents[2] / "data"
+    _EVENTS_FILE = "lair_event_LUT.json"
     _LANGUAGE = "zh-Hans"
     # 中文名一样、样子不同的，在名字后面标出来：name_id 的结尾 → 标什么
     _FORMS: ClassVar[Mapping[str, str]] = {
@@ -143,6 +145,26 @@ class PokemonData:
         """
         return self._events.get(map_type, {}).get(str(layout), {})
 
+    def save_events(
+        self, map_type: MapType, layout: int, place: str, events: Sequence[str]
+    ) -> None:
+        """在 place 实际遇到了 events，什么都没有的是空的，写法见 events。
+
+        事件表里没有这个位置的写进文件；有的核对一次，不一样只写警告，不改表。
+        """
+        known = self.events(map_type, layout).get(place)
+        where = f"路线图 {map_type} 布局 {layout} 的 {place}"
+        met = "、".join(events) or "没有事件"
+        if known is None:
+            places = self._events.setdefault(map_type, {}).setdefault(str(layout), {})
+            places[place] = list(events)
+            self._events[map_type][str(layout)] = dict(sorted(places.items()))
+            text = json.dumps(self._events, ensure_ascii=False, indent=4)
+            (self._DIRECTORY / self._EVENTS_FILE).write_text(text, encoding="utf-8")
+            logging.info(f"事件表加上{where}：{met}")
+        elif sorted(known) != sorted(events):
+            logging.warning(f"事件表里{where}是{'、'.join(known) or '没有事件'}，实际是{met}")
+
     @cached_property
     def _rental_names(self) -> Mapping[str, str]:
         """租借宝可梦的中文名 → name_id。"""
@@ -170,8 +192,8 @@ class PokemonData:
         return self._load("max_move_rate.json")
 
     @cached_property
-    def _events(self) -> Mapping[str, Mapping[str, Mapping[str, list[str]]]]:
-        return self._load("lair_event_LUT.json")
+    def _events(self) -> dict[str, dict[str, dict[str, list[str]]]]:
+        return self._load(self._EVENTS_FILE)
 
     def _icons(
         self, name_ids: Iterable[str], scale: float, sharp: Mapping[int, int]
