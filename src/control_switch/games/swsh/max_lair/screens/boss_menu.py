@@ -34,8 +34,7 @@ class BossMenu(DialogWhite, DialogSideMenu):
             self._text_area(row), names, label=f"{self.description}第 {row} 行"
         )
         if name is None:
-            text = self._text(self.screenshot, row)
-            raise self._unreadable(f"第 {row} 行是哪只神兽，读到的是「{text}」")
+            raise self._unreadable(f"第 {row} 行是哪只神兽")
         return name
 
     def _check(self, screenshot: Screenshot) -> bool:

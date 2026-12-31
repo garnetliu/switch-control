@@ -28,7 +28,7 @@ class DialogScientistGift(DialogWhite):
         lines = tuple(f"{self.BEFORE_NAME}{name}" for name in data.rental_card_names)
         line = self.screenshot.read_choice(self.TEXT_AREAS[0], lines, label=self.description)
         if line is None:
-            raise self._unreadable(f"换的是哪只宝可梦，读到的是「{self._line_text(0)}」")
+            raise self._unreadable("换的是哪只宝可梦")
         return line.removeprefix(self.BEFORE_NAME)
 
     def trainer(self) -> str:

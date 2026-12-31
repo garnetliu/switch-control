@@ -63,9 +63,7 @@ class StarterMenu(Starter, LargeDialogMenu):
             self._row(self.FIRST_TEXT, item), data.rental_card_names, label="宝可梦的名字"
         )
         if name is None:
-            raise self._unreadable(
-                f"第 {item + 1} 张卡片是哪只宝可梦，名字读到的是「{self.name(item)}」"
-            )
+            raise self._unreadable(f"第 {item + 1} 张卡片是哪只宝可梦")
         name_ids = by_name[name]
         if len(name_ids) == 1:
             return name_ids[0]
