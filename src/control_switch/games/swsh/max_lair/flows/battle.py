@@ -10,13 +10,13 @@ from control_switch.screens import Screen
 from ..clients import MaxLairSwitch, War
 from ..screens import (
     BattleMenu,
+    CatchMenu,
     DialogBattle,
     DialogBattleText,
     DialogFainted,
     DialogGas,
     DialogTerrain,
     DialogWeather,
-    DialogWin,
     MoveMenu,
     OpponentList,
 )
@@ -54,12 +54,12 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
     def _cases(self) -> list[tuple[Screen, Callable[[], str]]]:
         """战斗里等的画面和等到之后做什么，做完返回下一步，还没打完的是 battle。"""
         menu = BattleMenu()
-        win, fainted, gas = DialogWin(), DialogFainted(self._text), DialogGas(self._text)
+        fainted, gas = DialogFainted(self._text), DialogGas(self._text)
         weather, terrain = DialogWeather(self._text), DialogTerrain(self._text)
         dialog = DialogBattleText(self._text)
         return [
             # 等多久按排在第一个的算
-            (win, self._win),
+            (CatchMenu(), self._win),
             (fainted, lambda: self._count_faint(fainted)),
             (gas, lambda: self._find_gas(gas)),
             (weather, lambda: self._change_weather(weather)),
@@ -107,7 +107,7 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
 
     @staticmethod
     def _win() -> str:
-        """打赢了。要连续两张才算，那句话第一张时已经由 DialogBattleText 写进日志了。"""
+        """打赢了，出了「捕捉 / 不捕捉」。"""
         logging.info("打赢了")
         return "catch"
 

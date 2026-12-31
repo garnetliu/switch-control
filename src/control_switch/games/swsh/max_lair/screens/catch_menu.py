@@ -9,6 +9,8 @@ class CatchMenu(Screen):
     """画面右下角的「捕捉 / 不捕捉」，刚出来时选着「捕捉」。"""
 
     description = "「捕捉 / 不捕捉」"
+    # Battle 里排在第一个，等多久按它算：从出完招等到下一句，要等四个人都选好
+    timeout = 50.0
     CATCH: Rect = ((0.82, 0.835), (0.99, 0.905))
     CATCH_TEXT = "捕捉"
 
