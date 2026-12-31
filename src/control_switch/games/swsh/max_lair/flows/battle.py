@@ -4,6 +4,7 @@ import logging
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 
+from control_switch.clients import ScreenMismatchError
 from control_switch.flows import Flow
 from control_switch.screens import Screen
 
@@ -174,7 +175,9 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
         title = "首领" if is_boss else "对手"
         data = self._sw.pokemon
         pool = data.bosses if is_boss else data.rentals
-        name = menu.opponent(data.boss_card_names if is_boss else data.rental_card_names)
+        name = self._read_opponent_name(
+            menu, data.boss_card_names if is_boss else data.rental_card_names
+        )
         # 例如野蛮鲈鱼有红条纹、蓝条纹两只
         same = [name_id for name_id, pokemon in pool.items() if pokemon.card_name == name]
         name_id = same[0] if len(same) == 1 else self._compare_icons(same)
@@ -186,6 +189,17 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
         if expected and opponent.name != expected:
             logging.warning(f"第 {wins + 1} 场的{title}和记的{expected}不一样")
         return opponent
+
+    def _read_opponent_name(self, menu: BattleMenu, names: Sequence[str]) -> str:
+        """画面上方对手的名字是 names 里的哪一个。认不出就重新截图再读，读了 _NAME_READS 次还认不出，抛最后一次的错。"""
+        for _ in range(4):
+            try:
+                return menu.opponent(names)
+            except ScreenMismatchError as error:
+                logging.warning(f"重新读一次：{error}")
+                self._sw.pause(self._sw.config.capture_interval)
+                self.wait_for(menu)
+        return menu.opponent(names)
 
     def _compare_icons(self, name_ids: Sequence[str]) -> str | None:
         """按 Y 打开宝可梦列表，看对手的图标最像 name_ids 里的哪一只，再按 B 回到战斗菜单。
