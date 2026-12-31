@@ -285,8 +285,8 @@ class Damage:
 
     @staticmethod
     def _grounded(pokemon: Pokemon) -> bool:
-        """在不在地面上，照上游：飞行属性并且特性是飘浮的才算不在。"""
-        return "flying" not in pokemon.type_ids or pokemon.ability != "levitate"
+        """在不在地面上：飞行属性或者特性是飘浮的，有一个就不在。"""
+        return "flying" not in pokemon.type_ids and pokemon.ability != "levitate"
 
     def _type_factor(self, move_type: str) -> float:
         """属性相克的倍率，对方有两个属性时乘起来。"""
