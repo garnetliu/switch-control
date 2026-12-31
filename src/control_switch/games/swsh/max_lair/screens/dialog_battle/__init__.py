@@ -7,6 +7,7 @@ from .dialog_gas import DialogGas
 from .dialog_move_blocked import DialogMoveBlocked
 from .dialog_terrain import DialogTerrain
 from .dialog_weather import DialogWeather
+from .dialog_weather_off import DialogWeatherOff
 from .pokemon_appeared import PokemonAppeared
 
 __all__ = [
@@ -17,5 +18,6 @@ __all__ = [
     "DialogMoveBlocked",
     "DialogTerrain",
     "DialogWeather",
+    "DialogWeatherOff",
     "PokemonAppeared",
 ]

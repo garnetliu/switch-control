@@ -14,6 +14,7 @@ from .dialog_battle import (
     DialogMoveBlocked,
     DialogTerrain,
     DialogWeather,
+    DialogWeatherOff,
     PokemonAppeared,
 )
 from .dialog_berry import DialogBerry, DialogBerryGone
@@ -73,6 +74,7 @@ __all__ = [
     "DialogScientistNoSwap",
     "DialogTerrain",
     "DialogWeather",
+    "DialogWeatherOff",
     "DynamaxSelected",
     "Fork",
     "ForkCursor",

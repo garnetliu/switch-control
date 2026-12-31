@@ -156,6 +156,22 @@ class Damage:
         ("rain", "hurricane"): 1.0 / 0.7,
         ("hail", "blizzard"): 1.0 / 0.7,
     }
+    # 青草场地里打在地面上的宝可梦，威力减半的招式
+    _GRASSY_HALVED = ("earthquake", "bulldoze")
+    # 比别的招式先出的进攻招式，精神场地里打不到在地面上的宝可梦。
+    # 青草滑梯只在青草场地里先出，不算；疾风之翼的飞行招式要满血才先出，不知道还剩多少血，也不算
+    _PRIORITY_MOVES = (
+        "accelerock",
+        "aqua-jet",
+        "bullet-punch",
+        "extreme-speed",
+        "first-impression",
+        "ice-shard",
+        "quick-attack",
+        "shadow-sneak",
+        "sucker-punch",
+        "vacuum-wave",
+    )
     # 场地把大地波动变成什么属性；除了薄雾场地，这种属性的招式还会加强
     _TERRAIN_TYPES: ClassVar[Mapping[Terrain, str]] = {
         "electric": "electric",
@@ -186,9 +202,8 @@ class Damage:
         if many_targets and move.is_spread:
             factor *= self._SPREAD_FACTOR
         # 天气、场地会改招式的属性，要在算特性、属性相克之前
-        weather_factor, move_type = self._weather(move)
-        terrain_factor, move_type = self._terrain(move, move_type)
-        factor *= weather_factor * terrain_factor
+        move_type = self._field_type(regular_move, move.type_id)
+        factor *= self._weather_factor(move, move_type) * self._terrain_factor(move, move_type)
         if move_type == "normal" and attacker.ability in self._SKINS:
             move_type = self._SKINS[attacker.ability]
             factor *= 1.2
@@ -201,13 +216,14 @@ class Damage:
             factor *= self._type_factor(move_type)
         # 上游判断特性时，极巨化了也用普通招式的属性
         factor *= self._ability_factor(
-            move, regular_move.type_id if attacker.dynamax else move_type
+            move,
+            self._field_type(regular_move, regular_move.type_id) if attacker.dynamax else move_type,
         )
         for aura, aura_type in (("fairy-aura", "fairy"), ("dark-aura", "dark")):
             if move_type == aura_type and aura in (attacker.ability, defender.ability):
                 factor *= 1.33
         attack, defense = self._attack_and_defense(move)
-        base = (2 / 5 * attacker.level + 2) * move.power * attack / defense / 50 + 2
+        base = (2 / 5 * attacker.level + 2) * self._power(move) * attack / defense / 50 + 2
         return base * factor / defender.stats[0]
 
     def average(self, *, many_targets: bool = False) -> float:
@@ -248,40 +264,72 @@ class Damage:
             share * value for share, value in zip(shares, attacks, strict=True)
         )
 
-    def _weather(self, move: Move) -> tuple[float, str]:
-        """天气的倍率，和天气改变之后招式的属性。"""
-        weather, move_type = self._field.weather, move.type_id
+    def _field_type(self, regular_move: Move, move_type: str) -> str:
+        """天气球、大地波动的属性跟着天气、场地变，极巨化之后也变；别的招式还是 move_type。
+
+        regular_move 是没极巨化时的招式。
+        """
+        weather, terrain = self._field.weather, self._field.terrain
+        if regular_move.name_id == "weather-ball" and weather is not None:
+            return self._WEATHER_TYPES[weather]
+        if (
+            regular_move.name_id == "terrain-pulse"
+            and terrain is not None
+            and self._grounded(self._attacker)
+        ):
+            return self._TERRAIN_TYPES[terrain]
+        return move_type
+
+    def _power(self, move: Move) -> float:
+        """招式的威力。铁滚轮只有在有场地时用得出来，数据里按用不出来写成了 0。"""
+        if move.name_id == "steel-roller" and self._field.terrain is not None:
+            return move.base_power
+        return move.power
+
+    def _weather_factor(self, move: Move, move_type: str) -> float:
+        """天气的倍率。move_type 是天气、场地改变之后的属性。"""
+        weather = self._field.weather
         if weather is None:
-            return 1.0, move_type
+            return 1.0
         factor = self._WEATHER_MOVES.get((weather, move.name_id), 1.0)
         if move.name_id == "weather-ball":
-            move_type = self._WEATHER_TYPES[weather]
             factor *= 2
-        return factor * self._WEATHER_FACTORS.get((weather, move_type), 1.0), move_type
+        return factor * self._WEATHER_FACTORS.get((weather, move_type), 1.0)
 
-    def _terrain(self, move: Move, move_type: str) -> tuple[float, str]:
-        """场地的倍率，和场地改变之后招式的属性。只对在地面上的有用。"""
+    def _terrain_factor(self, move: Move, move_type: str) -> float:
+        """场地的倍率：出招的在地面上才有的，和挨打的在地面上才有的。move_type 是天气、场地改变之后的属性。"""
         terrain = self._field.terrain
         if terrain is None:
-            return 1.0, move_type
+            return 1.0
         factor = 1.0
         if self._grounded(self._attacker):
-            if move.name_id == "terrain-pulse":
-                move_type = self._TERRAIN_TYPES[terrain]
-                factor *= 1.5
-            elif terrain == "psychic" and move.name_id == "expanding-force":
-                factor *= 1.5
-            if terrain == "misty":
-                factor *= 0.5 if move_type == "dragon" else 1.0
-            elif move_type == self._TERRAIN_TYPES[terrain]:
-                factor *= 1.3
-        if (
-            terrain == "electric"
-            and move.name_id == "rising-voltage"
-            and self._grounded(self._defender)
-        ):
+            factor *= self._grounded_attacker_factor(terrain, move, move_type)
+        if self._grounded(self._defender):
+            factor *= self._grounded_defender_factor(terrain, move, move_type)
+        return factor
+
+    def _grounded_attacker_factor(self, terrain: Terrain, move: Move, move_type: str) -> float:
+        """出招的在地面上时，场地的倍率。"""
+        factor = 1.0
+        if move.name_id == "terrain-pulse":
             factor *= 2
-        return factor, move_type
+        elif terrain == "psychic" and move.name_id == "expanding-force":
+            factor *= 1.5
+        if terrain != "misty" and move_type == self._TERRAIN_TYPES[terrain]:
+            factor *= 1.3
+        return factor
+
+    def _grounded_defender_factor(self, terrain: Terrain, move: Move, move_type: str) -> float:
+        """挨打的在地面上时，场地的倍率。"""
+        if terrain == "electric" and move.name_id == "rising-voltage":
+            return 2.0
+        if terrain == "grassy" and move.name_id in self._GRASSY_HALVED:
+            return 0.5
+        if terrain == "misty" and move_type == "dragon":
+            return 0.5
+        if terrain == "psychic" and move.name_id in self._PRIORITY_MOVES:
+            return 0.0
+        return 1.0
 
     @staticmethod
     def _grounded(pokemon: Pokemon) -> bool:

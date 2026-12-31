@@ -18,6 +18,7 @@ from ..screens import (
     DialogGas,
     DialogTerrain,
     DialogWeather,
+    DialogWeatherOff,
     MoveMenu,
     OpponentList,
 )
@@ -57,6 +58,7 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
         menu = BattleMenu()
         fainted, gas = DialogFainted(self._text), DialogGas(self._text)
         weather, terrain = DialogWeather(self._text), DialogTerrain(self._text)
+        weather_off = DialogWeatherOff(self._text)
         dialog = DialogBattleText(self._text)
         return [
             # 等多久按排在第一个的算
@@ -64,6 +66,7 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
             (fainted, lambda: self._count_faint(fainted)),
             (gas, lambda: self._find_gas(gas)),
             (weather, lambda: self._change_weather(weather)),
+            (weather_off, lambda: self._turn_weather_off(weather_off)),
             (terrain, lambda: self._change_terrain(terrain)),
             # 上面几句要做事的排在前面，各自等到时自己把话写进日志
             (dialog, lambda: self._log_dialog(dialog)),
@@ -130,6 +133,12 @@ class Battle(Flow[MaxLairSession, MaxLairSwitch, str]):
     def _change_weather(self, weather: DialogWeather) -> str:
         self._log_dialog(weather)
         return self._change_field(replace(self._war.field, weather=weather.weather()))
+
+    def _turn_weather_off(self, weather_off: DialogWeatherOff) -> str:
+        """这一场后面都按天气没有效果算。"""
+        self._log_dialog(weather_off)
+        self._war.weather_off = True
+        return "battle"
 
     def _change_terrain(self, terrain: DialogTerrain) -> str:
         self._log_dialog(terrain)

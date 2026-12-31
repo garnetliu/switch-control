@@ -25,6 +25,8 @@ class War:
         self.field = Field()
         # 场上有化学变化气体：百变怪不会变身
         self.has_gas = False
+        # 场上有无关天气、气闸特性的宝可梦：天气还在，但是没有效果
+        self.weather_off = False
         # 极巨化还剩几回合，这一场还没极巨化过是 None
         self._dynamax_turns: int | None = None
         # 这一回合试过、用不了的招式
@@ -93,7 +95,7 @@ class War:
             opponent,
             self._teammates,
             self._data.max_move_rate(opponent.name_id),
-            self.field,
+            replace(self.field, weather=None) if self.weather_off else self.field,
         )
         scores = {index: scorer.score(index) for index in usable}
         best = max(scores, key=lambda index: scores[index])
