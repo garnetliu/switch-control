@@ -39,6 +39,7 @@ from .move_menu import DynamaxSelected, MoveMenu
 from .opponent_list import OpponentList
 from .ore_count import OreCount
 from .pokemon_options import PokemonOptions
+from .record_boss_menu import RecordBossMenu
 from .researcher import Researcher
 from .researcher_menu import ResearcherMenu
 from .save_menu import SaveMenu
@@ -97,6 +98,7 @@ __all__ = [
     "OreCount",
     "PokemonAppeared",
     "PokemonOptions",
+    "RecordBossMenu",
     "Researcher",
     "ResearcherMenu",
     "SaveMenu",

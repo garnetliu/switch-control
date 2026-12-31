@@ -12,6 +12,7 @@ from ..clients import MaxLairSwitch, RoundReport
 from ..screens import (
     LeaveNoneMenu,
     PokemonOptions,
+    RecordBossMenu,
     Researcher,
     SelectPokemonMenu,
     SelectPokemonMenuDrawn,
@@ -30,7 +31,7 @@ class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
     先发再带走或者重启游戏，不等发完。
 
     下一局用 keep path 的，房主不选，重启游戏，别的机器照常选。
-    带走、不带走都按到黑屏为止，后面研究员说的话由 join 按掉。
+    不重启的，带走、不带走之后把研究员的话按完，停在可以走动的时候：首领的位置都记下来，记录满了的不记。
     每台都带走、不带走或者重启完了，才一起结束。接着打下一局返回 join。
     不打了返回 None：选的是「不指定」，或者有一台出了不止一只闪光，那一台停在列表上等人选。
     """
@@ -50,6 +51,8 @@ class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
         self._send(messages)
         if self._should_restart():
             self._restart()
+        else:
+            self._finish_dialogs()
         return None if stop else "join"
 
     def _select(self) -> str | None:
@@ -193,6 +196,7 @@ class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
             self._take(shinies[0])
         else:
             self._take_none()
+        self._finish_dialogs()
 
     def _restart(self) -> None:
         """重启游戏，回到研究员面前。重启之后互联网断开了，要重新连接。"""
@@ -213,6 +217,14 @@ class SelectPokemon(Flow[MaxLairSession, MaxLairSwitch, str | None]):
         logging.info("没有闪光，不带走")
         self.press_until(partial(self._switch.controller.click, "B", 0), LeaveNoneMenu())
         self.press_until(partial(self._switch.controller.click, "A", 0), BlackScreen())
+
+    def _finish_dialogs(self) -> None:
+        """一直按 A 把研究员的话按完，到可以走动为止。首领的记录满了、问要删掉哪一条时选「还是先算了」。"""
+        press_a = partial(self._switch.controller.click, "A", 0)
+        if isinstance(self.press_until(press_a, Researcher(), RecordBossMenu()), RecordBossMenu):
+            logging.info("首领的记录满了，不删旧的，这一局的首领不记")
+            MenuMoveCursor(self._sw, self._switch, RecordBossMenu(), RecordBossMenu.CANCEL).run()
+        self.press_until(press_a, Researcher())
 
     # 发到 Discord
 
