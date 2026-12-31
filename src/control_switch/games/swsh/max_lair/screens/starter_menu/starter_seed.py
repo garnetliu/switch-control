@@ -29,6 +29,9 @@ class StarterSeed(Reader[Plan], Starter):
     _ALONE = 0x4514A4B0
     _TEAM = (0x26365B8, 0x68, 0x78, 0x60, 0x10C0, 0x760)
     _SIZE = 8
+    # 组队时这一局的首领的全国图鉴编号，和 seed 在同一个对象里，一起出现
+    _TEAM_BOSS = (*_TEAM[:-1], 0x72C)
+    _BOSS_SIZE = 4
 
     def __init__(self, switch: MaxLairSwitch, run_file: MaxLairRunFile, data: PokemonData):
         super().__init__(switch, run_file)
@@ -40,7 +43,7 @@ class StarterSeed(Reader[Plan], Starter):
         if seed is None:
             return self._read_screen()
         players = self._run_file.round.player_count
-        boss = self._data.find_boss(self._run_file.chosen_boss)
+        boss = self._boss(memory)
         return Planner(self._data).plan(
             seed, boss, self._run_file.PLAYERS, players, memory, self._switch.game
         )
@@ -63,3 +66,17 @@ class StarterSeed(Reader[Plan], Starter):
             logging.warning("没有读到 seed，这一局不按 seed 算")
             return None
         return seed
+
+    def _boss(self, memory: Memory) -> str | None:
+        """这一局的首领的 name_id：房主选了的就是它，组队选「不指定」的从内存读。一个人打选「不指定」的、读不到的是 None。"""
+        run_file = self._run_file
+        if run_file.chosen_boss or run_file.round.player_count == 1:
+            return self._data.find_boss(run_file.chosen_boss)
+        address = memory.pointer_all(list(self._TEAM_BOSS))
+        species = int.from_bytes(memory.peek_absolute(address, self._BOSS_SIZE), "little")
+        name_id = self._data.boss_by_species.get(species)
+        if name_id is None:
+            logging.warning(f"没有读到首领，读到的编号是 {species}")
+            return None
+        logging.info(f"读到这一局的首领是{self._data.pokemon(name_id).name}")
+        return name_id
