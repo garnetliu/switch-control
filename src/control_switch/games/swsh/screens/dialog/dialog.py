@@ -49,6 +49,10 @@ class Dialog(Screen):
         return " / ".join("".join(line.split()) for line in lines if line.strip())
 
     def _check(self, screenshot: Screenshot) -> bool:
+        return self._has_dialog(screenshot)
+
+    def _has_dialog(self, screenshot: Screenshot) -> bool:
+        """有这种对话框，写了 TEXTS 的字也对得上。"""
         background = screenshot.color_ratio(
             self.MIDDLE, *self.BACKGROUND, label=f"{self.description}的底色"
         )

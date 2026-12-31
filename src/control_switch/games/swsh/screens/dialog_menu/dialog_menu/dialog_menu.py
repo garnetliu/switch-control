@@ -34,9 +34,11 @@ class DialogMenu(Menu):
         selected = self._selected(screenshot)
         if selected is None:
             return ""
-        return screenshot.read_text(
-            self._row(self.FIRST_TEXT, selected), label=f"{self.description}选中的项"
-        )
+        return screenshot.read_text(self._text_area(selected), label=f"{self.description}选中的项")
+
+    def _text_area(self, item: int) -> Rect:
+        """第 item 项写字的框。"""
+        return self._row(self.FIRST_TEXT, item)
 
     def _row(self, first: Rect, item: int) -> Rect:
         """第 0 项的框 first 移到第 item 项。"""

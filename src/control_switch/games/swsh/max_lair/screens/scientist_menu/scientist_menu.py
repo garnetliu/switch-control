@@ -3,14 +3,15 @@
 from control_switch.clients import Screenshot
 from control_switch.games.swsh.screens import DialogBlackNarrow
 
-from ..yes_no_menu import YesNoMenu
+from ..dialog_side_menu import DialogSideMenu
 
 
-class ScientistMenu(DialogBlackNarrow, YesNoMenu):
-    """「你希望交换成别的租用宝可梦吗？」，选着「是」。"""
+class ScientistMenu(DialogBlackNarrow, DialogSideMenu):
+    """「你希望交换成别的租用宝可梦吗？」。"""
 
     description = "研究员问换不换"
+    ITEMS = 2
     TEXTS = ("你希望交换成",)
 
     def _check(self, screenshot: Screenshot) -> bool:
-        return YesNoMenu._check(self, screenshot) and DialogBlackNarrow._check(self, screenshot)
+        return self._has_menu(screenshot) and self._has_dialog(screenshot)
